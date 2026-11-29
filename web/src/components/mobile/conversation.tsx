@@ -2,6 +2,7 @@ import { ScheduledEmails } from '@/components/inbox/scheduled-emails'
 import { VoiceRecorder } from '@/components/inbox/voice-recorder'
 import { ReplyPreview, MessageInteractions } from '@/components/inbox/message-interactions'
 import { ApiClientError } from '@/api/client'
+import { MobileConversationSkeleton } from '@/components/mobile/loading-skeletons'
 import {
   WhatsAppReplyWindow,
   canSendWhatsAppFreeText,
@@ -30,7 +31,9 @@ import { MobileLeadPanel } from './lead-panel'
 import { MobileError, mobileInput, mobileButton } from './mobile-shared'
 import { useAuthStore, usePrivateSalesAgent } from '@/stores/auth-store'
 import { useOnlineStatus } from '@/hooks/use-online-status'
-import { BrowserChat, WebsiteChatReply } from '@/components/inbox/browser-chat'
+import { BrowserChatComposer } from '@/components/inbox/browser-chat'
+import { ReplyChannelPicker } from '@/components/inbox/reply-channel-picker'
+import { Button } from '@/components/ui/button'
 import { CHANNELS, CHANNEL_ORDER } from '@/lib/channels'
 import { buildReplySubject, getRenderedTemplateText } from '@/lib/email-compose'
 import { clearSubmittedDraft, loadDraft, saveDraft, type EmailDraft } from '@/lib/email-drafts'
@@ -79,16 +82,20 @@ function useConversationViewport() {
 export function MobileConversation({
   leadId,
   selectedChannel,
+  browserChatRequested,
   selectedEmailAccountId,
   selectedEmailReplyId,
   onClose,
+  onOpenBrowserChat,
   onReplyContextChange,
 }: {
   leadId: number
   selectedChannel: string | null
+  browserChatRequested: boolean
   selectedEmailAccountId: number | null
   selectedEmailReplyId: number | null
   onClose: () => void
+  onOpenBrowserChat: (channel: InboxChannel) => void
   onReplyContextChange: (context: { channel: InboxChannel; accountId?: number | null; replyMessageId?: number }) => void
 }) {
   const { dashboardScope } = useAuthStore()
@@ -128,18 +135,33 @@ export function MobileConversation({
     refetchInterval: 10_000,
   })
   const thread = result.data
-  const websiteChat = thread?.source === 'browser_chat_widget' && thread.browserChatEnabled
   const markRead = useConversationRead(thread || null)
   const availableChannels = privateSales ? (['whatsapp', 'email'] satisfies InboxChannel[]) : CHANNEL_ORDER
+  const browserChatSelected = Boolean(thread?.browserChatEnabled && (
+    browserChatRequested || selectedChannel === 'webchat' || (
+      !selectedChannel && (thread.channel === 'webchat' || thread.source === 'browser_chat_widget')
+    )
+  ))
+  const lastExternalChannel = thread?.messages.slice().reverse()
+    .find(message => availableChannels.includes(message.channel as InboxChannel))?.channel as InboxChannel | undefined
   const channel = availableChannels.includes(selectedChannel as InboxChannel)
     ? selectedChannel as InboxChannel
     : thread?.messages.length && thread.channel !== 'webchat' && availableChannels.includes(thread.channel)
       ? thread.channel
-      : thread?.leadEmail
+      : lastExternalChannel ?? (thread?.leadEmail
         ? 'email'
-        : thread?.leadTelegramPeer
+        : !privateSales && thread?.leadTelegramPeer
           ? 'telegram'
-          : 'whatsapp'
+          : 'whatsapp')
+  const openBrowserChat = () => {
+    setEmailOptions(false)
+    onOpenBrowserChat(channel)
+  }
+  const changeChannel = (next: InboxChannel) => {
+    setLocalReply(null)
+    setEmailOptions(false)
+    onReplyContextChange({ channel: next })
+  }
   const emailContext = inboxEmailContext(thread || null, selectedEmailAccountId)
   const replyTarget = channel === 'email'
     ? thread?.messages.find(message => message.id === selectedEmailReplyId && isReplyableEmail(message)) ?? null
@@ -202,7 +224,7 @@ export function MobileConversation({
             {hasThread && <ChevronDown className="size-3.5 shrink-0 text-text-muted" aria-hidden="true" />}
           </span>
           <span className="block truncate text-xs text-text-muted">
-            Reply via {CHANNELS[websiteChat ? 'webchat' : channel].label}
+            Reply via {browserChatSelected ? 'Browser chat' : CHANNELS[channel].label}
             {IS_DEMO ? ' · Sample data' : ''}
             {thread?.replyNeeded ? ' · Needs reply' : ''}
           </span>
@@ -271,7 +293,7 @@ export function MobileConversation({
           )}
         </div>
       )}
-      {!websiteChat && channel === 'whatsapp' && !!thread && <WhatsAppReplyWindow key={`${leadId}:${thread.whatsappSession?.accountId}`} thread={thread} />}
+      {!browserChatSelected && channel === 'whatsapp' && !!thread && <WhatsAppReplyWindow key={`${leadId}:${thread.whatsappSession?.accountId}`} thread={thread} />}
       <ScheduledEmails emails={thread?.scheduledEmails} leadId={leadId} />
       <div
         ref={timeline}
@@ -302,9 +324,7 @@ export function MobileConversation({
         )}
         <div ref={content} className="space-y-3">
           {result.isPending ? (
-            <p role="status" className="py-8 text-center text-sm text-text-muted">
-              Loading conversation…
-            </p>
+            <MobileConversationSkeleton />
           ) : !thread ? (
             <MobileError
               message="Could not load this conversation."
@@ -374,7 +394,17 @@ export function MobileConversation({
           Latest messages
         </button>
       )}
-      {websiteChat ? <WebsiteChatReply key={leadId} leadId={leadId} /> : !!thread && (
+      {thread?.browserChatEnabled && (
+        <div className={browserChatSelected ? 'contents' : 'hidden'}>
+          <BrowserChatComposer thread={thread} transport={channel} transportChoices={availableChannels}
+            senderAccountId={emailContext.accountId} visible={browserChatSelected} stale={result.isRefetchError}
+            onSent={() => { stick.current = true }}
+            controls={<ReplyChannelPicker native channels={[...availableChannels, 'webchat']} value="webchat"
+              onChange={next => { if (next !== 'webchat') changeChannel(next) }} />} />
+        </div>
+      )}
+      {!!thread && (
+        <div className={browserChatSelected ? 'hidden' : 'contents'}>
         <MobileReplyComposer
           key={`${channel}:${channel === 'email' ? emailContext.accountId : 'default'}`}
           thread={thread}
@@ -386,16 +416,14 @@ export function MobileConversation({
           quotedEmailUnavailable={quotedEmailUnavailable}
           options={emailOptions}
           setOptions={setEmailOptions}
-          onChannelChange={(next) => {
-            setLocalReply(null)
-            setEmailOptions(false)
-            onReplyContextChange({ channel: next })
-          }}
+          onChannelChange={changeChannel}
+          onBrowserChat={thread.browserChatEnabled ? openBrowserChat : undefined}
           onAccountChange={accountId => onReplyContextChange({ channel: 'email', accountId })}
           onSent={() => {
             stick.current = true
           }}
         />
+        </div>
       )}
       <Dialog open={details} onOpenChange={setDetails}>
         <DialogContent
@@ -410,7 +438,10 @@ export function MobileConversation({
             <DialogClose className={mobileButton}>Done</DialogClose>
           </div>
           <div className="space-y-3 overflow-y-auto p-3">
-            {thread?.browserChatEnabled && <BrowserChat key={leadId} leadId={leadId} />}
+            {thread?.browserChatEnabled && (
+              <Button size="sm" variant="secondary" className="min-h-11 text-webchat"
+                onClick={() => { setDetails(false); openBrowserChat() }}>Browser chat</Button>
+            )}
             <MobileLeadPanel key={leadId} leadId={leadId} showConversation={false} />
           </div>
         </DialogContent>
@@ -428,6 +459,7 @@ function MobileReplyComposer({
   options,
   setOptions,
   onChannelChange,
+  onBrowserChat,
   onAccountChange,
   onSent,
   replyTarget,
@@ -441,6 +473,7 @@ function MobileReplyComposer({
   options: boolean
   setOptions: (open: boolean) => void
   onChannelChange: (channel: InboxChannel) => void
+  onBrowserChat?: () => void
   onAccountChange: (id: number | null) => void
   onSent: () => void
   replyTarget: InboxMessage | null
@@ -627,21 +660,10 @@ function MobileReplyComposer({
       >
         <div className="min-h-0 overflow-y-auto overscroll-contain">
           <div className="mb-2 flex items-center justify-between gap-2">
-            <label className="min-w-0">
-              <span className="sr-only">Reply channel</span>
-              <select
-                value={channel}
-                disabled={send.isPending || uploading || apply.isPending}
-                className="h-11 max-w-full rounded-lg bg-surface-raised px-2 text-base"
-                onChange={(event) => onChannelChange(event.target.value as InboxChannel)}
-              >
-                {availableChannels.map((id) => (
-                  <option key={id} value={id}>
-                    {CHANNELS[id].label}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <ReplyChannelPicker native value={channel}
+              channels={onBrowserChat ? [...availableChannels, 'webchat'] : availableChannels}
+              disabled={send.isPending || uploading || apply.isPending}
+              onChange={next => next === 'webchat' ? onBrowserChat?.() : onChannelChange(next)} />
             {channel === 'email' && (
               <DialogTrigger asChild>
                 <button type="button" disabled={uploading} className={`${mobileButton} min-w-0 text-text-secondary`}>

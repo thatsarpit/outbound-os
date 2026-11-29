@@ -1,21 +1,25 @@
 import { useDashboardNotifications } from '@/hooks/use-dashboard-notifications'
-import { Suspense, lazy, useEffect } from 'react'
+import { Fragment, Suspense, lazy, useEffect, useSyncExternalStore } from 'react'
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom'
-import { QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { workspaceBase } from '@/lib/workspace-path'
 import { queryClient } from '@/lib/query-client'
 import { useAuthStore } from '@/stores/auth-store'
 import { MobileShell } from '@/components/mobile/mobile-shell'
-import { AppShell } from '@/components/layout/app-shell'
-import { Loader2 } from 'lucide-react'
 import { getFirstAccessibleRoute, resolveCapabilityForPath } from '@/lib/role-shell'
 import { ChannelWorkspace } from '@/components/integrations/channel-workspace'
 import { TooltipProvider } from '@/components/ui'
+import { onboardingStatusQuery } from '@/api/endpoints/onboarding'
 
-const MobileInboxPage = lazy(() => import('@/pages/mobile/inbox'))
-const MobileLeadsPage = lazy(() => import('@/pages/mobile/leads'))
-const MobileTasksPage = lazy(() => import('@/pages/mobile/tasks'))
+const loadMobileInbox = () => import('@/pages/mobile/inbox')
+const loadMobileLeads = () => import('@/pages/mobile/leads')
+const loadMobileTasks = () => import('@/pages/mobile/tasks')
+const loadAccount = () => import('@/pages/account')
+const MobileInboxPage = lazy(loadMobileInbox)
+const MobileLeadsPage = lazy(loadMobileLeads)
+const MobileTasksPage = lazy(loadMobileTasks)
 const MobileInstallPage = lazy(() => import('@/pages/mobile/install'))
+const AppShell = lazy(() => import('@/components/layout/app-shell'))
 
 /* ── Page imports ── */
 const LoginPage = lazy(() => import('@/pages/login'))
@@ -38,7 +42,7 @@ const TasksPage = lazy(() => import('@/pages/tasks'))
 const TeamPage = lazy(() => import('@/pages/team'))
 const ActivityPage = lazy(() => import('@/pages/activity'))
 const NotFoundPage = lazy(() => import('@/pages/not-found'))
-const AccountPage = lazy(() => import('@/pages/account'))
+const AccountPage = lazy(loadAccount)
 const CampaignsPage = lazy(() => import('@/pages/campaigns'))
 const TemplatesPage = lazy(() => import('@/pages/templates'))
 const ImportPage = lazy(() => import('@/pages/import'))
@@ -61,13 +65,77 @@ const EmailSettingsPage = lazy(() => import('@/pages/settings/email'))
 const DevUiPage = import.meta.env.DEV ? lazy(() => import('@/pages/dev-ui')) : () => null
 const DevShellPage = import.meta.env.DEV ? lazy(() => import('@/pages/dev-shell')) : () => null
 
-/* ── Loading spinner ── */
-function FullPageLoader() {
-  return (
-    <div className="min-h-screen bg-background flex items-center justify-center">
-      <Loader2 className="w-8 h-8 text-accent animate-spin" />
-    </div>
+const mobileRoutes: Record<string, string> = {
+  '/overview': '/m/inbox',
+  '/inbox': '/m/inbox',
+  '/leads': '/m/leads',
+  '/tasks': '/m/tasks',
+  '/account': '/m/account',
+}
+
+const mobileViewport = window.matchMedia('(max-width: 1023px)')
+const readMobileViewport = () => mobileViewport.matches
+const subscribeMobileViewport = (listener: () => void) => {
+  mobileViewport.addEventListener('change', listener)
+  return () => mobileViewport.removeEventListener('change', listener)
+}
+
+function mobileEntry(path: string, search: string, isMobile: boolean) {
+  if (!isMobile) return undefined
+  if (new URLSearchParams(search).get('view') === 'desktop') return undefined
+  try {
+    if (sessionStorage.getItem('oos_full_dashboard') === 'true') return undefined
+  } catch {
+    // Use the viewport and explicit URL choice when storage is blocked.
+  }
+  return mobileRoutes[path]
+}
+
+// Download the likely mobile landing page while auth and workspace lookup
+// are pending. This starts no authenticated requests.
+const path = (window.location.pathname.slice(workspaceBase.length) || '/').replace(/\/$/, '') || '/'
+const entry = mobileEntry(path === '/' ? '/overview' : path, window.location.search, readMobileViewport()) ?? path
+const loadEntry = {
+  '/m': loadMobileInbox,
+  '/m/inbox': loadMobileInbox,
+  '/m/tasks': loadMobileTasks,
+  '/m/leads': loadMobileLeads,
+  '/m/account': loadAccount,
+}[entry]
+if (loadEntry) void loadEntry().catch(() => {})
+
+const SETUP_PROMPT_KEY = 'outboundos_setup_prompted'
+
+function DashboardEntry() {
+  const { pathname, search } = useLocation()
+  const isMobile = useSyncExternalStore(subscribeMobileViewport, readMobileViewport)
+  const canSetUp = useAuthStore(
+    state => state.user?.role === 'admin' && state.hasCapability('page.settings'),
   )
+  let checkSetup = false
+  try {
+    checkSetup = canSetUp && pathname === '/overview' && sessionStorage.getItem(SETUP_PROMPT_KEY) !== '1'
+  } catch {
+    // The setup page is still available from Workspace settings.
+  }
+  const onboarding = useQuery({ ...onboardingStatusQuery, enabled: checkSetup })
+  const status = onboarding.data
+  const openSetup =
+    checkSetup && !onboarding.isError && status && !status.complete && !status.dismissed &&
+    (!status.steps.profile || (!status.steps.channel && !status.steps.leadSource && status.counts.users === 1))
+  useEffect(() => {
+    if (!canSetUp || pathname !== '/setup') return
+    try {
+      sessionStorage.setItem(SETUP_PROMPT_KEY, '1')
+    } catch {
+      // Storage can be blocked.
+    }
+  }, [canSetUp, pathname])
+  if (openSetup) return <Navigate to="/setup" replace />
+  if (checkSetup && onboarding.isPending && onboarding.fetchStatus !== 'paused') return null
+  const mobile = mobileEntry(pathname, search, isMobile)
+  if (mobile) return <Navigate to={mobile + search} replace />
+  return <AppShell />
 }
 
 /* ── Auth guard ── */
@@ -75,7 +143,7 @@ function RequireAuth({ children }: { children: React.ReactNode }) {
   const { isAuthenticated, isLoading, hasCapability, user, dashboardScope } = useAuthStore()
   const location = useLocation()
 
-  if (isLoading) return <FullPageLoader />
+  if (isLoading) return null
   if (!isAuthenticated) {
     return <Navigate to="/login" state={{ from: location }} replace />
   }
@@ -84,15 +152,17 @@ function RequireAuth({ children }: { children: React.ReactNode }) {
     return <Navigate to={getFirstAccessibleRoute(user?.role, hasCapability)} replace />
   }
   return (
-    <div key={dashboardScope} className="contents">
+    <Fragment key={dashboardScope}>
       {children}
-    </div>
+    </Fragment>
   )
 }
 
 function RoleHomeRoute() {
   const { hasCapability, user } = useAuthStore()
-  return <Navigate to={getFirstAccessibleRoute(user?.role, hasCapability)} replace />
+  const { search } = useLocation()
+  const home = getFirstAccessibleRoute(user?.role, hasCapability)
+  return <Navigate to={home + search} replace />
 }
 
 /* ── Auth initializer ── */
@@ -192,7 +262,7 @@ export default function App() {
       <TooltipProvider delayDuration={150}>
         <BrowserRouter basename={workspaceBase || undefined}>
           <AuthInit>
-            <Suspense fallback={<FullPageLoader />}>
+            <Suspense fallback={null}>
               <Routes>
                 {/* Public */}
                 <Route path="/login" element={<LoginPage />} />
@@ -232,14 +302,14 @@ export default function App() {
                   <Route path="*" element={<NotFoundPage />} />
                 </Route>
                 {/* Protected */}
+                <Route index element={<RequireAuth><RoleHomeRoute /></RequireAuth>} />
                 <Route
                   element={
                     <RequireAuth>
-                      <AppShell />
+                      <DashboardEntry />
                     </RequireAuth>
                   }
                 >
-                  <Route index element={<RoleHomeRoute />} />
                   {pageRoutes()}
                   {configurationRoutes()}
 

@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useAuth, useOrganizationList } from '@clerk/react'
-import { Check, ChevronsUpDown, Loader2 } from 'lucide-react'
+import { Check, ChevronsUpDown } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { cn } from '@/lib/utils'
@@ -11,6 +11,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { workspaceBase, workspaceHome, workspaceId } from '@/lib/workspace-path'
+import { toast } from '@/stores/toast-store'
 
 interface Workspace {
   id: string
@@ -21,6 +22,7 @@ interface Workspace {
 const WorkspaceContext = createContext<{
   active: Workspace
   workspaces: Workspace[]
+  retryDirectory?: () => void
   switchTo: (workspace: Workspace) => void
 } | null>(null)
 
@@ -45,71 +47,119 @@ export function UnavailableWorkspace() {
 }
 
 export function ClerkWorkspaceBoundary({ children }: { children: ReactNode }) {
-  const { isLoaded, isSignedIn, orgId, userId, getToken, signOut } = useAuth()
+  const { isLoaded, isSignedIn, orgId, sessionId, getToken, signOut } = useAuth()
   const { setActive } = useOrganizationList()
-  const [directory, setDirectory] = useState<{ userId: string; workspaces?: Workspace[] }>()
+  const [confirmed, setConfirmed] = useState<{ scope: string; active?: Workspace }>()
+  const [directory, setDirectory] = useState<{ sessionId: string; workspaces?: Workspace[] }>()
   const [refresh, setRefresh] = useState(0)
   const [switching, setSwitching] = useState(false)
-  const [error, setError] = useState(false)
+  const [switchFailed, setSwitchFailed] = useState(false)
+  const switchPending = useRef(false)
+  const scope = `${sessionId}:${orgId ?? ''}`
 
   useEffect(() => {
-    if (!userId || !isSignedIn) return
+    const restore = (event: PageTransitionEvent) => {
+      if (!event.persisted) return
+      switchPending.current = false
+      setSwitching(false)
+    }
+    window.addEventListener('pageshow', restore)
+    return () => window.removeEventListener('pageshow', restore)
+  }, [])
+
+  useEffect(() => {
+    if (!sessionId || !isSignedIn || switching) return
     const controller = new AbortController()
+    const readWorkspaces = async (path: string, token: string) => {
+      const response = await fetch(path, {
+        headers: { Authorization: `Bearer ${token}` },
+        cache: 'no-store',
+        signal: controller.signal,
+      })
+      if (!response.ok) throw new Error('Workspace lookup failed')
+      return (await response.json() as { workspaces: Workspace[] }).workspaces
+    }
     void (async () => {
       try {
         const token = await getToken()
         if (controller.signal.aborted) return
         if (!token) throw new Error('Workspace session unavailable')
-        const response = await fetch('/api/workspaces', {
-          headers: { Authorization: `Bearer ${token}` },
-          cache: 'no-store',
-          signal: controller.signal,
-        })
-        if (!response.ok) throw new Error('Workspace lookup failed')
-        const data = await response.json() as { workspaces: Workspace[] }
-        if (!controller.signal.aborted) setDirectory({ userId, workspaces: data.workspaces })
+        // A valid signed session can open its current workspace before the
+        // separate Clerk membership lookup populates the workspace picker.
+        if (orgId) {
+          const current = await readWorkspaces('/api/workspaces?active=1', token).catch(() => undefined)
+          if (controller.signal.aborted) return
+          if (current) {
+            const active = current.find(item => item.id === workspaceId && item.organizationId === orgId)
+            setConfirmed({ scope, active })
+            // Older gateways ignore the active filter and return the full list.
+            if (current.length > 1) {
+              setDirectory({ sessionId, workspaces: current })
+              return
+            }
+          }
+        }
+        const workspaces = await readWorkspaces('/api/workspaces', token)
+        if (!controller.signal.aborted) {
+          const active = workspaces.find(item => item.id === workspaceId && item.organizationId === orgId)
+          setConfirmed({ scope, active })
+          setDirectory({ sessionId, workspaces })
+        }
       } catch {
-        if (!controller.signal.aborted) setDirectory({ userId })
+        if (!controller.signal.aborted) setDirectory({ sessionId })
       }
     })()
     return () => controller.abort()
-  }, [getToken, isSignedIn, refresh, userId])
+  }, [getToken, isSignedIn, orgId, refresh, scope, sessionId, switching])
 
   if (isLoaded && !isSignedIn) return children
 
-  const workspaces = directory?.userId === userId ? directory?.workspaces : undefined
-  const active = workspaces?.find(workspace => workspace.id === workspaceId && workspace.organizationId === orgId)
+  const workspaces = directory?.sessionId === sessionId ? directory?.workspaces : undefined
+  const active = confirmed?.scope === scope ? confirmed?.active : undefined
+  const retryDirectory = () => {
+    setDirectory(undefined)
+    setRefresh(value => value + 1)
+  }
 
   function switchTo(workspace: Workspace) {
-    if (!setActive || switching) return
+    if (!setActive || switchPending.current || workspace.id === active?.id) return
     const currentPath = window.location.pathname.slice(workspaceBase.length)
-    const mobile = currentPath.startsWith('/m/') || window.matchMedia('(max-width: 767px)').matches
+    const mobile = currentPath === '/m' || currentPath.startsWith('/m/') ||
+      (!active && window.matchMedia('(max-width: 1023px)').matches)
     const destination = workspaceHome(workspace.id, mobile, currentPath)
+    switchPending.current = true
+    setSwitchFailed(false)
     setSwitching(true)
-    setError(false)
     void setActive({
       organization: workspace.organizationId,
       navigate: async ({ decorateUrl }) => { window.location.assign(decorateUrl(destination)) },
     }).catch(() => {
+      switchPending.current = false
+      setSwitchFailed(true)
       setSwitching(false)
-      setError(true)
+      toast.error('Could not switch workspaces. Try again.')
     })
   }
 
-  if (!isLoaded || switching || directory?.userId !== userId) {
-    return <DirectoryScreen><p role="status" className="flex items-center gap-2"><Loader2 className="size-4 animate-spin" />Opening workspace…</p></DirectoryScreen>
+  if (!isLoaded || switching) return null
+  if (active) {
+    const failed = directory?.sessionId === sessionId && !workspaces
+    return (
+      <WorkspaceContext.Provider value={{ active, workspaces: workspaces ?? [active], switchTo, retryDirectory: failed ? retryDirectory : undefined }}>
+        {children}
+      </WorkspaceContext.Provider>
+    )
   }
-  if (active && workspaces && !error) {
-    return <WorkspaceContext.Provider value={{ active, workspaces, switchTo }}>{children}</WorkspaceContext.Provider>
-  }
+  if (directory?.sessionId !== sessionId) return null
+
   return (
     <DirectoryScreen>
       <h1 className="text-lg font-semibold">{workspaces?.length ? 'Choose a workspace' : 'Workspace access'}</h1>
-      {error && <p role="alert" className="text-sm text-danger">Could not open the workspace. Try again.</p>}
+      {switchFailed && <p role="alert" className="text-sm text-danger">Could not switch workspaces. Try again.</p>}
       {!workspaces && (
         <>
           <p role="alert" className="text-sm text-text-secondary">Could not load your workspaces.</p>
-          <Button onClick={() => { setDirectory(undefined); setRefresh(value => value + 1) }}>Try again</Button>
+          <Button onClick={retryDirectory}>Try again</Button>
         </>
       )}
       {workspaces?.length === 0 && (
@@ -174,9 +224,23 @@ function MobileWorkspacePicker({ active, workspaces, switchTo, className }: {
 export function WorkspaceSwitcher({ className, mobile = false }: { className?: string; mobile?: boolean }) {
   const directory = useContext(WorkspaceContext)
   if (!directory) return null
-  const { active, workspaces, switchTo } = directory
+  const { active, workspaces, switchTo, retryDirectory } = directory
+  if (retryDirectory) {
+    return (
+      <button type="button" onClick={retryDirectory} title="Retry loading workspaces"
+        aria-label={`${active.name}. Retry loading workspaces`}
+        className={cn('inline-flex max-w-full items-center gap-1.5 font-medium text-text-secondary', mobile ? 'min-h-11 text-xs' : 'min-h-8 text-sm', className)}>
+        <span className="truncate">{active.name}</span>
+        <ChevronsUpDown className="size-3.5 shrink-0" aria-hidden="true" />
+      </button>
+    )
+  }
   if (workspaces.length < 2) {
-    return <span className={cn('block truncate font-medium text-text-secondary', mobile ? 'text-xs' : 'text-sm', className)}>{active.name}</span>
+    return (
+      <span className={cn('flex items-center font-medium text-text-secondary', mobile ? 'min-h-11 text-xs' : 'min-h-8 text-sm', className)}>
+        <span className="truncate">{active.name}</span>
+      </span>
+    )
   }
   if (mobile) return <MobileWorkspacePicker {...directory} className={className} />
   return (

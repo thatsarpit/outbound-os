@@ -215,6 +215,7 @@ model Message {
   websiteLeadLabel  String?
   websiteSourceName String?
   browserChatId     Int?
+  browserChatContent Bytes?
   browserChat       BrowserChat?     @relation(fields: [browserChatId], references: [id], onDelete: SetNull)
   browserChatAttachment BrowserChatAttachment?
   waAccount         Int              @default(0) // WhatsApp account ID (0 if email)

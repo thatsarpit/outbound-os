@@ -212,7 +212,7 @@ export default function BrowserChatPage({ fragment, widgetKey }: { fragment: str
   const style = widget || defaultConfig
   const unavailable = expired || (!widgetKey && !token) || widgetError
   const startsChat = Boolean(widgetKey && !token)
-  const returnLink = widgetKey && token ? `${window.location.origin}/chat/widget/${widgetKey}#${token}` : ''
+  const returnLink = token ? `${window.location.origin}${widgetKey ? `/chat/widget/${widgetKey}` : '/chat'}#${token}` : ''
 
   return (
     <main className="mx-auto flex h-dvh w-full max-w-2xl flex-col overflow-hidden bg-background text-text-primary sm:border-x sm:border-border">
@@ -254,7 +254,7 @@ export default function BrowserChatPage({ fragment, widgetKey }: { fragment: str
                 <p className="mt-1 text-sm leading-relaxed text-text-secondary">{style.welcome}</p>
               </div>
             ) : <p role="status" className="my-5 text-center text-sm text-text-muted">
-              {connected ? 'Send a message to start the conversation.' : 'Connecting to chat…'}
+              {connected ? 'Send a message to continue with the team.' : 'Connecting to chat…'}
             </p>)}
             {messages.map(message => (
               <div key={message.id} className={`max-w-[88%] break-words rounded-2xl border border-border px-3.5 py-2.5 ${message.direction === 'inbound' ? 'ml-auto rounded-br-sm bg-webchat-muted' : 'mr-auto rounded-bl-sm bg-surface'}`}>
@@ -276,7 +276,7 @@ export default function BrowserChatPage({ fragment, widgetKey }: { fragment: str
           {returnLink && connected && (
             <details className="shrink-0 border-t border-border bg-surface px-4 py-2 text-xs text-text-secondary sm:px-6">
               <summary className="cursor-pointer py-1 font-medium">Save your private return link</summary>
-              <p className="mt-1">Anyone with the link can open this conversation. It expires {expiresAt ? new Date(expiresAt).toLocaleDateString() : 'after 90 days'}.</p>
+              <p className="mt-1">Anyone with the link can open this conversation. {expiresAt && `It expires ${new Date(expiresAt).toLocaleString()}.`}</p>
               <div className="mt-2 flex items-center gap-2">
                 <input aria-label="Private return link" className="min-w-0 flex-1 rounded-lg border border-border bg-background p-2 text-base text-text-primary"
                   readOnly value={returnLink} onFocus={event => event.target.select()} />
@@ -287,7 +287,7 @@ export default function BrowserChatPage({ fragment, widgetKey }: { fragment: str
             </details>
           )}
           <form onSubmit={send} className="max-h-[65dvh] shrink-0 space-y-3 overflow-y-auto border-t border-border bg-surface p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6">
-            {widgetKey && resolved && connected && <p role="status" className="text-xs text-text-muted">Resolved. Send a message to reopen this conversation.</p>}
+            {resolved && connected && <p role="status" className="text-xs text-text-muted">Send a message to reopen this conversation.</p>}
             {connectionError && <p role="status" className="text-sm text-text-muted">Connection interrupted. Reconnecting…</p>}
             {sendError && <p role="alert" className="text-sm text-danger">{sendError}</p>}
             {startsChat && <>

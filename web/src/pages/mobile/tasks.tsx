@@ -6,6 +6,7 @@ import { tasksApi } from '@/api/endpoints/tasks'
 import { useWorkspaceTimezone } from '@/hooks/use-workspace-timezone'
 import { useAuthStore } from '@/stores/auth-store'
 import { useOnlineStatus } from '@/hooks/use-online-status'
+import { MobileListSkeleton } from '@/components/mobile/loading-skeletons'
 import { loadedMobileRows, nextMobilePage } from '@/lib/mobile-list'
 import { toast } from '@/stores/toast-store'
 import {
@@ -127,9 +128,7 @@ export default function MobileTasksPage() {
         />
       </div>
       {result.isPending && result.fetchStatus !== 'paused' ? (
-        <p role="status" className="py-10 text-center text-sm text-text-muted">
-          Loading follow-ups…
-        </p>
+        <MobileListSkeleton label="Loading follow-ups" />
       ) : result.fetchStatus === 'paused' && !result.data ? null : result.isLoadingError ? (
         <MobileError message="Could not load follow-ups." retry={() => result.refetch()} />
       ) : (

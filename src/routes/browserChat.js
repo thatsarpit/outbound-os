@@ -8,6 +8,7 @@ import { requireRole } from '../auth/index.js';
 import { chatWidget } from '../utils/chatWidgets.js';
 import { workspaceMemberIdentity } from '../utils/workspaceMember.js';
 import { salesAgentLeadScope } from '../auth/salesAgentAccess.js';
+import { sealBrowserChatContent } from '../utils/browserChatEncryption.js';
 import {
   browserChatFileFields, browserChatFileLimit, browserChatFileRetention, checkBrowserChatFileCapacity,
   openBrowserChatFile, prepareBrowserChatFile, sealedBrowserChatFile,
@@ -49,9 +50,16 @@ async function saveMessage(tx, chat, direction, body, now, file, env) {
   if (file) await checkBrowserChatFileCapacity(tx, chat.id, file.size);
   const message = await tx.message.create({
     data: { leadId: chat.leadId, browserChatId: chat.id, channel: 'webchat', direction,
-      content, status: 'delivered', sentAt: now, manualSendKey: key },
+      content: '', status: 'delivered', sentAt: now, manualSendKey: key },
     select: messageFields,
   });
+  if (content) {
+    await tx.message.update({
+      where: { id: message.id },
+      data: { browserChatContent: sealBrowserChatContent(message, content, env) },
+      select: { id: true },
+    });
+  }
   if (file) {
     const { filename, contentType, size, sha256 } = file;
     message.browserChatAttachment = await tx.browserChatAttachment.create({
@@ -65,9 +73,7 @@ async function saveMessage(tx, chat, direction, body, now, file, env) {
     data: { lastMessageAt: now },
   });
   if (direction === 'inbound') {
-    if (chat.widgetKey) {
-      await tx.lead.updateMany({ where: { id: chat.leadId, inboxResolvedAt: { not: null } }, data: { inboxResolvedAt: null } });
-    }
+    await tx.lead.updateMany({ where: { id: chat.leadId, inboxResolvedAt: { not: null } }, data: { inboxResolvedAt: null } });
     await tx.lead.updateMany({ where: { id: chat.leadId, status: { in: ['new', 'contacted', 'wa_unavailable', 'wa_undelivered'] } }, data: { status: 'replied', repliedAt: now } });
     await tx.message.updateMany({
       where: { leadId: chat.leadId, direction: 'outbound', status: 'queued', OR: [
@@ -76,7 +82,7 @@ async function saveMessage(tx, chat, direction, body, now, file, env) {
       data: { status: 'cancelled', providerStatusReason: 'human_reply_received' },
     });
   }
-  return { message, duplicate: false };
+  return { message: { ...message, content }, duplicate: false };
 }
 
 function sendResult(res, result) {
@@ -101,7 +107,7 @@ export function createBrowserChatRouters({ db = prisma, guard = requireRole, env
     return res.status(503).json({ error: 'Chat is temporarily unavailable. Try again.' });
   };
   const handle = action => (req, res, next) => Promise.resolve(action(req, res)).catch(next);
-  const feature = (_req, res, next) => !env.OUTBOUNDOS_WORKSPACE_ID && env.OUTBOUNDOS_BROWSER_CHAT === 'true'
+  const feature = (_req, res, next) => env.OUTBOUNDOS_BROWSER_CHAT === 'true'
     ? next() : res.status(404).json({ error: 'Browser chat is unavailable.' });
 
   const messageWriteLimit = rateLimit({ windowMs: 60_000, limit: 12,
@@ -205,9 +211,11 @@ export function createBrowserChatRouters({ db = prisma, guard = requireRole, env
   });
 
   guest.use(noStore, feature, rateLimit({ windowMs: 60_000, limit: 90, standardHeaders: 'draft-8', legacyHeaders: false }));
-  guest.get('/messages', guestIdentity, guestRead);
-  guest.get('/attachments/:messageId', guestIdentity, guestDownload);
-  guest.post('/messages', guestIdentity, messageWriteLimit, chatJson, guestSend);
+  if (!env.OUTBOUNDOS_WORKSPACE_ID) {
+    guest.get('/messages', guestIdentity, guestRead);
+    guest.get('/attachments/:messageId', guestIdentity, guestDownload);
+    guest.post('/messages', guestIdentity, messageWriteLimit, chatJson, guestSend);
+  }
   guest.get('/widgets/:widget', widgetRequired, (req, res) => {
     const { title, welcome, accent } = req.chatWidget;
     res.json({ title, welcome, accent });
@@ -239,6 +247,7 @@ export function createBrowserChatRouters({ db = prisma, guard = requireRole, env
       const lead = await tx.lead.create({ data: {
         name, mobile: `no-phone:webchat:${randomBytes(18).toString('hex')}`, source: 'browser_chat_widget',
         status: 'replied', repliedAt: time,
+        ...(env.OUTBOUNDOS_WORKSPACE_ID ? { tags: `website-chat:${req.params.widget}` } : {}),
       } });
       const chat = await tx.browserChat.create({ data: {
         leadId: lead.id, widgetKey: req.params.widget, tokenHash: req.chatTokenHash,
@@ -264,29 +273,47 @@ export function createBrowserChatRouters({ db = prisma, guard = requireRole, env
   staff.get('/:leadId', handle(async (req, res) => {
     const leadId = positive(req.params.leadId);
     if (!leadId) return res.status(400).json({ error: 'Choose a lead.' });
-    const chats = await db.browserChat.findMany({ where: { leadId }, select: chatFields, orderBy: { id: 'desc' }, take: 30 });
+    const chats = await db.browserChat.findMany({
+      where: { leadId, lead: salesAgentLeadScope(req) }, select: chatFields, orderBy: { id: 'desc' }, take: 30,
+    });
     res.json({ chats });
   }));
   staff.post('/:leadId', handle(async (req, res) => {
+    if (env.OUTBOUNDOS_WORKSPACE_ID) return res.status(409).json({ error: 'Share a website chat link from Integrations to start a conversation in this workspace.' });
     const leadId = positive(req.params.leadId);
-    if (!leadId || !await db.lead.findUnique({ where: { id: leadId }, select: { id: true } })) {
+    if (!leadId || !await db.lead.findUnique({ where: { id: leadId, AND: [salesAgentLeadScope(req)] }, select: { id: true } })) {
       return res.status(404).json({ error: 'Lead not found.' });
+    }
+    const expectedChatId = req.body?.expectedChatId;
+    if (expectedChatId !== undefined && expectedChatId !== null && !positive(expectedChatId)) {
+      return res.status(400).json({ error: 'Choose the invitation to replace.' });
     }
     const token = randomBytes(32).toString('base64url');
     const time = now();
     const chat = await db.$transaction(async tx => {
-      await tx.browserChat.updateMany({ where: { leadId, widgetKey: null, ...active(time) }, data: { revokedAt: time } });
+      const currentInvites = { leadId, widgetKey: null, ...active(time) };
+      if (expectedChatId !== undefined) {
+        const current = await tx.browserChat.findFirst({ where: currentInvites, select: { id: true }, orderBy: { id: 'desc' } });
+        // Another operator may have created or replaced this invitation while
+        // the composer was open. Require explicit consent to replace that link.
+        if ((current?.id ?? null) !== (expectedChatId === null ? null : Number(expectedChatId))) return null;
+      }
+      await tx.browserChat.updateMany({ where: currentInvites, data: { revokedAt: time } });
       return tx.browserChat.create({
         data: { leadId, tokenHash: digest(token), createdBy: req.chatStaff, expiresAt: new Date(+time + 24 * 3600_000) },
         select: chatFields,
       });
     });
+    if (!chat) return res.status(409).json({ error: 'The active invite changed. Review it before creating a new link.' });
     res.status(201).json({ chat, token });
   }));
   staff.delete('/:leadId/:chatId', handle(async (req, res) => {
     const leadId = positive(req.params.leadId), id = positive(req.params.chatId);
     if (!leadId || !id) return res.status(400).json({ error: 'Choose a lead and chat.' });
-    const result = await db.browserChat.updateMany({ where: { id, leadId, ...active(now()) }, data: { revokedAt: now() } });
+    const time = now();
+    const result = await db.browserChat.updateMany({
+      where: { id, leadId, ...active(time), lead: salesAgentLeadScope(req) }, data: { revokedAt: time },
+    });
     res.json({ revoked: Boolean(result.count) });
   }));
   const staffChatScope = (req, time, leadId, id) => ({

@@ -167,7 +167,7 @@ class InterventionEngine {
 
       const alert = this._createAlert(lead, 'SLA_BREACH', 'critical',
         `${lead.name} replied ${hoursSinceReply}h ago and is still waiting for a response!`,
-        { hoursSinceReply, lastMessage: lastMsg.content?.substring(0, 100) }
+        { hoursSinceReply, lastMessage: lastMsg.channel === 'webchat' ? 'Browser chat message' : lastMsg.content?.substring(0, 100) }
       );
       await this._persistAlert(alert);
       alertCount++;

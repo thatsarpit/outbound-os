@@ -9,7 +9,7 @@ import rateLimit from 'express-rate-limit';
 import jwt from 'jsonwebtoken';
 import { workspaceHome } from '../web/src/lib/workspace-path.ts';
 import { clerkWorkspaceIdentity } from '../src/auth/clerkIdentity.js';
-import { createWorkspaceRouter, workspaceConfig, workspaceRuntime } from '../src/routes/workspaces.js';
+import { createWorkspaceRouter, workspaceChatRoutes, workspaceConfig, workspaceRuntime } from '../src/routes/workspaces.js';
 
 const primary = { AUTH_PROVIDER: 'clerk', CLERK_ORGANIZATION_ID: 'org_pharma', OUTBOUNDOS_PRIMARY_WORKSPACE_NAME: 'Pharma Sales' };
 const member = { id: 'voyd', name: 'Voyd Media', organizationId: 'org_voyd', origin: 'http://workspace-voyd:3001' };
@@ -41,6 +41,43 @@ test('mobile workspace switches keep the top-level tab and discard record-specif
     assert.equal(workspaceHome('voyd', true, path), '/w/voyd/m/inbox');
   }
   assert.equal(workspaceHome('voyd', false, '/m/tasks'), '/w/voyd/');
+});
+
+test('public chat widgets route only to their configured workspace and preserve embed headers', async t => {
+  const child = express();
+  child.use(['/chat/widget', '/api/guest/browser-chat'], workspaceRuntime({
+    ...primary, OUTBOUNDOS_WORKSPACE_ID: 'voyd', CLERK_ORGANIZATION_ID: 'org_voyd',
+  }));
+  child.get('/chat/widget/store', (_req, res) => res
+    .set('Content-Security-Policy', 'frame-ancestors https://store.example.test')
+    .send('Widget fixture'));
+  child.post('/api/guest/browser-chat/widgets/store/start', express.json(), (req, res) => {
+    assert.equal(req.get('authorization'), 'Bearer synthetic-widget-credential');
+    res.status(201).json({ accepted: req.body.content });
+  });
+  const origin = await listen(t, child);
+  const workspaces = registry([{ ...member, origin, chatWidgets: ['store'] }]);
+  assert.throws(() => workspaceChatRoutes(workspaces, ['store']), /Duplicate chat widget/);
+  const routes = workspaceChatRoutes(workspaces, []);
+  const gateway = express();
+  gateway.use((_req, res, next) => { res.set('X-Frame-Options', 'SAMEORIGIN'); next(); });
+  gateway.get('/chat/widget/:key', routes.widget);
+  gateway.use('/api/guest/browser-chat', routes.guest);
+  const root = await listen(t, gateway);
+
+  const widget = await fetch(root + '/chat/widget/store');
+  assert.equal(await widget.text(), 'Widget fixture');
+  assert.equal(widget.headers.get('x-frame-options'), null);
+  assert.equal(widget.headers.get('cache-control'), 'no-store');
+  assert.equal(widget.headers.get('content-security-policy'), 'frame-ancestors https://store.example.test');
+  const start = '/api/guest/browser-chat/widgets/store/start';
+  assert.equal((await fetch(root + start)).status, 405);
+  const submitted = await fetch(root + start, { method: 'POST', headers: {
+    'Content-Type': 'application/json', Authorization: 'Bearer synthetic-widget-credential',
+  }, body: JSON.stringify({ content: 'Sample message' }) });
+  assert.equal(submitted.status, 201);
+  assert.deepEqual(await submitted.json(), { accepted: 'Sample message' });
+  assert.equal((await fetch(root + '/api/guest/browser-chat/widgets/unknown')).status, 404);
 });
 
 async function listen(t, app) {
@@ -98,12 +135,14 @@ test('signed Clerk sessions and source keys isolate reads, writes and lead intak
   const voydOrigin = await listen(t, voyd);
   const crmPrimary = crm(primary, 'Pharma Lead', 'pharma-fixture-key');
   const gateway = express();
+  let membershipLookups = 0;
   gateway.use('/api', workspaceRuntime(primary));
   gateway.use(clerk());
   gateway.use('/api/workspaces', createWorkspaceRouter({
     workspaces: registry([{ ...member, origin: voydOrigin }]),
     getSession: authenticate,
     getMemberships: async ({ userId, offset }) => {
+      membershipLookups++;
       assert.equal(userId, 'user_fixture');
       return {
         totalCount: 3,
@@ -127,12 +166,26 @@ test('signed Clerk sessions and source keys isolate reads, writes and lead intak
   const scoped = '/api/workspaces/voyd';
 
   assert.equal((await get('/api/workspaces')).status, 401);
+  const activePath = '/api/workspaces?active=1';
+  assert.equal((await get(activePath)).status, 401);
+  const current = await get(activePath, voydToken);
+  assert.equal(current.headers.get('cache-control'), 'private, no-store');
+  assert.deepEqual(await current.json(), {
+    workspaces: [{ id: 'voyd', name: 'Voyd Media', organizationId: 'org_voyd' }],
+  });
+  const currentPrimary = await get(activePath, pharmaToken);
+  assert.deepEqual((await currentPrimary.json()).workspaces.map(item => item.id), ['primary']);
+  for (const token of [strangerToken, sign(undefined), sign('org_voyd', 'org:unknown')]) {
+    assert.deepEqual(await (await get(activePath, token)).json(), { workspaces: [] });
+  }
+  assert.equal(membershipLookups, 0);
   const directory = await get('/api/workspaces', sign(undefined));
   assert.equal(directory.status, 200);
   assert.equal(directory.headers.get('cache-control'), 'private, no-store');
   assert.deepEqual((await directory.json()).workspaces.map(item => Object.keys(item)), [
     ['id', 'name', 'organizationId'], ['id', 'name', 'organizationId'],
   ]);
+  assert.equal(membershipLookups, 3);
   assert.equal((await get(scoped + '/leads')).status, 401);
   assert.equal((await get(scoped + '/leads', strangerToken)).status, 403);
   assert.equal((await get(scoped + '/leads', pharmaToken)).status, 403);

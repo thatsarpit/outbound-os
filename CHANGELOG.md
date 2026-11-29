@@ -6,6 +6,16 @@ include breaking changes, and they are called out here.
 
 ## [Unreleased]
 
+## [0.6.2] — 29 November 2026
+
+- Open the active workspace before loading the rest of the workspace picker.
+  Load the focused phone view directly and keep one startup indicator.
+- Move Browser chat into the Inbox composer. Send a private invite on the
+  customer's existing channel and continue in the same lead timeline.
+- Encrypt new Browser chat message text at rest and provide a backfill for
+  older messages. Redact private invite links from stored outbound replies.
+- Include the deployed storefront chat routing for secondary workspaces.
+
 ## [0.6.1] — 27 November 2026
 
 - Show available workspaces in a mobile sheet and keep the selected top-level

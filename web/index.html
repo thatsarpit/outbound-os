@@ -34,12 +34,45 @@
         }
       })()
     </script>
+    <style>
+      html { background: #fafafb; color-scheme: light; }
+      html[data-theme="dark"] { background: #0b0b0e; color-scheme: dark; }
+      @media (prefers-color-scheme: dark) {
+        html:not([data-theme]) { background: #0b0b0e; color-scheme: dark; }
+      }
+      #dashboard-startup {
+        position: fixed;
+        top: max(env(safe-area-inset-top), 2px);
+        inset-inline: 0;
+        height: 2px;
+        overflow: hidden;
+        color: CanvasText;
+        opacity: 0;
+        animation: dashboard-startup-show 1ms 220ms forwards;
+      }
+      #dashboard-startup::after {
+        content: '';
+        display: block;
+        width: 26%;
+        height: 100%;
+        background: currentColor;
+        opacity: .55;
+        animation: dashboard-startup-progress 1.4s ease-in-out infinite alternate;
+      }
+      #root:not(:empty) + #dashboard-startup { display: none; }
+      @keyframes dashboard-startup-show { to { opacity: 1; } }
+      @keyframes dashboard-startup-progress { to { transform: translateX(285%); } }
+      @media (prefers-reduced-motion: reduce) {
+        #dashboard-startup::after { animation: none; width: 100%; }
+      }
+    </style>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
   </head>
   <body>
     <div id="root"></div>
+    <div id="dashboard-startup" role="status" aria-label="Opening Outbound OS"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

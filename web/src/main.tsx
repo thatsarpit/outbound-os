@@ -1,13 +1,12 @@
-import { ClerkProvider } from '@clerk/react'
+import { ClerkFailed, ClerkProvider } from '@clerk/react'
 import { ClerkAuthBridge } from './components/auth/clerk-auth-bridge'
 import { ClerkWorkspaceBoundary, UnavailableWorkspace } from './components/auth/workspace-boundary'
 import { isWorkspacePath, workspaceBase, workspaceId } from './lib/workspace-path'
 import { LocalAuthBridge } from './components/auth/local-auth-bridge'
 import { loadAuthConfig } from './lib/auth-config'
 import { useAuthStore } from './stores/auth-store'
-import { Component, StrictMode, type ReactNode } from 'react'
+import { Component, lazy, StrictMode, Suspense, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
-import App from './App'
 import { initSentry, captureError } from './lib/sentry'
 import './styles/globals.css'
 
@@ -125,7 +124,7 @@ if (rootEl) {
       })
     })
   } else if (import.meta.env.MODE === 'demo') {
-    void import('./demo/boot').then(({ startDemo }) => {
+    void Promise.all([import('./demo/boot'), import('./App')]).then(([{ startDemo }, { default: App }]) => {
       startDemo()
       root.render(
         <StrictMode>
@@ -136,42 +135,55 @@ if (rootEl) {
       )
     })
   } else {
-    void startApp(root)
+    void startApp(root).catch(error => {
+      root.render(<RootBoundary><StartupError error={error} /></RootBoundary>)
+    })
   }
 }
 
-function startApp(root: ReturnType<typeof createRoot>) {
-  return loadAuthConfig().then((authConfig) => {
-    if (isWorkspacePath && (!workspaceBase || workspaceId === 'primary' || !authConfig.workspacesEnabled)) {
-      root.render(<UnavailableWorkspace />)
-      return
-    }
-    useAuthStore.getState().setProvider(authConfig.provider, authConfig.privateSalesAgents)
-    if (authConfig.provider === 'clerk') {
-      if (!authConfig.clerkPublishableKey) {
-        console.error('Clerk sign-in is enabled but no publishable key is configured.')
-      }
-      root.render(
-        <StrictMode>
-          <ClerkProvider publishableKey={authConfig.clerkPublishableKey ?? ''} afterSignOutUrl="/">
-            {/* Feeds Clerk's hook state into the Zustand auth store —
-                see the module doc in stores/auth-store.ts. */}
-            <ClerkAuthBridge pinOrganization={authConfig.workspacesEnabled} />
-            <RootBoundary>
-              {authConfig.workspacesEnabled ? <ClerkWorkspaceBoundary><App /></ClerkWorkspaceBoundary> : <App />}
-            </RootBoundary>
-          </ClerkProvider>
-        </StrictMode>,
-      )
-      return
+function StartupError({ error }: { error: unknown }): never {
+  throw error
+}
+
+async function startApp(root: ReturnType<typeof createRoot>) {
+  const authConfigRequest = loadAuthConfig()
+  const appModule = import('./App')
+  // Start downloading the routes while the server identifies the auth provider.
+  void appModule.catch(() => {})
+  const App = lazy(() => appModule)
+  const authConfig = await authConfigRequest
+  if (isWorkspacePath && (!workspaceBase || workspaceId === 'primary' || !authConfig.workspacesEnabled)) {
+    root.render(<UnavailableWorkspace />)
+    return
+  }
+  useAuthStore.getState().setProvider(authConfig.provider, authConfig.privateSalesAgents)
+  if (authConfig.provider === 'clerk') {
+    if (!authConfig.clerkPublishableKey) {
+      console.error('Clerk sign-in is enabled but no publishable key is configured.')
     }
     root.render(
       <StrictMode>
-        <LocalAuthBridge />
         <RootBoundary>
-          <App />
+          <ClerkProvider publishableKey={authConfig.clerkPublishableKey ?? ''} afterSignOutUrl="/">
+            <ClerkFailed>
+              <StartupError error={new Error('Sign-in could not load. Check your connection and reload.')} />
+            </ClerkFailed>
+            <ClerkAuthBridge pinOrganization={authConfig.workspacesEnabled} />
+            <Suspense fallback={null}>
+              {authConfig.workspacesEnabled ? <ClerkWorkspaceBoundary><App /></ClerkWorkspaceBoundary> : <App />}
+            </Suspense>
+          </ClerkProvider>
         </RootBoundary>
       </StrictMode>,
     )
-  })
+    return
+  }
+  root.render(
+    <StrictMode>
+      <LocalAuthBridge />
+      <RootBoundary>
+        <Suspense fallback={null}><App /></Suspense>
+      </RootBoundary>
+    </StrictMode>,
+  )
 }

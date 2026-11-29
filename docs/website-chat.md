@@ -76,8 +76,8 @@ re-encoded as WebP, stripping metadata. Plain-text UTF-8 files are
 download-only and limited to 256 KiB. PDFs, archives, Office documents,
 SVG, animated images and executable formats are rejected.
 
-The server encrypts attachment bytes in SQLite with the instance
-encryption key. Use the standard instance backup and protect its database
+The server encrypts chat text and attachment bytes in SQLite using keys
+derived from the instance encryption key. Use the standard instance backup and protect its database
 and secrets. Downloads are checked against the individual chat link or
 staff permissions and have a 90-day lifetime. Expiry clears the stored
 bytes while preserving the transcript and attachment name. Apply your

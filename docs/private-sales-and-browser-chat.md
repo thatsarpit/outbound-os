@@ -50,19 +50,36 @@ another store.
 
 ## Pilot Browser chat on the primary workspace
 
-Set `OUTBOUNDOS_BROWSER_CHAT=true` to expose **Browser chat** beside the
-conversation. Create an invite, copy it and share it privately through the
-customer's existing channel. Limit access to the intended recipient.
-Anyone with the valid link can join until it expires after 24 hours. Revoke
-it from the same conversation to close guest access sooner.
+Set `OUTBOUNDOS_BROWSER_CHAT=true` to expose **Browser chat** in the Inbox
+reply selector. Create an invite and send it through WhatsApp, email,
+iMessage or Telegram. Use a channel available to the signed-in agent and
+the customer. WhatsApp uses the normal free-text reply window. You can
+also copy the link for private sharing. Anyone with the link can join
+for 24 hours. Revoke it from the same Inbox conversation to close access sooner.
 
 The CRM stores a hash of the invitation secret. The fragment is stripped
 from the browser address and the guest API receives the token through the
 Authorization header. The guest sees only plain-text messages from that
 invitation. The team sees Browser chat messages in the lead's existing
-timeline and sends replies from the Browser chat panel. A replacement
+timeline and replies from the Browser chat composer. A replacement
 invitation opens a fresh guest conversation. Use HTTPS for a hosted pilot.
 
 Staff invitations and website conversations support text and periodic refresh.
 See [Website chat](website-chat.md) to enable visitor-initiated conversations.
 The same lead assignment boundary applies to the staff chat API.
+
+### Storage encryption
+
+New Browser chat text and attachments are encrypted at rest with
+AES-256-GCM and purpose-specific keys derived from `LEAD_SYNC_ENCRYPTION_KEY`.
+The server decrypts content for authorized staff and guests. Metadata such
+as timestamps stays available for routing and conversation order.
+Preserve the original instance key alongside the recovery material for your
+database. Serve guest and staff traffic over HTTPS.
+
+After applying the chat message encryption migration and updating the API,
+run `node scripts/encrypt-browser-chat.mjs` with the instance's configured
+`DATABASE_URL` and encryption key to encrypt older Browser chat text. The
+command commits in batches and can be rerun. Existing snapshots, WAL files
+and older alert snippets may retain copies under their original retention
+policies. Use an encrypted backup and keep the key separate from the copy.

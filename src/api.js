@@ -1,6 +1,6 @@
 import websiteWhatsAppHandoff from './routes/whatsappWebsiteHandoff.js';
 import { handoffDestination } from './services/whatsappWebsiteHandoff.js';
-import { createWorkspaceRouter, workspaceConfig, workspaceRuntime } from './routes/workspaces.js';
+import { createWorkspaceRouter, workspaceChatRoutes, workspaceConfig, workspaceRuntime } from './routes/workspaces.js';
 import deliveryReviewRoutes from './routes/deliveryReview.js';
 import systemVersionRoutes from './routes/systemVersion.js';
 import scheduledEmailRoutes from './routes/scheduledEmails.js';
@@ -19,6 +19,7 @@ import mcpSetup from './routes/mcpSetup.js';
 import mcpAuthorizationRouter from './routes/mcpAuthorization.js';
 import { isDashboardFileRequest } from './utils/dashboardRequest.js';
 import { withDefaultCountryCode } from './utils/phoneDefaults.js';
+import { redactBrowserChatLinks } from './utils/browserChatLinks.js';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -499,6 +500,8 @@ activityLog.subscribe((event) => {
  */
 const app = express();
 const workspaceId = process.env.OUTBOUNDOS_WORKSPACE_ID;
+const workspaces = workspaceConfig();
+const workspaceChat = workspaceChatRoutes(workspaces, configuredChatWidgets().map(widget => widget.key));
 const inboundLeadBase = workspaceId ? `/api/workspaces/${workspaceId}/webhooks/inbound` : '/api/webhooks/inbound';
 
 // Which proxies may say who the client is (X-Forwarded-For). Rate limits key
@@ -534,7 +537,7 @@ const authLimiter = rateLimit({
 });
 const bulkLimiter = rateLimit({ windowMs: 60 * 1000, max: 5, message: { error: 'Too many bulk operations, try again in a minute' } });
 app.use('/api/', globalLimiter);
-app.use(['/api', '/webhook'], workspaceRuntime());
+app.use(['/api', '/webhook', '/chat/widget'], workspaceRuntime());
 const otpLimiter = rateLimit({ windowMs: 10 * 60 * 1000, max: 10, message: { error: 'Too many code requests, try again shortly' } });
 app.use('/api/auth/login', authLimiter);
 app.use('/api/auth/otp/request', otpLimiter);
@@ -576,12 +579,16 @@ app.use(cors({
 }));
 app.use(cookieParser());
 app.use('/api', browserMutationGuard(ALLOWED_ORIGINS));
+// Sign-in configuration is public. Serve it before Clerk inspects the browser's
+// session so an expired cookie cannot delay or redirect startup.
+app.get('/api/auth/config', (_req, res) => {
+  res.json({ ...publicAuthConfig(), ...(workspaces.length ? { workspacesEnabled: true } : {}), ...(privateSalesEnabled() ? { privateSalesAgents: true } : {}) });
+});
 // Populates req.auth() / getAuth(req) for every request below. requireRole()
 // reads from it; nothing else in the chain does the verification itself.
 const browserChat = createBrowserChatRouters({ notify: leadId => broadcastEvent('message_received', { leadId, channel: 'webchat' }) });
-app.use('/api/guest/browser-chat', browserChat.guest);
+app.use('/api/guest/browser-chat', workspaceChat.guest, browserChat.guest);
 app.use(authMiddleware());
-const workspaces = workspaceConfig();
 app.use('/api/workspaces', createWorkspaceRouter({
   workspaces,
   getSession: clerkSession,
@@ -657,7 +664,7 @@ app.get(['/chat', '/chat/'], (_req, res, next) => {
   res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex', 'X-Frame-Options': 'DENY' });
   next();
 });
-app.get('/chat/widget/:key', (req, res, next) => {
+app.get('/chat/widget/:key', workspaceChat.widget, (req, res, next) => {
   res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex' });
   const widget = chatWidget(req.params.key);
   if (!widget) return res.status(404).type('text').send('Chat is unavailable.');
@@ -675,10 +682,6 @@ app.use(express.static(WEB_DIST));
 // ======================== AUTHENTICATION ========================
 // src/auth/index.js picks built-in email + password sign-in (default) or
 // Clerk. The dashboard asks /api/auth/config which one to render.
-
-app.get('/api/auth/config', (_req, res) => {
-  res.json({ ...publicAuthConfig(), ...(workspaces.length ? { workspacesEnabled: true } : {}), ...(privateSalesEnabled() ? { privateSalesAgents: true } : {}) });
-});
 
 if (AUTH_PROVIDER === 'local') {
   app.post('/api/auth/login', (req, res) => {
@@ -1021,7 +1024,7 @@ app.put('/api/workspace/live-owner', requireRole('admin'), async (req, res) => {
 
 app.get('/api/integrations/website-chat', requireRole('manager'), (_req, res) => {
   res.set('Cache-Control', 'no-store').json({
-    enabled: !workspaceId && process.env.OUTBOUNDOS_BROWSER_CHAT === 'true',
+    enabled: process.env.OUTBOUNDOS_BROWSER_CHAT === 'true',
     widgets: configuredChatWidgets(),
   });
 });
@@ -3271,7 +3274,7 @@ app.get('/api/inbox/channel-health', requireRole('agent'), async (_req, res) => 
     const telegramConnected = telegramAccounts.filter((account) => account.status === 'connected').length;
     const publicWebhookConfigured = Boolean(process.env.PUBLIC_URL || process.env.APP_PUBLIC_URL);
 
-    const websiteChatEnabled = !workspaceId && process.env.OUTBOUNDOS_BROWSER_CHAT === 'true';
+    const websiteChatEnabled = process.env.OUTBOUNDOS_BROWSER_CHAT === 'true';
     const widgets = configuredChatWidgets().length;
     res.json({
       webchat: {
@@ -3353,8 +3356,10 @@ app.get('/api/inbox/threads', async (req, res) => {
     if (assignedToMe) where.AND.push(memberAssignmentWhere(req.user));
     else if (assigned !== null) where.AND.push(leadAssignmentWhere(assigned));
 
+    const encryptedSearchMessages = { ...INBOX_VISIBLE_MESSAGE_WHERE, browserChatContent: { not: null } };
+    let plaintextSearch;
     if (search) {
-      where.OR = [
+      plaintextSearch = [
         { name: { contains: search } },
         { websiteLeadLabel: { contains: search } },
         { websiteSourceName: { contains: search } },
@@ -3375,6 +3380,7 @@ app.get('/api/inbox/threads', async (req, res) => {
           },
         },
       ];
+      where.OR = [...plaintextSearch, { messages: { some: encryptedSearchMessages } }];
     }
 
     // Determine queue membership from event time before pagination. Compare
@@ -3390,7 +3396,7 @@ app.get('/api/inbox/threads', async (req, res) => {
     const scanSize = 400;
     let afterId = 0;
     while (true) {
-      const batch = await prisma.lead.findMany({
+      const scanned = await prisma.lead.findMany({
         where: { AND: [where, { id: { gt: afterId } }] },
         orderBy: { id: 'asc' },
         take: scanSize,
@@ -3398,6 +3404,32 @@ app.get('/api/inbox/threads', async (req, res) => {
           id: true, status: true, inboxResolvedAt: true, assignedToId: true, assignedMemberKey: true, lastMessageAt: true, updatedAt: true,
         },
       });
+      let batch = scanned;
+      if (plaintextSearch && scanned.length) {
+        const ids = scanned.map(lead => lead.id);
+        const matches = new Set((await prisma.lead.findMany({
+          where: { id: { in: ids }, OR: plaintextSearch }, select: { id: true },
+        })).map(lead => lead.id));
+        // Decrypt only messages belonging to leads already admitted by the
+        // workspace, assignment, and pool filters above.
+        const needle = search.toLowerCase();
+        let cursor = 0;
+        while (true) {
+          const remaining = ids.filter(id => !matches.has(id));
+          if (!remaining.length) break;
+          const messages = await prisma.message.findMany({
+            where: { ...encryptedSearchMessages, leadId: { in: remaining }, id: { gt: cursor } },
+            select: { id: true, leadId: true, content: true },
+            orderBy: { id: 'asc' }, take: scanSize,
+          });
+          for (const message of messages) {
+            if (!matches.has(message.leadId) && message.content.toLowerCase().includes(needle)) matches.add(message.leadId);
+          }
+          if (messages.length < scanSize) break;
+          cursor = messages.at(-1).id;
+        }
+        batch = scanned.filter(lead => matches.has(lead.id));
+      }
       const heads = await inboxMessageHeads(prisma, batch.map(lead => lead.id), channel);
       const actionable = heads.actionable;
       for (const lead of batch) lead.messages = heads.visible.has(lead.id) ? [heads.visible.get(lead.id)] : [];
@@ -3411,8 +3443,8 @@ app.get('/api/inbox/threads', async (req, res) => {
         for (const row of inboundHeads) inboundByLead.set(row.leadId, row._max.id);
       }
       candidates.push(...batch.map(lead => ({ ...lead, lastActionableMessage: actionable.get(lead.id) || null })));
-      if (batch.length < scanSize) break;
-      afterId = batch[batch.length - 1].id;
+      if (scanned.length < scanSize) break;
+      afterId = scanned.at(-1).id;
     }
     const scopedQueue = candidates.map((lead) => ({
       ...lead,
@@ -3546,7 +3578,8 @@ async function sendInboxThreadDetail(req, res) {
       ...summary,
       outreachChannels: outreachByLead.get(leadId) || [],
       messages: mappedMessages,
-      browserChatEnabled: !workspaceId && process.env.OUTBOUNDOS_BROWSER_CHAT === 'true' &&
+      browserChatEnabled: process.env.OUTBOUNDOS_BROWSER_CHAT === 'true' &&
+        (!workspaceId || lead.source === 'browser_chat_widget') &&
         ['agent', 'manager', 'admin'].includes(req.user?.role) && !req.user?.delegated,
       scheduledEmails,
       whatsappSession: await whatsappReplyContext(lead),
@@ -3956,7 +3989,7 @@ app.post('/api/inbox/send', requireRole('agent'), async (req, res) => {
           channel: 'imessage',
           imessageAccountId: result.accountId || null,
           imessageMessageId: result.messageId || null,
-          content: text,
+          content: redactBrowserChatLinks(text),
           status: 'sent',
           sentAt: new Date(),
         },
@@ -4003,7 +4036,7 @@ app.post('/api/inbox/send', requireRole('agent'), async (req, res) => {
             telegramMessageId: result.messageId || null,
             quotedMessageId: target?.id || null,
             quotedRemoteId: replyTo,
-            content: text,
+            content: redactBrowserChatLinks(text),
             status: 'sent',
             sentAt: now,
           },

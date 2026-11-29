@@ -3866,7 +3866,12 @@ test('WhatsApp manual replies enforce the window, persist failures, retain reply
   const lead = await prisma.lead.create({ data: { name: 'Manual WhatsApp Fixture', mobile: '15551234501', assignedAccount: account.id, status: 'paused' } });
   const headers = { ...authHeader(), 'X-Forwarded-For': '192.0.2.181' };
   let sends = 0;
-  manager.sendMessage = async () => { sends++; return { success: true, waMessageId: 'wamid.MANUAL-FIXTURE', accountId: account.id }; };
+  let sentText;
+  manager.sendMessage = async (_address, text) => {
+    sentText = text;
+    sends++;
+    return { success: true, waMessageId: 'wamid.MANUAL-FIXTURE', accountId: account.id };
+  };
   manager.sendApprovedTemplate = async (...args) => { assert.equal(args[2], 'en_GB'); sends++; return { success: true, waMessageId: 'wamid.TEMPLATE-FIXTURE' }; };
   cloud.listApprovedTemplates = async () => ({ ok: true, templates: [{ name: 'reconnect_fixture', language: 'en_GB', category: 'MARKETING', status: 'APPROVED', body: 'Hello {{1}}, still interested?', bodyVariables: ['1'], manualSupported: true }] });
   const send = (body) => request('POST', '/api/inbox/send', { headers, body: { leadId: lead.id, channel: 'whatsapp', ...body } });
@@ -3907,8 +3912,12 @@ test('WhatsApp manual replies enforce the window, persist failures, retain reply
     await prisma.message.create({ data: { leadId: lead.id, channel: 'whatsapp', direction: 'inbound', waAccount: account.id, content: 'Yes, please', status: 'delivered', sentAt: new Date() } });
     const open = await request('GET', `/api/inbox/threads/${lead.id}`, { headers });
     assert.equal(open.body.whatsappSession.reason, 'open');
-    const body = { text: 'Here are the details', clientMessageId: 'fixture-message-00001' };
+    const inviteLink = 'https://crm.example.test/chat#' + 'q'.repeat(43);
+    const body = { text: `Continue the chat: ${inviteLink}`, clientMessageId: 'fixture-message-00001' };
     const sent = await send(body); assert.equal(sent.status, 200);
+    assert.equal(sentText, body.text);
+    assert.equal(sent.body.message.content, 'Continue the chat: [Private Browser chat link]');
+    assert.equal((await prisma.message.findUnique({ where: { id: sent.body.message.id } })).content, sent.body.message.content);
     assert.equal(sent.body.message.waMessageId, 'wamid.MANUAL-FIXTURE');
     const duplicate = await send(body); assert.equal(duplicate.body.message.id, sent.body.message.id); assert.equal(sends, 3);
     assert.equal((await prisma.lead.findUnique({ where: { id: lead.id } })).status, 'paused');
@@ -5166,6 +5175,7 @@ test('browser chat is opt-in, exposes only link-scoped messages and joins the au
   const auth = { Authorization: `Bearer ${signToken(admin)}`, 'X-Forwarded-For': '192.0.2.155' };
   const leads = await Promise.all([1, 2].map(i => db.lead.create({ data: {
     name: 'Browser lead fixture', mobile: `no-phone:browser-chat-${i}`, status: 'contacted',
+    inboxResolvedAt: new Date(),
     messages: { create: { direction: 'outbound', channel: 'email', content: 'Private email', status: 'sent' } },
   } })));
   const path = `/api/browser-chats/${leads[0].id}`;
@@ -5175,30 +5185,48 @@ test('browser chat is opt-in, exposes only link-scoped messages and joins the au
     assert.equal((await request('POST', path, { headers: auth })).status, 404);
     process.env.OUTBOUNDOS_BROWSER_CHAT = 'true';
     assert.equal((await request('POST', path, { headers: { ...authHeader(), 'X-Forwarded-For': '192.0.2.157' } })).status, 403);
-    const { body: invite, status } = await request('POST', path, { headers: auth });
+    const { body: invite, status } = await request('POST', path, { headers: auth, body: { expectedChatId: null } });
     assert.equal(status, 201);
     assert.match(invite.token, /^[A-Za-z0-9_-]{43}$/);
+    assert.equal((await request('POST', path, { headers: auth, body: { expectedChatId: null } })).status, 409);
     const stored = await db.browserChat.findUniqueOrThrow({ where: { id: invite.chat.id } });
     assert.equal(stored.tokenHash, crypto.createHash('sha256').update(invite.token).digest('hex'));
-    assert.deepEqual((await request('GET', guestPath, { headers: browser(invite.token) })).body.messages, []);
+    const empty = await request('GET', guestPath, { headers: browser(invite.token) });
+    assert.deepEqual(empty.body.messages, []);
+    assert.equal(empty.body.resolved, true);
     assert.equal((await request('POST', `/api/browser-chats/${leads[1].id}/${invite.chat.id}/messages`, {
       headers: auth, body: { content: 'Cross-thread', clientMessageId: 'cross_thread_fixture' },
     })).status, 404);
     const body = { content: '<b>Hello from browser</b>', clientMessageId: 'browser_message_fixture' };
     const inbound = await request('POST', guestPath, { headers: browser(invite.token), body });
     assert.equal(inbound.status, 201);
+    const [storedMessage] = await db.$queryRaw`SELECT content, browserChatContent FROM Message WHERE id = ${inbound.body.message.id}`;
+    assert.equal(storedMessage.content, '');
+    assert.equal(Buffer.from(storedMessage.browserChatContent).includes(Buffer.from(body.content)), false);
+    assert.equal('browserChatContent' in inbound.body.message, false);
+    const { openBrowserChatContent } = await import('../src/utils/browserChatEncryption.js');
+    const tampered = Buffer.from(storedMessage.browserChatContent);
+    tampered[tampered.length - 1] ^= 1;
+    assert.throws(() => openBrowserChatContent({ ...storedMessage, id: inbound.body.message.id + 1 }), /Could not decrypt/);
+    assert.throws(() => openBrowserChatContent({ browserChatContent: tampered, id: inbound.body.message.id }), /Could not decrypt/);
     assert.equal((await request('POST', guestPath, { headers: browser(invite.token), body })).status, 200);
     assert.equal((await request('POST', guestPath, { headers: browser(invite.token), body: { ...body, content: 'Changed' } })).status, 409);
     const detail = await request('GET', `/api/inbox/threads/${leads[0].id}`, { headers: auth });
     assert.ok(detail.body.messages.some(message => message.channel === 'webchat' && message.content === body.content && message.replyToMessageId === null));
+    assert.equal(detail.body.messages.some(message => 'browserChatContent' in message), false);
+    const search = await request('GET', '/api/inbox/threads?channel=webchat&search=HELLO%20FROM%20BROWSER', { headers: auth });
+    assert.equal(search.status, 200);
+    assert.deepEqual(search.body.threads.map(thread => thread.leadId), [leads[0].id]);
     assert.equal(detail.body.threadState, 'needs_reply');
     assert.equal((await request('POST', `${path}/${invite.chat.id}/messages`, {
       headers: auth, body: { content: 'Staff reply', clientMessageId: 'browser_staff_fixture' },
     })).status, 201);
     const transcript = await request('GET', guestPath, { headers: browser(invite.token) });
     assert.equal(transcript.headers['cache-control'], 'no-store');
+    assert.equal(transcript.body.resolved, false);
     assert.deepEqual(transcript.body.messages.map(message => message.content), [body.content, 'Staff reply']);
-    const rotated = await request('POST', path, { headers: auth });
+    const rotated = await request('POST', path, { headers: auth, body: { expectedChatId: invite.chat.id } });
+    assert.equal(rotated.status, 201);
     assert.equal((await request('GET', guestPath, { headers: browser(invite.token) })).status, 404);
     assert.deepEqual((await request('GET', guestPath, { headers: browser(rotated.body.token) })).body.messages, []);
     await db.browserChat.update({ where: { id: rotated.body.chat.id }, data: { expiresAt: new Date(0) } });

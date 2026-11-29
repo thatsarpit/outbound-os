@@ -16,7 +16,7 @@ import {
 } from 'lucide-react'
 import { mobileLeadId } from './mobile-shared'
 import { ErrorBoundary } from '@/components/error-boundary'
-import { LoadingState } from '@/components/ui/loading-state'
+import { MobileListSkeleton } from './loading-skeletons'
 import { ToastContainer } from '@/components/ui/toast'
 import {
   DropdownMenu,
@@ -174,7 +174,7 @@ export function MobileShell() {
           )}
         >
           <ErrorBoundary key={location.pathname}>
-            <Suspense fallback={<LoadingState variant="inline" label="Opening page…" className="p-4" />}>
+            <Suspense fallback={<MobileListSkeleton label={`Loading ${conversationOpen ? 'conversation' : title}`} />}>
               <Outlet />
             </Suspense>
           </ErrorBoundary>

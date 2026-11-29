@@ -11,6 +11,7 @@ import logger from '../utils/logger.js';
 import activityLog, { EVENT_TYPES } from '../utils/activityLog.js';
 import { chooseSystemSenderAccount, resolveSystemEmailPreference } from '../utils/systemEmailPreference.js';
 import { normalizeEmailSubject } from '../utils/email-subject.js';
+import { redactBrowserChatLinks } from '../utils/browserChatLinks.js';
 import whatsappManager from './whatsapp.js';
 import leadStateService, { LEAD_STATUS } from '../domain/leadStateService.js';
 import leadScorer from './leadScorer.js';
@@ -722,7 +723,7 @@ class EmailService {
             leadId: lead.id,
             direction: 'outbound',
             channel: 'email',
-            content: body || '',
+            content: redactBrowserChatLinks(body || ''),
             waAccount: 0,
             emailAccountId: account.id,
             status: 'failed',
@@ -751,13 +752,13 @@ class EmailService {
       leadId: lead.id,
       direction: 'outbound',
       channel: 'email',
-      content: body || this._htmlToText(fullHtml),
+      content: redactBrowserChatLinks(body || this._htmlToText(fullHtml)),
       waAccount: 0,
       emailAccountId: account.id,
       status: 'sent',
       sentAt: acceptedAt,
       emailSubject: normalizedSubject,
-      emailHtmlBody: fullHtml,
+      emailHtmlBody: redactBrowserChatLinks(fullHtml),
       emailMessageId: messageId,
       emailRecipient: String(lead.email).trim().toLowerCase(),
       emailInReplyTo: inReplyTo || null,
