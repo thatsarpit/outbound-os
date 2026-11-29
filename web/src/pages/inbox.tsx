@@ -118,9 +118,8 @@ function InboxInner() {
   const selectedLeadId = parseLeadId(searchParams.get('leadId'))
   const routedTemplateId = parseLeadId(searchParams.get('templateId'))
   const routedAccountId = parseLeadId(searchParams.get('accountId'))
-  const routedChannel = CHANNEL_ORDER.includes(searchParams.get('channel') as InboxChannel)
-    ? (searchParams.get('channel') as InboxChannel)
-    : null
+  const requestedChannel = searchParams.get('channel')
+  const routedChannel = CHANNEL_ORDER.find(channel => channel === requestedChannel)
   const autoAppliedRouteTemplateRef = useRef<string | null>(null)
   const [hydratedContext, setHydratedContext] = useState('')
 
@@ -220,7 +219,7 @@ function InboxInner() {
     ? lastExternalChannel ?? (activeThread?.leadEmail ? 'email' : 'whatsapp')
     : latestChannel ?? 'whatsapp')
   const browserChatSelected = Boolean(activeThread?.browserChatEnabled && (
-    searchParams.get('browserChat') === '1' ||
+    searchParams.get('browserChat') === '1' || requestedChannel === 'webchat' ||
     (!routedChannel && (latestChannel === 'webchat' || activeThread.source === 'browser_chat_widget'))
   ))
   const openBrowserChat = () => updateRoute({ browserChat: '1', channel: composerChannel })
