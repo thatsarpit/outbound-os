@@ -147,13 +147,14 @@ function InboxInner() {
     updateRoute({
       leadId: leadId ? String(leadId) : null,
       channel: null,
+      browserChat: null,
       accountId: null,
       threadKey: null,
       templateId: null,
     })
   }
   const setComposerChannel = (channel: InboxChannel, emailAccountId?: number | null) =>
-    updateRoute(emailAccountId ? { channel, accountId: String(emailAccountId) } : { channel })
+    updateRoute({ channel, browserChat: null, ...(emailAccountId ? { accountId: String(emailAccountId) } : {}) })
   const setSenderAccountId = (accountId: number | null) =>
     updateRoute({ accountId: accountId ? String(accountId) : null })
 
@@ -213,9 +214,16 @@ function InboxInner() {
   })
 
   const latestChannel = activeThread?.channel
-  const composerChannel = routedChannel ?? (latestChannel === 'webchat'
-    ? activeThread?.leadEmail ? 'email' : 'whatsapp'
+  const lastExternalChannel = activeThread?.messages.slice().reverse()
+    .map(message => message.channel).find(channel => channel !== 'webchat')
+  const composerChannel: InboxChannel = routedChannel ?? (latestChannel === 'webchat'
+    ? lastExternalChannel ?? (activeThread?.leadEmail ? 'email' : 'whatsapp')
     : latestChannel ?? 'whatsapp')
+  const browserChatSelected = Boolean(activeThread?.browserChatEnabled && (
+    searchParams.get('browserChat') === '1' ||
+    (!routedChannel && (latestChannel === 'webchat' || activeThread.source === 'browser_chat_widget'))
+  ))
+  const openBrowserChat = () => updateRoute({ browserChat: '1', channel: composerChannel })
   const {
     accountId: senderAccountId, latestEmail: latestEmailMessage, unavailableSender,
   } = inboxEmailContext(activeThread || null, routedAccountId)
@@ -443,7 +451,7 @@ function InboxInner() {
         toast.error('Template preview returned no content')
         return
       }
-      updateRoute({ channel: 'email', templateId: null })
+      updateRoute({ channel: 'email', browserChat: null, templateId: null })
       setComposerSubject(
         data.subject || buildReplySubject(latestEmailMessage?.subject),
       )
@@ -603,7 +611,7 @@ function InboxInner() {
     <div className="animate-fade-in space-y-3">
       <div className="flex flex-wrap items-center gap-2">
         <div className="min-w-0 flex-1 basis-64"><ChannelHealthStrip health={channelHealth} /></div>
-        {privateSales && <ClaimableInbounds onClaim={leadId => updateRoute({ leadId: String(leadId), channel: 'whatsapp', accountId: null, templateId: null, threadKey: null })} />}
+        {privateSales && <ClaimableInbounds onClaim={leadId => updateRoute({ leadId: String(leadId), channel: null, browserChat: null, accountId: null, templateId: null, threadKey: null })} />}
         <OtherEmail />
       </div>
       <div className="flex min-h-[calc(100vh-11rem)] flex-col gap-4 lg:h-[calc(100dvh-9.5rem)] lg:flex-row">
@@ -763,7 +771,8 @@ function InboxInner() {
                         (thread.channel === 'email' ? thread.senderAccountId : null)
                       updateRoute({
                         leadId: String(thread.leadId),
-                        channel: draft?.channel ?? thread.channel,
+                        channel: thread.channel === 'webchat' ? 'webchat' : draft?.channel ?? thread.channel,
+                        browserChat: null,
                         accountId: accountId ? String(accountId) : null,
                         threadKey: thread.threadKey,
                         templateId: null,
@@ -850,6 +859,8 @@ function InboxInner() {
                     htmlBody={htmlBody}
                     setHtmlBody={setHtmlBody}
                     composerChannel={composerChannel}
+                    browserChatSelected={browserChatSelected}
+                    openBrowserChat={openBrowserChat}
                     setComposerChannel={setComposerChannel}
                     composerSubject={composerSubject}
                     setComposerSubject={setComposerSubject}
@@ -927,6 +938,8 @@ function InboxInner() {
               htmlBody={htmlBody}
               setHtmlBody={setHtmlBody}
               composerChannel={composerChannel}
+              browserChatSelected={browserChatSelected}
+              openBrowserChat={openBrowserChat}
               setComposerChannel={setComposerChannel}
               composerSubject={composerSubject}
               setComposerSubject={setComposerSubject}
@@ -974,6 +987,7 @@ function InboxInner() {
             updateRoute({
               leadId: String(leadId),
               channel: 'email',
+              browserChat: null,
               accountId: null,
               threadKey: null,
               templateId: null,

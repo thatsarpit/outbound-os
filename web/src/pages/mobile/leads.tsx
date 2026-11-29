@@ -7,6 +7,7 @@ import { useMobileListScroll } from '@/hooks/use-mobile-list-scroll'
 import { loadedMobileRows, nextMobilePage } from '@/lib/mobile-list'
 import { useAuthStore } from '@/stores/auth-store'
 import { MobileLeadPanel } from '@/components/mobile/lead-panel'
+import { MobileListSkeleton } from '@/components/mobile/loading-skeletons'
 import {
   MobileError,
   MobileLoadMore,
@@ -124,9 +125,7 @@ export default function MobileLeadsPage() {
         />
       </div>
       {result.isPending && result.fetchStatus !== 'paused' ? (
-        <p role="status" className="py-10 text-center text-sm text-text-muted">
-          Loading leads…
-        </p>
+        <MobileListSkeleton label="Loading leads" />
       ) : result.fetchStatus === 'paused' && !result.data ? null : result.isLoadingError ? (
         <MobileError message="Could not load leads." retry={() => result.refetch()} />
       ) : (

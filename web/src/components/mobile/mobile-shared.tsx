@@ -20,7 +20,7 @@ export function MobileRefresh({
   const online = useOnlineStatus()
   return (
     <div className="flex items-center justify-between gap-3">
-      <p className="text-xs text-text-muted" role="status">
+      <p className="min-h-4 text-xs text-text-muted" role="status">
         {!online
           ? updatedAt
             ? 'Offline · showing loaded data'
@@ -29,7 +29,7 @@ export function MobileRefresh({
             ? 'Refresh failed · showing loaded data'
             : updatedAt
               ? `Synced ${new Date(updatedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
-              : 'Waiting for updates'}
+              : null}
       </p>
       {online && stale && retry && (
         <button type="button" className={mobileButton} onClick={retry} disabled={refreshing}>

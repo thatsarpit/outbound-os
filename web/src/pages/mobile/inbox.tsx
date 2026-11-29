@@ -4,7 +4,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, Inbox, ListChecks, Search, SlidersHorizontal } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
-import { LoadingState } from '@/components/ui/loading-state'
+import { MobileConversationSkeleton, MobileListSkeleton } from '@/components/mobile/loading-skeletons'
 import { inboxApi } from '@/api/endpoints/inbox'
 import type { ConversationChannel, InboxThreadState } from '@/api/types'
 import { ThreadListItem } from '@/components/inbox/thread-list-item'
@@ -101,7 +101,7 @@ export default function MobileInboxPage() {
   }, [firstPage, page, params, selected, setParams, totalPages])
 
   function closeConversation() {
-    returnToList(() => updateParams({ leadId: null, channel: null, accountId: null, replyMessageId: null, threadKey: null }))
+    returnToList(() => updateParams({ leadId: null, channel: null, browserChat: null, accountId: null, replyMessageId: null, threadKey: null }))
   }
 
   if (selected)
@@ -115,7 +115,7 @@ export default function MobileInboxPage() {
               </button>
               <p className="text-base font-semibold">Conversation</p>
             </div>
-            <LoadingState variant="inline" label="Loading conversation…" className="p-6" />
+            <div className="p-3"><MobileConversationSkeleton /></div>
           </div>
         }
       >
@@ -123,12 +123,15 @@ export default function MobileInboxPage() {
           key={`${dashboardScope}:${selected}`}
           leadId={selected}
           selectedChannel={params.get('channel')}
+          browserChatRequested={params.get('browserChat') === '1'}
           selectedEmailAccountId={mobileLeadId(params.get('accountId'))}
           selectedEmailReplyId={mobileLeadId(params.get('replyMessageId'))}
           onClose={closeConversation}
+          onOpenBrowserChat={channel => updateParams({ channel, browserChat: '1' })}
           onReplyContextChange={({ channel: nextChannel, accountId, replyMessageId }) =>
             updateParams({
               channel: nextChannel,
+              browserChat: null,
               ...(accountId !== undefined
                 ? { accountId: accountId ? String(accountId) : null }
                 : {}),
@@ -253,7 +256,8 @@ export default function MobileInboxPage() {
               updateParams(
                 {
                   leadId: String(leadId),
-                  channel: 'whatsapp',
+                  channel: null,
+                  browserChat: null,
                   accountId: null,
                   replyMessageId: null,
                   threadKey: null,
@@ -289,9 +293,7 @@ export default function MobileInboxPage() {
         />
       </div>
       {result.isPending && result.fetchStatus !== 'paused' ? (
-        <p role="status" className="py-10 text-center text-sm text-text-muted">
-          Loading conversations…
-        </p>
+        <MobileListSkeleton label="Loading conversations" />
       ) : result.fetchStatus === 'paused' && !result.data ? null : result.isLoadingError ? (
         <MobileError message="Could not load conversations." retry={() => result.refetch()} />
       ) : (
@@ -316,7 +318,8 @@ export default function MobileInboxPage() {
                       updateParams(
                         {
                           leadId: String(thread.leadId),
-                          channel: draft?.channel ?? thread.channel,
+                          channel: thread.channel === 'webchat' ? 'webchat' : draft?.channel ?? thread.channel,
+                          browserChat: null,
                           accountId: accountId ? String(accountId) : null,
                           threadKey: thread.threadKey,
                           replyMessageId: null,

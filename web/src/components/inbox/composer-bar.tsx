@@ -4,15 +4,17 @@ import type { InboxChannel, InboxSenderAccount, MediaFile } from '@/api/types'
 import { emailScheduleDate } from '@/lib/email-compose'
 import { taskDateInput } from '@/lib/task-date'
 import { cn } from '@/lib/utils'
-import { CHANNELS, CHANNEL_ORDER, getChannel } from '@/lib/channels'
+import { CHANNEL_ORDER, CONVERSATION_CHANNELS, getChannel } from '@/lib/channels'
 import { SenderAccountSelect } from './sender-account-select'
 import { EmailEditor } from './email-editor'
 import { AttachmentPicker } from './attachment-picker'
 import { TemplatePicker, type TemplatePickerOption } from './template-picker'
+import { ReplyChannelPicker } from './reply-channel-picker'
 
 type ComposerBarProps = {
   channel: InboxChannel
   onChannelChange: (channel: InboxChannel) => void
+  onBrowserChat?: () => void
   subject: string
   onSubjectChange: (value: string) => void
   text: string
@@ -50,6 +52,7 @@ type ComposerBarProps = {
 export function ComposerBar({
   channel,
   onChannelChange,
+  onBrowserChat,
   subject,
   onSubjectChange,
   text,
@@ -109,34 +112,9 @@ export function ComposerBar({
     <div className="max-h-[65%] shrink-0 overflow-y-auto border-t border-border px-4 py-3 sm:px-5">
       <div className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center justify-between gap-1.5">
-          {/* Channel switcher. One entry per channel from the shared registry,
-              so a new channel appears here automatically and the active tint
-              always matches the colour used in the thread list and header. */}
-          <div className="flex min-w-0 items-center gap-0.5 overflow-x-auto rounded-md border border-border bg-surface-raised p-0.5 scrollbar-hide">
-            {CHANNEL_ORDER.map((id) => {
-              const meta = CHANNELS[id]
-              const Icon = meta.icon
-              const active = id === 'email' ? isEmail : channel === id
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => onChannelChange(id)}
-                  disabled={disabled || uploading || sendPending}
-                  aria-pressed={active}
-                  className={cn(
-                    'inline-flex shrink-0 items-center gap-1.5 rounded-sm px-2 py-1 text-xs font-medium transition-colors',
-                    active
-                      ? cn(meta.bg, meta.text)
-                      : 'text-text-secondary hover:bg-surface hover:text-text-primary',
-                  )}
-                >
-                  <Icon className="h-3.5 w-3.5" />
-                  {meta.label}
-                </button>
-              )
-            })}
-          </div>
+          <ReplyChannelPicker value={channel} channels={onBrowserChat ? CONVERSATION_CHANNELS : CHANNEL_ORDER}
+            disabled={disabled || uploading || sendPending}
+            onChange={next => next === 'webchat' ? onBrowserChat?.() : onChannelChange(next)} />
           <div className="flex items-center gap-2 text-[11px] text-text-muted">
             <span>{helperLabel || 'Enter to send \u00b7 Shift+Enter for a new line'}</span>
           </div>

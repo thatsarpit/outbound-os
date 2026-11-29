@@ -14,7 +14,7 @@ function validOrigin(value, env) {
 }
 
 export function chatWidget(key, env = process.env) {
-  if (!slug.test(key) || env.OUTBOUNDOS_WORKSPACE_ID || env.OUTBOUNDOS_BROWSER_CHAT !== 'true') return null;
+  if (!slug.test(key) || env.OUTBOUNDOS_BROWSER_CHAT !== 'true') return null;
   try {
     const settings = widgetSettings(env);
     if (!settings || !Object.hasOwn(settings, key)) return null;

@@ -8,6 +8,7 @@ import prisma from '../utils/prismaClient.js';
 import whatsappManager from './whatsapp.js';
 import whatsappCloudApi from './whatsappCloudApi.js';
 import { whatsappAddress } from '../utils/whatsappAddress.js';
+import { redactBrowserChatLinks } from '../utils/browserChatLinks.js';
 import { whatsappSession } from '../utils/whatsappSession.js';
 import leadStateService from '../domain/leadStateService.js';
 
@@ -178,7 +179,7 @@ export async function sendManualWhatsApp(
         leadId,
         direction: 'outbound',
         channel: 'whatsapp',
-        content: body,
+        content: redactBrowserChatLinks(body),
         waAccount: accountId,
         status: 'sending',
         quotedMessageId: replyTarget?.id || null,
@@ -189,7 +190,7 @@ export async function sendManualWhatsApp(
           ? {
               mediaUrl: media.path,
               mediaType: kind,
-              mediaCaption: String(text || '').trim() || null,
+              mediaCaption: redactBrowserChatLinks(String(text || '').trim()) || null,
               mediaFilename: media.filename,
             }
           : {}),
@@ -197,7 +198,7 @@ export async function sendManualWhatsApp(
         ...(templateName
           ? {
               waCampaignName: templateName,
-              waTemplateParams: JSON.stringify(parameters),
+              waTemplateParams: JSON.stringify(parameters.map(redactBrowserChatLinks)),
             }
           : {}),
       },

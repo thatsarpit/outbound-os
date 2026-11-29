@@ -7,6 +7,7 @@ const ORG = /^org_[a-zA-Z0-9]+$/;
 const WORKSPACE_HEADER = 'x-outboundos-workspace';
 const REQUEST_HEADERS = ['accept', 'authorization', 'content-type', 'content-length', 'origin', 'referer', 'sec-fetch-site'];
 const RESPONSE_HEADERS = ['content-type', 'content-disposition', 'content-length', 'retry-after', 'ratelimit', 'ratelimit-policy', 'x-accel-buffering'];
+const CHAT_RESPONSE_HEADERS = ['content-security-policy', 'cache-control', 'referrer-policy', 'x-robots-tag', 'x-content-type-options'];
 
 export function workspaceConfig(env = process.env) {
   if (!env.OUTBOUNDOS_WORKSPACES) return [];
@@ -28,7 +29,7 @@ export function workspaceConfig(env = process.env) {
   };
   const workspaces = [primary];
   for (const entry of entries) {
-    const { id, name, organizationId, origin } = entry || {};
+    const { id, name, organizationId, origin, chatWidgets = [] } = entry || {};
     if (typeof id !== 'string' || !ID.test(id) || typeof name !== 'string' || !name.trim() ||
         name.length > 80 || typeof organizationId !== 'string' || !ORG.test(organizationId) ||
         typeof origin !== 'string' ||
@@ -39,7 +40,10 @@ export function workspaceConfig(env = process.env) {
     if (workspaces.some(item => item.id === id || item.organizationId === organizationId || item.origin === privateOrigin)) {
       throw new Error('Workspace IDs, organizations and private origins must be distinct.');
     }
-    workspaces.push({ id, name: name.trim(), organizationId, origin: privateOrigin });
+    if (!Array.isArray(chatWidgets) || chatWidgets.length > 32 || chatWidgets.some(key => typeof key !== 'string' || !ID.test(key))) {
+      throw new Error('Workspace chat widgets must be a list of valid widget keys.');
+    }
+    workspaces.push({ id, name: name.trim(), organizationId, origin: privateOrigin, ...(chatWidgets.length ? { chatWidgets } : {}) });
   }
   return workspaces;
 }
@@ -57,7 +61,7 @@ export function workspaceRuntime(env = process.env) {
   };
 }
 
-function proxyWorkspace(req, res, workspace, { inbound = false } = {}) {
+function proxyWorkspace(req, res, workspace, { inbound = false, chatPath } = {}) {
   const headers = {};
   for (const key of REQUEST_HEADERS) {
     if (req.headers[key] !== undefined) headers[key] = req.headers[key];
@@ -76,12 +80,16 @@ function proxyWorkspace(req, res, workspace, { inbound = false } = {}) {
   const connection = request({
     hostname: target.hostname,
     port: target.port || 80,
-    path: '/api' + req.url,
+    path: chatPath || '/api' + req.url,
     method: req.method,
     headers,
   }, upstream => {
     res.status(upstream.statusCode);
-    for (const key of RESPONSE_HEADERS) {
+    if (chatPath?.startsWith('/chat/widget/') && upstream.statusCode === 200 &&
+        upstream.headers['content-security-policy']?.includes('frame-ancestors ')) {
+      res.removeHeader('X-Frame-Options');
+    }
+    for (const key of chatPath ? [...RESPONSE_HEADERS, ...CHAT_RESPONSE_HEADERS] : RESPONSE_HEADERS) {
       if (upstream.headers[key] !== undefined) res.set(key, upstream.headers[key]);
     }
     upstream.once('error', () => res.destroy());
@@ -98,6 +106,40 @@ function proxyWorkspace(req, res, workspace, { inbound = false } = {}) {
   req.pipe(connection);
 }
 
+export function workspaceChatRoutes(workspaces, primaryKeys) {
+  const assigned = new Map();
+  for (const workspace of workspaces) {
+    for (const key of workspace.chatWidgets || []) {
+      if (assigned.has(key) || primaryKeys.includes(key)) throw new Error(`Duplicate chat widget key: ${key}`);
+      assigned.set(key, workspace);
+    }
+  }
+  return {
+    widget(req, res, next) {
+      const key = req.params.key;
+      const workspace = assigned.get(key);
+      if (!workspace) return next();
+      res.set('Cache-Control', 'no-store');
+      return proxyWorkspace(req, res, workspace, { chatPath: `/chat/widget/${key}` });
+    },
+    guest(req, res, next) {
+      const [path, query] = req.url.split(/\?(.*)/s);
+      const match = /^\/widgets\/([a-z][a-z0-9-]{0,39})(\/messages|\/start|\/attachments\/[1-9]\d*)?$/.exec(path);
+      if (!match) return next();
+      const [, key, action = ''] = match;
+      const workspace = assigned.get(key);
+      if (!workspace) return next();
+      const readable = action !== '/start' && ['GET', 'HEAD'].includes(req.method);
+      const writable = ['/start', '/messages'].includes(action) && req.method === 'POST';
+      res.set('Cache-Control', 'no-store');
+      if (!readable && !writable) return res.status(405).json({ error: 'This action is unavailable.' });
+      return proxyWorkspace(req, res, workspace, {
+        chatPath: `/api/guest/browser-chat/widgets/${key}${action}${query ? '?' + query : ''}`,
+      });
+    },
+  };
+}
+
 export function createWorkspaceRouter({ workspaces, getSession, getMemberships }) {
   const router = Router();
 
@@ -111,6 +153,14 @@ export function createWorkspaceRouter({ workspaces, getSession, getMemberships }
     const session = getSession(req);
     if (!req.get('authorization')?.startsWith('Bearer ') || !session?.userId || !session?.sessionId) {
       return res.status(401).json({ error: 'Sign in to view your workspaces.' });
+    }
+    const publicWorkspace = ({ id, name, organizationId }) => ({ id, name, organizationId });
+    if (req.query.active === '1') {
+      // The gateway already authenticated this session. Its organization and
+      // role are sufficient to open the matching configured workspace.
+      const active = appRoleFromOrgRole(session.orgRole)
+        && workspaces.find(item => item.organizationId === session.orgId);
+      return res.json({ workspaces: active ? [publicWorkspace(active)] : [] });
     }
     try {
       const memberships = new Set();
@@ -127,7 +177,7 @@ export function createWorkspaceRouter({ workspaces, getSession, getMemberships }
       res.json({
         workspaces: workspaces
           .filter(item => memberships.has(item.organizationId))
-          .map(({ id, name, organizationId }) => ({ id, name, organizationId })),
+          .map(publicWorkspace),
       });
     } catch {
       res.status(503).json({ error: 'Workspace membership is temporarily unavailable.' });

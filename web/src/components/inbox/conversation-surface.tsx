@@ -1,4 +1,4 @@
-import { BrowserChat, WebsiteChatReply } from './browser-chat'
+import { BrowserChatComposer } from './browser-chat'
 import { ScheduledEmails } from './scheduled-emails'
 import { ReplyPreview, MessageInteractions } from './message-interactions'
 /**
@@ -11,16 +11,18 @@ import { ReplyPreview, MessageInteractions } from './message-interactions'
 import { WhatsAppReplyWindow, canSendWhatsAppFreeText } from './whatsapp-reply-window'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useConversationRead } from '@/hooks/use-conversation-read'
+import { usePrivateSalesAgent } from '@/stores/auth-store'
 import { type EmailTemplate } from '@/api/endpoints/templates'
 import type { InboxChannel, InboxThreadDetail, InboxMessage, MediaFile } from '@/api/types'
 import { ComposerBar } from '@/components/inbox/composer-bar'
+import { ReplyChannelPicker } from './reply-channel-picker'
 import { EmailMessageCard } from '@/components/inbox/email-message-card'
 import { ThreadHeader } from '@/components/inbox/thread-header'
 import { MessageBubble } from '@/components/inbox/whatsapp-message-bubble'
-import { SkeletonLine } from '@/components/ui'
-import { getChannel } from '@/lib/channels'
+import { Button, SkeletonLine } from '@/components/ui'
+import { CHANNEL_ORDER, CONVERSATION_CHANNELS, getChannel } from '@/lib/channels'
 import { cn } from '@/lib/utils'
-import { AlertCircle, Mail } from 'lucide-react'
+import { AlertCircle, Mail, MessagesSquare } from 'lucide-react'
 /**
  * Keeps the timeline on the newest message: when a conversation opens, when a
  * message arrives, and when a photo or file preview finishes loading and
@@ -110,6 +112,8 @@ export interface ConversationSurfaceProps {
   htmlBody: string
   setHtmlBody: (value: string) => void
   composerChannel: InboxChannel
+  browserChatSelected: boolean
+  openBrowserChat: () => void
   setComposerChannel: (value: InboxChannel, emailAccountId?: number | null) => void
   composerSubject: string
   setComposerSubject: (value: string) => void
@@ -151,6 +155,8 @@ export function ConversationSurface({
   htmlBody,
   setHtmlBody,
   composerChannel,
+  browserChatSelected,
+  openBrowserChat,
   setComposerChannel,
   composerSubject,
   setComposerSubject,
@@ -181,6 +187,8 @@ export function ConversationSurface({
   onBccChange,
   onScheduleSend,
 }: ConversationSurfaceProps) {
+  const privateSales = usePrivateSalesAgent()
+  const inviteTransports = privateSales ? (['whatsapp', 'email'] satisfies InboxChannel[]) : CHANNEL_ORDER
   const [selectedReply, setSelectedReply] = useState<InboxMessage | null>(null)
   const replyTarget =
     selectedReply?.leadId === activeThread?.leadId && selectedReply?.channel === composerChannel &&
@@ -194,7 +202,6 @@ export function ConversationSurface({
     replyPending,
     markRead,
   )
-  const websiteChat = activeThread?.source === 'browser_chat_widget' && activeThread.browserChatEnabled
   const availableSenderAccounts = activeThread?.availableSenderAccounts ?? []
   const sendDisabled =
     replyPending ||
@@ -213,9 +220,13 @@ export function ConversationSurface({
     >
       <ThreadHeader
         thread={activeThread}
-        activeChannel={websiteChat ? 'webchat' : composerChannel}
+        activeChannel={browserChatSelected ? 'webchat' : composerChannel}
         actions={<>
-          {activeThread?.browserChatEnabled && <BrowserChat key={activeThread.leadId} leadId={activeThread.leadId} />}
+          {activeThread?.browserChatEnabled && !browserChatSelected && (
+            <Button size="sm" variant="secondary" className="shrink-0 text-webchat"
+              leftIcon={<MessagesSquare className="size-4" aria-hidden="true" />}
+              disabled={replyPending} onClick={openBrowserChat}>Browser chat</Button>
+          )}
           {headerActions}
         </>}
         drawer={drawer}
@@ -226,7 +237,7 @@ export function ConversationSurface({
         isMutating={threadActionPending}
       />
 
-      {!websiteChat && composerChannel === 'whatsapp' && activeThread && (
+      {!browserChatSelected && composerChannel === 'whatsapp' && activeThread && (
         <WhatsAppReplyWindow key={`${activeThread.leadId}:${activeThread.whatsappSession?.accountId}`} thread={activeThread} />
       )}
       <ScheduledEmails emails={activeThread?.scheduledEmails} leadId={activeThread?.leadId} />
@@ -323,15 +334,25 @@ export function ConversationSurface({
         </div>
       </div>
 
-      {replyTarget && (
+      {!browserChatSelected && replyTarget && (
         <div className="px-4 pt-2">
           <ReplyPreview message={replyTarget} onCancel={() => setSelectedReply(null)} />
         </div>
       )}
-      {websiteChat && activeThread ? <WebsiteChatReply key={activeThread.leadId} leadId={activeThread.leadId} /> : (
+      {activeThread?.browserChatEnabled && (
+        <div className={browserChatSelected ? 'contents' : 'hidden'}>
+          <BrowserChatComposer key={activeThread.leadId} thread={activeThread} transport={composerChannel}
+            visible={browserChatSelected} transportChoices={inviteTransports} senderAccountId={senderAccountId}
+            stale={Boolean(threadError)}
+            controls={<ReplyChannelPicker channels={CONVERSATION_CHANNELS} value="webchat"
+              onChange={channel => { if (channel !== 'webchat') setComposerChannel(channel) }} />} />
+        </div>
+      )}
+      <div className={browserChatSelected ? 'hidden' : 'contents'}>
       <ComposerBar
         key={`${activeThread?.leadId ?? 'none'}:${composerChannel}:${senderAccountId ?? 'default'}`}
         channel={composerChannel}
+        onBrowserChat={activeThread?.browserChatEnabled ? openBrowserChat : undefined}
         onChannelChange={(channel) => {
           setSelectedReply(null)
           setComposerChannel(channel)
@@ -381,9 +402,8 @@ export function ConversationSurface({
         sendDisabled={sendDisabled}
         disabled={replyPending || replyDisabledReason?.startsWith('Read-only')}
       />
-
-      )}
-      {!websiteChat && (replyError || replyDisabledReason) && (
+      </div>
+      {!browserChatSelected && (replyError || replyDisabledReason) && (
         <div
           className={cn(
             'mx-4 mb-3 flex items-center gap-2 rounded-lg p-2.5 text-xs animate-slide-up sm:mx-5',

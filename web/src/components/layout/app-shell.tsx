@@ -1,13 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { ArrowLeft } from 'lucide-react'
-import { onboardingStatusQuery } from '@/api/endpoints/onboarding'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
-import { LoadingState } from '@/components/ui/loading-state'
 import { useAuthStore } from '@/stores/auth-store'
 import { ErrorBoundary } from '@/components/error-boundary'
+import { SkeletonCard } from '@/components/ui/skeleton'
 import { SystemHealthBanner } from './system-health-banner'
 import { Sidebar } from './sidebar'
 import { Topbar } from './topbar'
@@ -28,16 +26,6 @@ const NAV_SEQUENCES: Record<string, string> = {
   c: '/campaigns',
   p: '/pipeline',
   a: '/analytics',
-}
-
-const SETUP_PROMPT_KEY = 'outboundos_setup_prompted'
-
-function shouldCheckFirstRun() {
-  try {
-    return sessionStorage.getItem(SETUP_PROMPT_KEY) !== '1'
-  } catch {
-    return false
-  }
 }
 
 function isTypingTarget(target: EventTarget | null): boolean {
@@ -84,34 +72,12 @@ function useNavSequences() {
   }, [navigate])
 }
 
-export function AppShell() {
+export default function AppShell() {
   const { sidebarCollapsed, isMobileViewport, setIsMobileViewport } = useUIStore()
   const location = useLocation()
-  const navigate = useNavigate()
   const canSetUp = useAuthStore(
     (state) => state.user?.role === 'admin' && state.hasCapability('page.settings'),
   )
-  const checkFirstRun = canSetUp && location.pathname === '/overview' && shouldCheckFirstRun()
-  const onboarding = useQuery({ ...onboardingStatusQuery, enabled: checkFirstRun })
-  const status = onboarding.data
-  const openSetup =
-    checkFirstRun &&
-    !onboarding.isError &&
-    status &&
-    !status.dismissed &&
-    !status.complete &&
-    (!status.steps.profile ||
-      (!status.steps.channel && !status.steps.leadSource && status.counts.users === 1))
-
-  useEffect(() => {
-    if (!canSetUp || (!openSetup && location.pathname !== '/setup')) return
-    try {
-      sessionStorage.setItem(SETUP_PROMPT_KEY, '1')
-    } catch {
-      /* Setup is still available from Workspace settings. */
-    }
-    if (openSetup) navigate('/setup', { replace: true })
-  }, [canSetUp, location.pathname, navigate, openSetup])
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [mobileNavigationOpen, setMobileNavigationOpen] = useState(false)
 
@@ -133,8 +99,6 @@ export function AppShell() {
     return () => media.removeEventListener('change', syncViewport)
   }, [setIsMobileViewport])
 
-  // A phone entering the normal sales routes starts in the focused workspace.
-  // The explicit full-dashboard choice lasts for this browser tab.
   const params = new URLSearchParams(location.search)
   const wantsDesktop = params.get('view') === 'desktop'
   const setupStep = params.get('setup')
@@ -151,27 +115,6 @@ export function AppShell() {
       /* Use the explicit URL choice when storage is blocked. */
     }
   }, [wantsDesktop])
-  const salesRoute = {
-    '/overview': '/m/inbox',
-    '/inbox': '/m/inbox',
-    '/leads': '/m/leads',
-    '/tasks': '/m/tasks',
-    '/account': '/m/account',
-  }[location.pathname]
-  let desktopChosen = wantsDesktop
-  try {
-    desktopChosen ||= sessionStorage.getItem('oos_full_dashboard') === 'true'
-  } catch {
-    /* Storage can be blocked. */
-  }
-  // Check first-run setup before routing a phone to the sales-only shell.
-  if (openSetup || (checkFirstRun && onboarding.isPending)) {
-    return <LoadingState label="Checking workspace setup…" className="p-5" />
-  }
-  if (isMobileViewport && salesRoute && !desktopChosen) {
-    return <Navigate to={`${salesRoute}${location.search}`} replace />
-  }
-
   return (
     <div className="min-h-screen bg-background">
       {/* Deliberately no decorative background. Six blurred orbs, a green
@@ -221,7 +164,9 @@ export function AppShell() {
                 navigating to another route mounts a fresh boundary that clears
                 the error automatically. */}
             <ErrorBoundary key={location.pathname}>
-              <Outlet />
+              <Suspense fallback={<div role="status" aria-label="Opening page"><SkeletonCard /></div>}>
+                <Outlet />
+              </Suspense>
             </ErrorBoundary>
           </div>
         </main>
