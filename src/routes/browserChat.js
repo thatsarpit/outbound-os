@@ -247,7 +247,7 @@ export function createBrowserChatRouters({ db = prisma, guard = requireRole, env
       const lead = await tx.lead.create({ data: {
         name, mobile: `no-phone:webchat:${randomBytes(18).toString('hex')}`, source: 'browser_chat_widget',
         status: 'replied', repliedAt: time,
-        ...(env.OUTBOUNDOS_WORKSPACE_ID ? { tags: `website-chat:${req.params.widget}` } : {}),
+        tags: `website-chat:${req.params.widget}`,
       } });
       const chat = await tx.browserChat.create({ data: {
         leadId: lead.id, widgetKey: req.params.widget, tokenHash: req.chatTokenHash,

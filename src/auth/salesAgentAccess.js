@@ -1,4 +1,9 @@
 import prisma from '../utils/prismaClient.js';
+import { liveOwner } from '../services/intakeAssignment.js';
+import { FRESH_AUTOMATION_KEY_PREFIX } from '../utils/automationKeys.js';
+import { HUMAN_REPLY_WHERE } from '../utils/emailInbound.js';
+import { inboxMessageHeads, INBOX_VISIBLE_MESSAGE_WHERE } from '../utils/inboxMessageHeads.js';
+import { messageEventTime } from '../utils/messageTimeline.js';
 import { leadAssignmentWhere, memberAssignmentWhere } from '../utils/workspaceMember.js';
 
 export function privateSalesEnabled(env = process.env) {
@@ -24,6 +29,85 @@ export function claimableInboundWhere(env = process.env) {
       { source: 'browser_chat_widget', messages: { some: { channel: 'webchat', direction: 'inbound' } } },
     ],
   };
+}
+
+export function replyClaimsEnabled(env = process.env) {
+  return privateSalesEnabled(env) && env.OUTBOUNDOS_AGENT_REPLY_CLAIMS === 'true';
+}
+
+const replyChannels = ['whatsapp', 'email', 'webchat'];
+
+async function replyClaimWhere(db, since) {
+  const owner = await liveOwner(db);
+  const firstTouch = { direction: 'outbound', automationKey: { startsWith: FRESH_AUTOMATION_KEY_PREFIX } };
+  return {
+    inboxResolvedAt: null,
+    status: { notIn: ['closed', 'paused', 'lost'] },
+    AND: [
+      { OR: [
+        leadAssignmentWhere(false),
+        // The live owner handles automatic first touch. Only those threads
+        // with no other outbound work can enter the shared reply queue.
+        ...(owner ? [{
+          source: 'indiamart_live', assignedMemberKey: owner,
+          messages: { some: firstTouch, none: {
+            direction: 'outbound',
+            OR: [{ automationKey: null }, { automationKey: { not: { startsWith: FRESH_AUTOMATION_KEY_PREFIX } } }],
+          } },
+        }] : []),
+      ] },
+      { messages: { some: {
+        channel: { in: replyChannels },
+        AND: [
+          HUMAN_REPLY_WHERE, INBOX_VISIBLE_MESSAGE_WHERE,
+          { OR: [{ createdAt: { gte: since } }, { sentAt: { gte: since } }, { providerCreatedAt: { gte: since } }] },
+        ],
+      } } },
+    ],
+  };
+}
+
+function availableReply(lead, head, since) {
+  const time = messageEventTime(head ?? {});
+  if (head?.direction !== 'inbound' || !replyChannels.includes(head.channel) || time < +since) return null;
+  return { id: lead.id, source: lead.source, channel: head.channel, createdAt: new Date(time) };
+}
+
+export async function getSalesClaimQueue(db, env = process.env) {
+  if (!replyClaimsEnabled(env)) return db.lead.findMany({
+    where: claimableInboundWhere(env),
+    select: { id: true, source: true, createdAt: true },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    take: 50,
+  });
+  const since = new Date(env.OUTBOUNDOS_AGENT_INBOUND_SINCE);
+  if (!Number.isFinite(+since)) return [];
+  const where = await replyClaimWhere(db, since);
+  const candidates = await db.lead.findMany({ where, select: { id: true, source: true } });
+  const replies = [];
+  for (let offset = 0; offset < candidates.length; offset += 400) {
+    const leads = candidates.slice(offset, offset + 400);
+    const { actionable } = await inboxMessageHeads(db, leads.map(lead => lead.id));
+    for (const lead of leads) {
+      const reply = availableReply(lead, actionable.get(lead.id), since);
+      if (reply) replies.push(reply);
+    }
+  }
+  return replies.sort((a, b) => +b.createdAt - +a.createdAt || b.id - a.id).slice(0, 50);
+}
+
+export async function claimSalesReply(tx, leadId, user, assignment, env = process.env) {
+  const owned = memberAssignmentWhere(user, env);
+  const mine = await tx.lead.updateMany({ where: { id: leadId, ...owned }, data: assignment });
+  if (mine.count) return mine;
+  const since = new Date(env.OUTBOUNDOS_AGENT_INBOUND_SINCE);
+  if (!Number.isFinite(+since)) return { count: 0 };
+  const eligible = { id: leadId, ...await replyClaimWhere(tx, since) };
+  const lead = await tx.lead.findFirst({ where: eligible, select: { id: true, source: true } });
+  if (!lead) return { count: 0 };
+  const { actionable } = await inboxMessageHeads(tx, [leadId]);
+  if (!availableReply(lead, actionable.get(leadId), since)) return { count: 0 };
+  return tx.lead.updateMany({ where: eligible, data: assignment });
 }
 
 export function salesAgentLeadScope(req) {

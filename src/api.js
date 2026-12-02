@@ -1,6 +1,6 @@
 import websiteWhatsAppHandoff from './routes/whatsappWebsiteHandoff.js';
 import { handoffDestination } from './services/whatsappWebsiteHandoff.js';
-import { createWorkspaceRouter, workspaceChatRoutes, workspaceConfig, workspaceRuntime } from './routes/workspaces.js';
+import { createWorkspaceRouter, primaryInboundAliases, workspaceChatRoutes, workspaceConfig, workspaceRuntime } from './routes/workspaces.js';
 import deliveryReviewRoutes from './routes/deliveryReview.js';
 import systemVersionRoutes from './routes/systemVersion.js';
 import scheduledEmailRoutes from './routes/scheduledEmails.js';
@@ -37,7 +37,7 @@ import { createClerkTeamRouter } from './routes/clerkTeam.js';
 import { chatWidget, configuredChatWidgets } from './utils/chatWidgets.js';
 import { createBrowserChatRouters } from './routes/browserChat.js';
 import { browserChatFileFields } from './utils/browserChatFiles.js';
-import { claimableInboundWhere, isPrivateSalesAgent, privateSalesAccess, privateSalesEnabled, salesAgentLeadScope } from './auth/salesAgentAccess.js';
+import { claimableInboundWhere, claimSalesReply, getSalesClaimQueue, isPrivateSalesAgent, replyClaimsEnabled, privateSalesAccess, privateSalesEnabled, salesAgentLeadScope } from './auth/salesAgentAccess.js';
 import { configureLiveOwner, liveOwner } from './services/intakeAssignment.js';
 import { ACTIONABLE_CONVERSATION_WHERE, HUMAN_REPLY_WHERE, isActionableConversationMessage, isHumanReply } from './utils/emailInbound.js';
 import salesRoutes from './routes/sales.js';
@@ -589,6 +589,7 @@ app.get('/api/auth/config', (_req, res) => {
 const browserChat = createBrowserChatRouters({ notify: leadId => broadcastEvent('message_received', { leadId, channel: 'webchat' }) });
 app.use('/api/guest/browser-chat', workspaceChat.guest, browserChat.guest);
 app.use(authMiddleware());
+app.use(primaryInboundAliases(workspaces));
 app.use('/api/workspaces', createWorkspaceRouter({
   workspaces,
   getSession: clerkSession,
@@ -3656,13 +3657,7 @@ app.post('/api/inbox/threads/:leadId/reopen', requireRole('agent'), async (req, 
 
 app.get('/api/inbox/claimable', requireRole('agent'), async (_req, res) => {
   try {
-    const leads = await prisma.lead.findMany({
-      where: claimableInboundWhere(),
-      select: { id: true, source: true, createdAt: true },
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      take: 50,
-    });
-    res.json({ leads });
+    res.json({ leads: await getSalesClaimQueue(prisma) });
   } catch {
     res.status(503).json({ error: 'Could not load available inbounds.' });
   }
@@ -3686,7 +3681,10 @@ app.post('/api/inbox/threads/:leadId/assign-self', requireRole('agent'), async (
     // Claim unassigned work atomically; sales agents cannot silently take a
     // teammate's conversation if two people open it at the same time.
     const ownership = req.privateSalesAgent ? { OR: [memberAssignmentWhere(req.user), claimableInboundWhere()] } : member.role === 'agent' ? { OR: [memberAssignmentWhere(req.user), leadAssignmentWhere(false)] } : {};
-    const claimed = await prisma.lead.updateMany({ where: { id: leadId, ...ownership }, data: memberAssignmentData(member) });
+    const assignment = memberAssignmentData(member);
+    const claimed = req.privateSalesAgent && replyClaimsEnabled()
+      ? await prisma.$transaction(tx => claimSalesReply(tx, leadId, req.user, assignment))
+      : await prisma.lead.updateMany({ where: { id: leadId, ...ownership }, data: assignment });
     if (!claimed.count) return res.status(409).json({ error: req.privateSalesAgent
       ? 'This inbound is no longer available to claim.'
       : 'This lead already belongs to a teammate. Ask a manager to reassign it.' });

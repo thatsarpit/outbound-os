@@ -21,6 +21,14 @@ takes an atomic ownership update before the transcript becomes available.
 Eligibility requires a new lead created by WhatsApp inbound or Website chat, no owner,
 an inbound message and an open conversation with no prior outbound.
 
+Set `OUTBOUNDOS_AGENT_REPLY_CLAIMS=true` to share recent actionable WhatsApp,
+email, and Website chat replies from unassigned leads. The queue can also
+offer `indiamart_live` threads held by the configured live outreach owner
+after a customer replies to automatic first touch. A manual outbound in
+that thread keeps it with its owner. The cutoff applies to reply time in this
+mode. Until a successful claim, the queue exposes only source, channel and
+time. Other assigned leads and already answered threads stay out of it.
+
 The live owner handles new first-touch leads when enabled. New live
 IndiaMART imports already carry that owner at capture. Assigned teammates
 retain any other contact routed to them, and those contacts stay out of the

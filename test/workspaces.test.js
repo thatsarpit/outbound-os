@@ -9,7 +9,7 @@ import rateLimit from 'express-rate-limit';
 import jwt from 'jsonwebtoken';
 import { workspaceHome } from '../web/src/lib/workspace-path.ts';
 import { clerkWorkspaceIdentity } from '../src/auth/clerkIdentity.js';
-import { createWorkspaceRouter, workspaceChatRoutes, workspaceConfig, workspaceRuntime } from '../src/routes/workspaces.js';
+import { createWorkspaceRouter, primaryInboundAliases, workspaceChatRoutes, workspaceConfig, workspaceRuntime } from '../src/routes/workspaces.js';
 
 const primary = { AUTH_PROVIDER: 'clerk', CLERK_ORGANIZATION_ID: 'org_pharma', OUTBOUNDOS_PRIMARY_WORKSPACE_NAME: 'Pharma Sales' };
 const member = { id: 'voyd', name: 'Voyd Media', organizationId: 'org_voyd', origin: 'http://workspace-voyd:3001' };
@@ -30,6 +30,34 @@ test('workspace configuration requires distinct private tenant mappings', () => 
   assert.throws(() => registry([member, { ...member, id: 'other', organizationId: 'org_other' }]));
   assert.throws(() => workspaceConfig({ ...primary, AUTH_PROVIDER: 'local', OUTBOUNDOS_WORKSPACES: '[]' }));
   assert.throws(() => workspaceRuntime({ ...primary, OUTBOUNDOS_WORKSPACE_ID: '../invalid' }));
+});
+
+test('a retired workspace alias forwards only explicit authenticated JSON intake', async t => {
+  const path = '/api/workspaces/storefronts/webhooks/inbound/shop';
+  const env = { ...primary, OUTBOUNDOS_PRIMARY_INBOUND_ALIASES: JSON.stringify([path]) };
+  const workspaces = registry([member]);
+  assert.throws(() => primaryInboundAliases([...workspaces, { id: 'storefronts' }], env));
+  assert.throws(() => primaryInboundAliases(workspaces, { ...env, OUTBOUNDOS_WORKSPACE_ID: 'voyd' }));
+  assert.throws(() => primaryInboundAliases(workspaces, { ...env, OUTBOUNDOS_PRIMARY_INBOUND_ALIASES: '["/api/workspaces/storefronts/leads"]' }));
+  const app = express();
+  app.use(primaryInboundAliases(workspaces, env));
+  app.post('/api/webhooks/inbound/shop', express.json(), (req, res) => {
+    if (req.headers['x-api-key'] !== 'test-source-key') return res.sendStatus(401);
+    res.json(req.body);
+  });
+  const origin = await listen(t, app);
+  const headers = { 'Content-Type': 'application/json' };
+  const post = (url, extra, body = '{"test":true}') => fetch(origin + url, {
+    method: 'POST', headers: { ...headers, ...extra }, body,
+  });
+  assert.equal((await post(path, {})).status, 401);
+  assert.equal((await post(path, { 'x-api-key': 'wrong' })).status, 401);
+  assert.equal((await post(path, { 'Content-Type': 'text/plain' })).status, 415);
+  const result = await post(path, { 'x-api-key': 'test-source-key' });
+  assert.equal(result.status, 200);
+  assert.deepEqual(await result.json(), { test: true });
+  assert.equal((await post(path + '/other', { 'x-api-key': 'test-source-key' })).status, 404);
+  assert.equal((await fetch(origin + path)).status, 404);
 });
 
 test('mobile workspace switches keep the top-level tab and discard record-specific paths', () => {

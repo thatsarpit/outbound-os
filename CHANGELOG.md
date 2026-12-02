@@ -6,6 +6,13 @@ include breaking changes, and they are called out here.
 
 ## [Unreleased]
 
+## [0.6.3] — 2 December 2026
+
+- Add an opt-in shared reply queue for restricted Sales agents. Staff can
+  claim new unassigned replies and replies to automatic IndiaMART first touch.
+- Preserve explicit webhook URLs for storefront sources moved into the
+  primary workspace. Keep the original Website chat widget names on leads.
+
 ## [0.6.2] — 29 November 2026
 
 - Open the active workspace before loading the rest of the workspace picker.

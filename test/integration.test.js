@@ -5490,3 +5490,71 @@ test('website chat starts on first message, scopes guest history and reopens res
     await db.user.deleteMany({ where: { id: { in: users.map(user => user.id) } } });
   }
 });
+
+test('the optional reply queue hands off first-touch replies and keeps other work private', async () => {
+  const { default: db } = await import('../src/utils/prismaClient.js');
+  const { signToken } = await import('../src/auth/rbac.js');
+  const { buildFreshAutomationKey } = await import('../src/utils/automationKeys.js');
+  const people = await Promise.all(['admin', 'agent', 'agent'].map((role, i) => db.user.create({ data: {
+    name: 'Reply queue fixture', email: `reply-queue-${i}@example.test`, role, passwordHash: 'fixture',
+  } })));
+  const [owner, agent, other] = people.map(user => ({
+    Authorization: `Bearer ${signToken(user)}`, 'X-Forwarded-For': '192.0.2.230',
+  }));
+  const since = new Date(Date.now() - 5_000);
+  process.env.OUTBOUNDOS_AGENT_INBOUND_SINCE = since.toISOString();
+  process.env.OUTBOUNDOS_AGENT_REPLY_CLAIMS = 'true';
+  const previous = await db.systemConfig.findUnique({ where: { key: 'outreach.liveOwner' } });
+  const ids = [];
+  try {
+    const pinned = await request('PUT', '/api/workspace/live-owner', { headers: owner });
+    assert.equal(pinned.status, 200);
+    const ownerData = { assignedToId: people[0].id, assignedMemberKey: pinned.body.memberKey };
+    const makeLead = async (i, source, assignment = {}, { automated, manual, late, reaction } = {}) => {
+      const lead = await db.lead.create({ data: {
+        ...assignment, source, name: 'Reply queue fixture', mobile: `no-phone:reply-queue-${i}`, createdAt: new Date(+since - 1000),
+      } });
+      ids.push(lead.id);
+      const email = source !== 'browser_chat_widget';
+      const message = { leadId: lead.id, channel: email ? 'email' : 'webchat', status: 'delivered', content: 'Test conversation' };
+      if (automated) await db.message.create({ data: { ...message, direction: 'outbound', automationKey: buildFreshAutomationKey(lead.id, 'email'), sentAt: new Date(+since - 500) } });
+      if (manual) await db.message.create({ data: { ...message, direction: 'outbound', sentAt: new Date(+since - 100) } });
+      await db.message.create({ data: { ...message, direction: 'inbound', emailInboundKind: reaction, sentAt: new Date(+since + i * 100) } });
+      if (late) await db.message.create({ data: { ...message, direction: 'outbound', sentAt: new Date(+since + 1000) } });
+      return lead;
+    };
+    const widget = await makeLead(1, 'browser_chat_widget');
+    const intake = await makeLead(2, 'indiamart_live', ownerData, { automated: true, reaction: 'human' });
+    const ownerHandled = await makeLead(3, 'indiamart_live', ownerData, { automated: true, manual: true, reaction: 'human' });
+    const answered = await makeLead(4, 'whatsapp_inbound', {}, { late: true });
+    const automatic = await makeLead(5, 'indiamart_live', ownerData, { automated: true, reaction: 'automatic_reply' });
+    const staffContact = await makeLead(6, 'indiamart', ownerData, { reaction: 'human' });
+    assert.equal((await request('GET', '/api/inbox/threads?search=Reply+queue+fixture', { headers: agent })).body.total, 0);
+    assert.equal((await request('GET', `/api/inbox/threads/${intake.id}`, { headers: agent })).status, 404);
+    const available = await request('GET', '/api/inbox/claimable', { headers: agent });
+    assert.equal(available.status, 200);
+    assert.deepEqual(available.body.leads.filter(lead => ids.includes(lead.id)).map(({ id, channel }) => [id, channel]), [
+      [intake.id, 'email'], [widget.id, 'webchat'],
+    ]);
+    const claim = (lead, headers) => request('POST', `/api/inbox/threads/${lead.id}/assign-self`, { headers });
+    for (const lead of [ownerHandled, answered, automatic, staffContact]) {
+      assert.equal((await claim(lead, agent)).status, 409);
+    }
+    const results = await Promise.all([agent, other].map(headers => claim(intake, headers)));
+    assert.deepEqual(results.map(result => result.status).sort(), [200, 409]);
+    const winner = results[0].status === 200 ? agent : other;
+    const loser = winner === agent ? other : agent;
+    assert.equal((await request('GET', `/api/inbox/threads/${intake.id}`, { headers: winner })).status, 200);
+    assert.equal((await request('GET', `/api/inbox/threads/${intake.id}`, { headers: loser })).status, 404);
+    assert.equal((await claim(widget, agent)).status, 200);
+    assert.equal((await db.systemConfig.findUnique({ where: { key: 'outreach.liveOwner' } })).value, pinned.body.memberKey);
+  } finally {
+    delete process.env.OUTBOUNDOS_AGENT_INBOUND_SINCE;
+    delete process.env.OUTBOUNDOS_AGENT_REPLY_CLAIMS;
+    if (previous) await db.systemConfig.update({ where: { key: previous.key }, data: { value: previous.value } });
+    else await db.systemConfig.deleteMany({ where: { key: 'outreach.liveOwner' } });
+    await db.lead.deleteMany({ where: { id: { in: ids } } });
+    await db.workspaceMember.deleteMany({ where: { externalId: { in: people.map(user => String(user.id)) }, provider: 'local' } });
+    await db.user.deleteMany({ where: { id: { in: people.map(user => user.id) } } });
+  }
+});
