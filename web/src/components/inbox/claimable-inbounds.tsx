@@ -6,11 +6,14 @@ import { inboxApi } from '@/api/endpoints/inbox'
 import { Button } from '@/components/ui'
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { formatRelativeTime } from '@/lib/utils'
+import { CHANNELS } from '@/lib/channels'
+import type { ConversationChannel } from '@/api/types'
 import { useAuthStore } from '@/stores/auth-store'
 
 interface AvailableInbound {
   id: number
   source: string
+  channel?: ConversationChannel
   createdAt: string
 }
 
@@ -47,7 +50,7 @@ export function ClaimableInbounds({ onClaim }: { onClaim: (leadId: number) => vo
       <DialogContent className="flex max-h-[85dvh] flex-col overflow-hidden">
         <DialogHeader>
           <DialogTitle>Unclaimed inbounds</DialogTitle>
-          <DialogDescription>Claim a new inbound to open its conversation and reply.</DialogDescription>
+          <DialogDescription>Assign a conversation to yourself to open it and reply.</DialogDescription>
         </DialogHeader>
         <DialogBody className="min-h-0 space-y-2 overflow-y-auto">
           {available.isPending && <p role="status" className="text-sm text-text-muted">Checking for inbounds…</p>}
@@ -57,7 +60,7 @@ export function ClaimableInbounds({ onClaim }: { onClaim: (leadId: number) => vo
           {available.data?.leads.map(lead => (
             <div key={lead.id} className="flex items-center justify-between gap-3 rounded-lg border border-border p-3">
               <div className="min-w-0">
-                <p className="break-words text-sm font-medium">{lead.source === 'browser_chat_widget' ? 'Website chat' : 'WhatsApp'}</p>
+                <p className="break-words text-sm font-medium">{lead.source.startsWith('indiamart') ? `IndiaMART · ${CHANNELS[lead.channel ?? 'whatsapp'].label}` : CHANNELS[lead.channel ?? (lead.source === 'browser_chat_widget' ? 'webchat' : 'whatsapp')].label}</p>
                 <p className="text-xs text-text-muted">{formatRelativeTime(lead.createdAt)}</p>
               </div>
               <Button size="sm" className="min-h-11 shrink-0" disabled={claim.isPending} onClick={() => claim.mutate(lead.id)}>

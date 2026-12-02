@@ -140,6 +140,33 @@ export function workspaceChatRoutes(workspaces, primaryKeys) {
   };
 }
 
+// Storefront callers can keep their original webhook URLs after their sources
+// move into primary. Only listed POST paths reach the existing source guard.
+export function primaryInboundAliases(workspaces, env = process.env) {
+  const aliases = JSON.parse(env.OUTBOUNDOS_PRIMARY_INBOUND_ALIASES || '[]');
+  const pattern = /^\/api\/workspaces\/([a-z][a-z0-9-]{0,39})\/webhooks\/inbound\/([a-z0-9_-]{1,96})$/;
+  if (!Array.isArray(aliases) || aliases.length > 64 ||
+      (aliases.length && (!workspaces.length || env.OUTBOUNDOS_WORKSPACE_ID))) {
+    throw new Error('Configure webhook aliases on the primary workspace.');
+  }
+  const routes = new Map();
+  for (const alias of aliases) {
+    const match = typeof alias === 'string' && pattern.exec(alias);
+    if (!match || workspaces.some(workspace => workspace.id === match[1])) {
+      throw new Error('Each webhook alias must reference a retired workspace source.');
+    }
+    routes.set(alias, '/api/webhooks/inbound/' + match[2]);
+  }
+  return (req, res, next) => {
+    const url = routes.get(req.path);
+    if (req.method !== 'POST' || !url) return next();
+    if (!req.is('application/json')) return res.status(415).json({ error: 'Send a JSON webhook payload.' });
+    if (!req.get('x-api-key')) return res.status(401).json({ error: 'Provide the workspace source key in the x-api-key header.' });
+    req.url = url;
+    next();
+  };
+}
+
 export function createWorkspaceRouter({ workspaces, getSession, getMemberships }) {
   const router = Router();
 
