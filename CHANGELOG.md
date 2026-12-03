@@ -6,6 +6,10 @@ include breaking changes, and they are called out here.
 
 ## [Unreleased]
 
+## [0.6.4] — 3 December 2026
+
+- Accept OAuth display-language hints from remote MCP clients during authorization.
+
 ## [0.6.3] — 2 December 2026
 
 - Add an opt-in shared reply queue for restricted Sales agents. Staff can

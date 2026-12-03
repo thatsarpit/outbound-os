@@ -60,7 +60,9 @@ function fields(input, allowed) {
 }
 
 export function parseMcpAuthorization(input, resource) {
-  fields(input, ['response_type', 'client_id', 'redirect_uri', 'code_challenge', 'code_challenge_method', 'state', 'scope', 'resource']);
+  fields(input, ['response_type', 'client_id', 'redirect_uri', 'code_challenge', 'code_challenge_method', 'state', 'scope', 'resource', 'ui_locales']);
+  // Clients can suggest display languages. The dashboard chooses its own
+  // language, so the hint does not enter the saved authorization request.
   if (input.response_type !== 'code' || !input.client_id || !acceptableMcpRedirect(input.redirect_uri)
     || input.code_challenge_method !== 'S256' || !/^[A-Za-z0-9_-]{43}$/.test(input.code_challenge || '')) {
     throw mcpError('A registered callback, code response and S256 PKCE challenge are required.');

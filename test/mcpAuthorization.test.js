@@ -60,12 +60,21 @@ test('personal configuration is opt-in and requires pinned HTTPS origins, instal
 test('strict OAuth parser rejects arrays, unsupported response, resource, permissions and malformed PKCE', async () => {
   const f = fixture();
   const { parameters } = await f.request();
-  for (const changed of [{ client_id: [parameters.client_id] }, { response_type: 'token' }, { resource: 'https://other.example.test/mcp' }, { scope: 'mcp:send' }, { code_challenge_method: 'plain' }, { code_challenge: 'short' }, { state: 'x'.repeat(5000) }, { unknown: 'value' }]) {
+  for (const changed of [{ client_id: [parameters.client_id] }, { response_type: 'token' }, { resource: 'https://other.example.test/mcp' }, { scope: 'mcp:send' }, { code_challenge_method: 'plain' }, { code_challenge: 'short' }, { state: 'x'.repeat(5000) }, { ui_locales: ['en-US', 'en-GB'] }, { unknown: 'value' }]) {
     assert.throws(() => parseMcpAuthorization({ ...parameters, ...changed }, f.config.resource));
   }
   for (const changed of ['https://claude.ai/callback', 'http://127.0.0.1:9/callback?client=fixture', 'http://127.0.0.1:34567/other']) {
     await assert.rejects(f.service.createRequest({ ...parameters, redirect_uri: changed }, f.browserNonce), /not registered/);
   }
+});
+
+test('a locale hint leaves OAuth resource, permissions and PKCE unchanged', async () => {
+  const f = fixture();
+  const { parameters } = await f.request();
+  assert.deepEqual(
+    parseMcpAuthorization({ ...parameters, ui_locales: 'en-US en' }, f.config.resource),
+    parseMcpAuthorization(parameters, f.config.resource),
+  );
 });
 
 test('normal signed-in approval, same-browser completion, PKCE issuance and hashed credential storage', async () => {
