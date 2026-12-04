@@ -4289,6 +4289,56 @@ describe('Audit workflow repairs', () => {
     }
   });
 
+  test('WhatsApp consent changes are audited, protect opt-outs and cancel queued automation', async () => {
+    const { default: db } = await import('../src/utils/prismaClient.js');
+    const { suppressedWhatsAppLeads } = await import('../src/services/whatsappSuppression.js');
+    const headers = { ...authHeader(), 'X-Forwarded-For': '192.0.2.203' };
+    const lead = await db.lead.create({ data: {
+      name: 'Consent fixture', source: 'consent-fixture', mobile: '12025550176', tags: 'Fixture Batch, whatsapp_opt_in_attested',
+    } });
+    const path = `/api/leads/${lead.id}/whatsapp-consent`;
+    const patch = (status, expectedStatus, reason) => request('PATCH', path, { headers, body: { status, expectedStatus, reason } });
+    try {
+      const message = await db.message.create({ data: {
+        leadId: lead.id, channel: 'whatsapp', direction: 'outbound', content: 'Fixture queued message',
+        automationKey: 'consent-fixture-whatsapp', status: 'queued',
+      } });
+      const followUp = await db.message.create({ data: {
+        leadId: lead.id, channel: 'whatsapp', direction: 'outbound', content: 'Fixture older follow-up',
+        status: 'queued', scheduledAt: new Date(Date.now() + 3600_000),
+      } });
+      assert.equal((await request('GET', path, { headers: { 'X-Forwarded-For': '192.0.2.202' } })).status, 401);
+      assert.equal((await request('GET', path, { headers })).body.status, 'attested');
+      assert.equal((await patch('opted_out', 'attested', ' ')).status, 400);
+      const optOut = await patch('opted_out', 'attested', 'Customer requested no WhatsApp outreach.');
+      assert.equal(optOut.status, 200);
+      assert.equal(optOut.body.status, 'opted_out');
+      assert.equal((await db.message.findUnique({ where: { id: message.id } })).status, 'cancelled');
+      assert.equal((await db.message.findUnique({ where: { id: followUp.id } })).status, 'cancelled');
+      assert.ok((await suppressedWhatsAppLeads(db, [lead.id])).has(lead.id));
+      const filtered = await request('GET', '/api/leads?source=consent-fixture&whatsappConsent=opted_out', { headers });
+      assert.deepEqual(filtered.body.leads.map(item => item.id), [lead.id]);
+      assert.equal((await patch('attested', 'unrecorded', 'Stale form')).status, 409);
+      assert.equal((await patch('unrecorded', 'opted_out', 'Remove opt-out')).status, 409);
+      assert.equal((await request('PATCH', `/api/leads/${lead.id}`, { headers, body: { tags: 'Fixture Batch' } })).status, 400);
+      assert.equal((await request('POST', '/api/leads/bulk', {
+        headers, body: { ids: [lead.id], action: 'untag', payload: { tag: 'whatsapp_opted_out' } },
+      })).status, 400);
+      const result = await patch('attested', 'opted_out', 'New written permission on fixture signup form.');
+      assert.equal(result.body.status, 'attested');
+      assert.equal((await db.lead.findUnique({ where: { id: lead.id } })).tags, 'Fixture Batch, whatsapp_opt_in_attested');
+      const events = await db.activityLog.findMany({ where: { leadId: lead.id, type: 'whatsapp_consent_updated' }, orderBy: { id: 'asc' } });
+      assert.equal(events.length, 2);
+      assert.equal(JSON.parse(events[0].meta).reason, 'Customer requested no WhatsApp outreach.');
+      assert.ok(JSON.parse(events[0].meta).actorId);
+      await db.lead.update({ where: { id: lead.id }, data: { tags: 'do_not_contact' } });
+      assert.equal((await patch('attested', 'opted_out', 'Requires separate review')).status, 409);
+    } finally {
+      await db.activityLog.deleteMany({ where: { leadId: lead.id } });
+      await db.lead.delete({ where: { id: lead.id } });
+    }
+  });
+
   test('campaign preparation filters country aliases, WhatsApp status and exact attestation tags', async () => {
     const { default: db } = await import('../src/utils/prismaClient.js');
     const headers = { ...authHeader(), 'X-Forwarded-For': '192.0.2.204' };

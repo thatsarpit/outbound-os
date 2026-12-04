@@ -108,7 +108,7 @@ export function EmailEditor({
       handleKeyDown: (_view, event) => {
         if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
           // Only send if there's no active composition (autocomplete, CJK input, etc.)
-          if (!event.isComposing && onSend) {
+          if (!event.isComposing && event.keyCode !== 229 && !event.repeat && !event.altKey && !event.shiftKey && onSend) {
             event.preventDefault()
             onSend()
             return true

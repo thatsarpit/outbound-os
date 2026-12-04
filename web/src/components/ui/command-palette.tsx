@@ -21,6 +21,7 @@ import { cn } from '@/lib/utils'
 import { NAVIGATION_ITEMS } from '@/lib/navigation'
 import { INTEGRATION_TABS } from '@/pages/integrations/integrations-nav'
 import { SETTINGS_SECTIONS } from '@/pages/settings/settings-nav'
+import { useShortcuts } from '@/hooks/use-shortcuts'
 
 type PaletteItem = {
   id: string
@@ -311,7 +312,10 @@ export function CommandPalette({
   useEffect(() => {
     if (!open) return
     const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.altKey || e.ctrlKey || e.metaKey) return
+      if (!(e.target instanceof Element) || !e.target.closest('[aria-label="Command palette"]')) return
       if (e.key === 'Escape') {
+        e.preventDefault()
         onClose()
         return
       }
@@ -322,6 +326,7 @@ export function CommandPalette({
         e.preventDefault()
         setActiveIndex((i) => Math.max(0, i - 1))
       } else if (e.key === 'Enter') {
+        if (e.repeat || !(e.target instanceof HTMLInputElement)) return
         e.preventDefault()
         const item = flatOrder[activeIndex]
         if (item) item.run()
@@ -449,19 +454,6 @@ export function CommandPalette({
   )
 }
 
-/**
- * Hook wiring Cmd+K / Ctrl+K / "/" to toggle the palette.
- * Ignores key events while typing in inputs/textareas.
- */
-export function useCommandPaletteHotkey(onToggle: () => void) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault()
-        onToggle()
-      }
-    }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [onToggle])
+export function useCommandPaletteHotkey(onToggle: () => void, enabled: boolean) {
+  useShortcuts({ 'mod+k': onToggle }, enabled)
 }

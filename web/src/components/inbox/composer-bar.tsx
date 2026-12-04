@@ -257,7 +257,8 @@ export function ComposerBar({
               value={text}
               onChange={(event) => onTextChange(event.target.value)}
               onKeyDown={(event) => {
-                if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                if (event.key === 'Enter' && !event.shiftKey && !event.altKey && !event.ctrlKey &&
+                    !event.metaKey && !event.repeat && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) {
                   event.preventDefault()
                   if (!sendDisabled) onSend()
                 }

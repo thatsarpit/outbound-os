@@ -1,13 +1,10 @@
-import { tokenizeLeadTags } from '../utils/campaignAudience.js';
 import { formatPhoneForWA } from '../utils/delay.js';
 import { isBsuid } from '../utils/whatsappAddress.js';
+import { hasWhatsAppOptOutTag } from '../utils/whatsappConsent.js';
+
+export { hasWhatsAppOptOutTag } from '../utils/whatsappConsent.js';
 
 const optOutTagNames = ['optout', 'opt_out', 'opted_out', 'unsubscribed', 'do_not_contact', 'dnc'];
-const optOutTags = new Set(optOutTagNames.flatMap(tag => [tag, `whatsapp_${tag}`]));
-
-export function hasWhatsAppOptOutTag(lead) {
-  return tokenizeLeadTags(lead?.tags).some(tag => optOutTags.has(tag));
-}
 
 export function whatsappSuppressionKeys(lead) {
   const mobile = String(lead?.mobile ?? '').trim();
@@ -58,16 +55,20 @@ export async function guidedWhatsAppSuppressed(db, lead, accountId) {
 
 // Receipt facts remain authoritative even if a later delivery update changes the message row.
 // Suppression belongs to the sending business, so another account must not inherit it.
-export async function suppressedWhatsAppLeads(db, leadIds, accountId = null) {
+export async function suppressedWhatsAppLeads(db, leadIds, accountId = null, { includeWorkspaceOptOut = true } = {}) {
   if (!leadIds.length) return new Set();
   const suppressed = new Set();
   const ids = [...new Set(leadIds)];
   for (let offset = 0; offset < ids.length; offset += 200) {
-    const messages = await db.message.findMany({
-      where: { leadId: { in: ids.slice(offset, offset + 200) }, channel: 'whatsapp', direction: 'outbound',
+    const batch = ids.slice(offset, offset + 200);
+    const [messages, leads] = await Promise.all([db.message.findMany({
+      where: { leadId: { in: batch }, channel: 'whatsapp', direction: 'outbound',
         ...(accountId ? { waAccount: accountId } : {}) },
       select: { leadId: true, waAccount: true, waMessageId: true, providerErrorCode: true },
-    });
+    }), includeWorkspaceOptOut ? db.lead.findMany({
+      where: { id: { in: batch }, tags: { not: null } }, select: { id: true, tags: true },
+    }) : []]);
+    for (const lead of leads) if (hasWhatsAppOptOutTag(lead)) suppressed.add(lead.id);
     for (const row of messages) if (['131050'].includes(row.providerErrorCode)) suppressed.add(row.leadId);
     const providerIds = [...new Set(messages.map(row => row.waMessageId).filter(Boolean))];
     for (let index = 0; index < providerIds.length; index += 500) {

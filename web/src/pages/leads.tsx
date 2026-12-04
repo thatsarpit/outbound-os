@@ -448,10 +448,11 @@ export default function LeadsPage() {
   // j / k step through leads while the detail drawer is open (only active when a
   // lead is selected, so it never interferes with the rest of the page).
   const stepLead = (delta: number) => {
-    if (!selectedLead) return
+    if (!selectedLead) return false
     const idx = leads.findIndex((l: Lead) => l.id === selectedLead.id)
     const nextIdx = idx + delta
-    if (idx >= 0 && nextIdx >= 0 && nextIdx < leads.length) setSelectedLead(leads[nextIdx])
+    if (idx < 0 || nextIdx < 0 || nextIdx >= leads.length) return false
+    setSelectedLead(leads[nextIdx])
   }
   useShortcuts(
     {
@@ -459,6 +460,7 @@ export default function LeadsPage() {
       k: () => stepLead(-1),
     },
     !!selectedLead,
+    '[data-lead-drawer]',
   )
 
   // Click a sortable column header: toggle direction if already active,
@@ -1036,6 +1038,7 @@ export default function LeadsPage() {
               <option value="">Any WhatsApp consent record</option>
               <option value="attested">WhatsApp opt-in attested</option>
               <option value="unrecorded">No WhatsApp opt-in attestation</option>
+              <option value="opted_out">WhatsApp opted out</option>
             </select>
 
             <select

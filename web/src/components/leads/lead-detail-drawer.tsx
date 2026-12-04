@@ -49,6 +49,7 @@ import {
   InsightMetric,
 } from './insight-helpers'
 import { LeadCommunicationsPanel } from './lead-communications-panel'
+import { WhatsAppConsentPanel } from './whatsapp-consent-panel'
 
 interface LeadDetailDrawerProps {
   lead: Lead | null
@@ -197,7 +198,7 @@ export function LeadDetailDrawer({
   return (
     <>
       <DrawerShell title={lead.name} onClose={onClose} panelClassName="lg:max-w-lg">
-        <div className="relative flex flex-1 flex-col overflow-hidden">
+        <div className="relative flex flex-1 flex-col overflow-hidden" data-lead-drawer>
           {/* Header */}
           <div className="sticky top-0 z-10 flex items-center justify-between border-b border-border bg-surface/95 px-4 py-4 backdrop-blur-md sm:px-6">
             <div className="min-w-0">
@@ -570,6 +571,7 @@ export function LeadDetailDrawer({
                   </div>
                 )}
 
+                {['admin', 'manager'].includes(role ?? '') && <WhatsAppConsentPanel key={lead.id} leadId={lead.id} canEdit={canManage} />}
                 <LeadCommunicationsPanel lead={lead} onLeadUpdated={onLeadUpdated} />
 
                 <div className="border-b border-border px-4 py-4 sm:px-6">
