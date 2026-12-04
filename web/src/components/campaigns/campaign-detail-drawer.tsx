@@ -137,11 +137,11 @@ export function CampaignDetailDrawer({
         <div className="flex-1 space-y-4 overflow-y-auto p-5 sm:p-6">
           {campaign.status === 'draft' && (
             <div className="flex flex-wrap gap-2">
-              <Button variant="secondary" size="sm" onClick={onEdit}>Edit draft</Button>
+              {!campaign.waTemplateConfig && <Button variant="secondary" size="sm" onClick={onEdit}>Edit draft</Button>}
               <Button variant="ghost" size="sm" onClick={() => { remove.reset(); setConfirmDiscard(true) }}>Discard draft</Button>
             </div>
           )}
-          {campaign.status === 'draft' && campaign.totalLeads === 0 && (
+          {campaign.status === 'draft' && campaign.totalLeads === 0 && !campaign.waTemplateConfig && (
             <Panel title="Prepare the audience">
               <p className="mb-3 text-sm text-text-secondary">Add eligible leads from this draft’s filters, then review the recipient list below.</p>
               <Button pending={populate.isPending} onClick={() => populate.mutate()}>Add eligible recipients</Button>
@@ -151,21 +151,24 @@ export function CampaignDetailDrawer({
           <CampaignSchedulePanel
             campaign={campaign}
             review={!isError && response?.campaignUpdatedAt === campaign.updatedAt ? response.launchReview ?? null : null}
+            recipientCountries={response?.recipientCountries ?? campaignLeads.map(({ lead }) => lead?.country)}
           />
-          <div className="grid grid-cols-3 gap-px overflow-hidden rounded-md border border-border bg-border">
+          <div className="grid grid-cols-2 gap-px overflow-hidden rounded-md border border-border bg-border sm:grid-cols-3">
             <DrawerStat label="Audience" value={formatCount(totalLeads)} />
-            <DrawerStat label="Accepted" value={formatCount(sentCount)} />
-            <DrawerStat label="Replies" value={formatCount(replyCount)} />
+            <DrawerStat label="Accepted by provider" value={formatCount(campaign.delivery?.accepted ?? sentCount)} />
+            <DrawerStat label="Delivered" value={campaign.delivery ? formatCount(campaign.delivery.delivered) : '—'} />
             <DrawerStat
-              label="Failed"
-              value={formatCount(failedCount)}
+              label="Delivery failed"
+              value={formatCount(campaign.delivery?.failed ?? failedCount)}
               tone={failedCount > 0 ? 'danger' : undefined}
             />
-            <DrawerStat label="Acceptance rate" value={`${deliveryRate.toFixed(1)}%`} />
+            <DrawerStat label="Awaiting delivery confirmation" value={campaign.delivery ? formatCount(campaign.delivery.awaitingConfirmation) : '—'} />
+            <DrawerStat label="Replies" value={formatCount(replyCount)} />
             <DrawerStat label="Reply rate" value={`${replyRate.toFixed(1)}%`} />
-            <DrawerStat label="Delivered (incl. read)" value={campaign.delivery ? formatCount(campaign.delivery.delivered) : '—'} />
             <DrawerStat label="Read" value={campaign.delivery ? formatCount(campaign.delivery.read) : '—'} />
-            <DrawerStat label="Awaiting delivery" value={campaign.delivery ? formatCount(campaign.delivery.awaitingConfirmation) : '—'} />
+            {campaign.delivery && campaign.delivery.unconfirmed > 0 && (
+              <DrawerStat label="Submission unconfirmed" value={formatCount(campaign.delivery.unconfirmed)} />
+            )}
           </div>
 
           <p className="text-xs text-text-muted">Accepted means the provider accepted submission. Check delivery and failure counts to see what reached recipients.</p>
@@ -282,7 +285,7 @@ export function CampaignDetailDrawer({
             </pre>
           </Panel>
 
-          {campaign.targetFilter && (
+          {campaign.targetFilter && !campaign.waTemplateConfig && (
             <Panel title="Target filter">
               <pre className="overflow-x-auto rounded-md border border-border bg-surface p-3 font-mono text-[11px] leading-5 text-text-secondary">
                 {campaign.targetFilter}

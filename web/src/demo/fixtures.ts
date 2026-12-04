@@ -1,4 +1,5 @@
 import type { EmailTemplate } from '@/api/endpoints/templates'
+import type { WhatsAppCampaignPreview, WhatsAppCampaignPreviewInput } from '@/api/endpoints/campaigns'
 import { handleMobileSalesRequest } from './mobile-sales'
 import { handleConnectorRequest } from './connectors'
 import {
@@ -11,7 +12,7 @@ import { useAuthStore } from '@/stores/auth-store'
 import { notificationActions, useNotificationStore } from '@/stores/notification-store'
 import type { ActivityLog, Campaign } from '@/api/types'
 import { toast } from '@/stores/toast-store'
-import { handleInboxRequest } from './inbox'
+import { APPROVED_TEMPLATES, handleInboxRequest } from './inbox'
 import { handleDemoMcpRequest } from './mcp'
 import { handleEmailReceiptRequest } from './email-receipts'
 import { handleEmailVerificationRequest } from './email-verification'
@@ -95,7 +96,7 @@ const FIXTURE_LEADS = [
     leadTier: 'HOT',
     score: 82,
     source: 'website',
-    isOnWhatsApp: true,
+    isOnWhatsApp: true as boolean | null,
     followupCount: 1,
     assignedTo: null,
     createdAt: ago(240),
@@ -473,7 +474,7 @@ MORE_LEADS.forEach(
       leadTier,
       score,
       source,
-      isOnWhatsApp,
+      isOnWhatsApp: isOnWhatsApp && index % 4 === 0 ? null : isOnWhatsApp,
       followupCount: status === 'new' ? 0 : (index % 3) + 1,
       assignedTo: null,
       createdAt: ago(created),
@@ -481,6 +482,38 @@ MORE_LEADS.forEach(
     } as (typeof FIXTURE_LEADS)[number])
   },
 )
+
+function fixtureWhatsAppOptedIn(lead: (typeof FIXTURE_LEADS)[number]) {
+  return lead.isOnWhatsApp !== false && lead.id % 3 !== 0
+}
+
+function fixtureLeadMatchesFilters(lead: (typeof FIXTURE_LEADS)[number], params: URLSearchParams) {
+  const status = params.get('status')
+  const history = params.get('outreachHistory')
+  const country = params.get('country')
+  const availability = params.get('whatsappAvailability')
+  const consent = params.get('whatsappConsent')
+  const tags = params.get('tags')
+  const source = params.get('source')
+  const search = (params.get('search') || '').toLowerCase()
+  const accepted = [1, 2, 4].includes(lead.id)
+  const attempted = accepted || lead.status === 'contacted'
+  const optedIn = fixtureWhatsAppOptedIn(lead)
+  return (!status || status === 'all' || (status === 'wa_unavailable' ? lead.isOnWhatsApp === false : lead.status === status)) &&
+    (!country || country === lead.country) &&
+    (!source || source === lead.source) &&
+    (!history || (history === 'never_attempted' ? !attempted : accepted === (history === 'accepted'))) &&
+    (!availability ||
+      (availability === 'available' && lead.isOnWhatsApp === true) ||
+      (availability === 'unverified' && lead.isOnWhatsApp === null) ||
+      (availability === 'unavailable' && lead.isOnWhatsApp === false) ||
+      (availability === 'no_known_issue' && lead.isOnWhatsApp !== false)) &&
+    (!consent || optedIn === (consent === 'attested')) &&
+    (tags !== 'whatsapp_opt_in_attested' || optedIn) &&
+    (!search || [lead.name, lead.email, lead.mobile, lead.company, lead.product].some((value) =>
+      value?.toLowerCase().includes(search),
+    ))
+}
 
 /* ── Notification fixtures ──
  * Shaped as `ActivityLog` rows, because that is what the notification hook
@@ -1044,11 +1077,21 @@ const FIXTURE_RESPONSES: Array<[RegExp, FixtureValue]> = [
     /\/leads\/tags/,
     {
       tags: [
+        { tag: 'whatsapp_opt_in_attested', count: FIXTURE_LEADS.filter(fixtureWhatsAppOptedIn).length },
         { tag: 'distributor', count: 412 },
         { tag: 'trade-show', count: 81 },
         { tag: 'repeat-buyer', count: 64 },
         { tag: 'export', count: 203 },
       ],
+    },
+  ],
+  [
+    /\/leads\/countries$/,
+    {
+      countries: [...new Set(FIXTURE_LEADS.map((lead) => lead.country))].sort().map((country) => ({
+        country,
+        count: FIXTURE_LEADS.filter((lead) => lead.country === country).length,
+      })),
     },
   ],
   [
@@ -2058,19 +2101,7 @@ const FIXTURE_RESPONSES: Array<[RegExp, FixtureValue]> = [
     /\/leads(?:\?|$)/,
     (url: string) => {
       const params = new URL(url, location.origin).searchParams
-      const status = params.get('status')
-      const outreach = params.get('outreachHistory')
-      const acceptedSampleLeads = [1, 2, 4]
-      const search = (params.get('search') || '').toLowerCase()
-      const leads = FIXTURE_LEADS.filter(
-        (lead) =>
-          (!status || lead.status === status) &&
-          (!outreach || acceptedSampleLeads.includes(lead.id) === (outreach === 'accepted')) &&
-          (!search ||
-            [lead.name, lead.email, lead.mobile, lead.company].some((value) =>
-              value?.toLowerCase().includes(search),
-            )),
-      )
+      const leads = FIXTURE_LEADS.filter((lead) => fixtureLeadMatchesFilters(lead, params))
       const page = Math.max(1, Number(params.get('page')) || 1)
       const limit = Math.max(1, Number(params.get('limit')) || 50)
       return {
@@ -2210,6 +2241,63 @@ const FIXTURE_RESPONSES: Array<[RegExp, FixtureValue]> = [
 ]
 
 const fixtureCampaignAudience = new Map<number, typeof FIXTURE_LEADS>()
+const fixtureWhatsAppDrafts = new Map<string, number>()
+
+function previewFixtureWhatsApp(input: WhatsAppCampaignPreviewInput): WhatsAppCampaignPreview | null {
+  const template = APPROVED_TEMPLATES.find((row) =>
+    row.name === input.template?.name && row.language === input.template?.language,
+  )
+  if (!template || input.template.parameters.length !== template.bodyVariables.length) return null
+  const scope = input.audience
+  const selection = 'leadIds' in scope ? new Set(scope.leadIds) : null
+  const omitted = new Set('filters' in scope ? scope.excludedLeadIds : [])
+  const params = new URLSearchParams()
+  if ('filters' in scope) {
+    for (const [key, value] of Object.entries(scope.filters)) {
+      if (value != null && value !== '') params.set(key === 'sortDir' ? 'sortOrder' : key, String(value))
+    }
+  }
+  const rows = FIXTURE_LEADS.filter((lead) => selection
+    ? selection.has(lead.id)
+    : !omitted.has(lead.id) && fixtureLeadMatchesFilters(lead, params),
+  )
+  const eligible: WhatsAppCampaignPreview['eligible'] = []
+  const exclusions: WhatsAppCampaignPreview['exclusions'] = []
+  const seen = new Set<string>()
+  for (const lead of rows) {
+    const mapping = input.template.parameters.map((parameter) =>
+      'text' in parameter ? parameter.text.trim()
+      : parameter.field === 'firstName' ? lead.name.trim().split(/\s+/)[0]
+      : String(lead[parameter.field] ?? '').trim(),
+    )
+    const destination = lead.waUserId || lead.mobile.replace(/\D/g, '')
+    const reason = !['new', 'contacted'].includes(lead.status) ? `lead_${lead.status}`
+      : lead.isOnWhatsApp === false || !destination ? 'lead_wa_unavailable'
+      : !fixtureWhatsAppOptedIn(lead) ? 'whatsapp_consent_unrecorded'
+      : 'leadIds' in scope && scope.requireNoOutreach &&
+        !fixtureLeadMatchesFilters(lead, new URLSearchParams({ outreachHistory: 'never_attempted' })) ? 'prior_outreach_attempt'
+      : mapping.some((value) => !value) ? 'missing_template_variable'
+      : seen.has(destination) ? 'duplicate_whatsapp_destination'
+      : input.limit && eligible.length >= input.limit ? 'recipient_limit' : null
+    if (reason) {
+      exclusions.push({ id: lead.id, name: lead.name, reason })
+      continue
+    }
+    seen.add(destination)
+    eligible.push({
+      id: lead.id, name: lead.name, country: lead.country, mobile: lead.mobile,
+      previewBody: template.body.replace(/\{\{(\d+)\}\}/g, (_match, index) => mapping[Number(index) - 1]),
+    })
+  }
+  return {
+    token: JSON.stringify({ input, eligible, exclusions }),
+    selectedCount: rows.length,
+    eligibleCount: eligible.length,
+    eligible,
+    exclusions,
+    template,
+  }
+}
 
 function fixtureCampaigns() {
   return (FIXTURE_RESPONSES.find(([pattern]) => pattern.test('/api/campaigns'))?.[1] as {
@@ -2538,6 +2626,60 @@ export function installFixtureFetch() {
       const campaigns = fixtureCampaigns()
       return Response.json({ campaigns, total: campaigns.length, page: 1, pages: 1 })
     }
+    if (/^\/api\/whatsapp\/accounts\/\d+\/templates$/.test(pathname) && method === 'GET') {
+      return Response.json({ templates: APPROVED_TEMPLATES })
+    }
+    if (pathname === '/api/campaigns/sending-window' && method === 'GET') {
+      return Response.json({
+        insideWindow: true, nextOpenAt: null, start: 0, end: 24, timezone: 'Europe/London', canOverride: true,
+      })
+    }
+    if (pathname === '/api/campaigns/whatsapp-audience/preview' && method === 'POST') {
+      const preview = previewFixtureWhatsApp(JSON.parse(String(init?.body ?? '{}')))
+      return preview
+        ? Response.json(preview)
+        : Response.json({ error: 'Choose a sample approved template and map its variables.' }, { status: 400 })
+    }
+    if (pathname === '/api/campaigns/whatsapp-audience' && method === 'POST') {
+      const { name, reviewToken, requestId, ...input } = JSON.parse(String(init?.body ?? '{}'))
+      const savedId = fixtureWhatsAppDrafts.get(requestId)
+      const existing = savedId && findFixtureCampaign(savedId)
+      if (existing) return Response.json(existing)
+      const preview = previewFixtureWhatsApp(input)
+      if (!name?.trim() || !requestId || !preview?.eligibleCount || reviewToken !== preview.token) {
+        return Response.json({ error: 'Review the current sample recipients before saving.' }, { status: 409 })
+      }
+      const rows = fixtureCampaigns()
+      const campaign: Campaign = {
+        ...findFixtureCampaign(4)!,
+        id: Math.max(...rows.map((row) => row.id)) + 1,
+        name: name.trim(),
+        description: null,
+        channel: 'whatsapp',
+        status: 'draft',
+        whatsappSenderAccountId: input.whatsappSenderAccountId,
+        waCampaignName: preview.template.name,
+        waTemplateConfig: JSON.stringify(input.template),
+        messageTemplate: preview.template.body,
+        targetFilter: null,
+        totalLeads: preview.eligibleCount,
+        scheduledAt: null,
+        scheduleTimezone: null,
+        scheduleError: null,
+        startedAt: null,
+        completedAt: null,
+        sentCount: 0,
+        failedCount: 0,
+        replyCount: 0,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      }
+      const ids = new Set(preview.eligible.map(({ id }) => id))
+      fixtureCampaignAudience.set(campaign.id, FIXTURE_LEADS.filter((lead) => ids.has(lead.id)))
+      fixtureWhatsAppDrafts.set(requestId, campaign.id)
+      rows.unshift(campaign)
+      return Response.json(campaign)
+    }
     if (pathname === '/api/campaigns/preview-leads' && method === 'POST') {
       const { channel = 'whatsapp', filter = {} } = JSON.parse(String(init?.body ?? '{}'))
       const { leads, ...diagnostics } = previewFixtureAudience(filter, channel)
@@ -2570,7 +2712,7 @@ export function installFixtureFetch() {
     const populateId = pathname.match(/^\/api\/campaigns\/(\d+)\/populate$/)?.[1]
     if (populateId && method === 'POST') {
       const campaign = findFixtureCampaign(Number(populateId))
-      if (!campaign || campaign.status !== 'draft') {
+      if (!campaign || campaign.status !== 'draft' || campaign.waTemplateConfig) {
         return Response.json({ error: 'Choose a sample draft to prepare its audience.' }, { status: 409 })
       }
       const { leads } = previewFixtureAudience(JSON.parse(campaign.targetFilter ?? '{}'), campaign.channel)
@@ -2589,6 +2731,9 @@ export function installFixtureFetch() {
         campaigns.splice(campaigns.indexOf(campaign), 1)
         fixtureCampaignAudience.delete(campaign.id)
         return Response.json({ success: true, deleted: campaign.id })
+      }
+      if (campaign.waTemplateConfig) {
+        return Response.json({ error: 'Review a new selection to change the sample recipients.' }, { status: 409 })
       }
       const { editRevision, targetFilter, ...changes } = JSON.parse(String(init?.body ?? '{}'))
       if (editRevision !== campaign.updatedAt) return Response.json({ error: 'This sample draft changed. Reopen it before editing.' }, { status: 409 })

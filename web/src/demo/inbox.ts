@@ -372,13 +372,29 @@ const REPLIES: Record<number, string> = {
 }
 const replied = new Set<number>()
 
-const APPROVED_TEMPLATES = [
+export const APPROVED_TEMPLATES = [
   {
     name: 'sales_reconnect',
     language: 'en_GB',
     category: 'MARKETING',
     body: 'Hi {{1}}, would you like us to follow up on your enquiry?',
     bodyVariables: ['1'],
+    manualSupported: true,
+  },
+  {
+    name: 'customer_check_in',
+    language: 'en',
+    category: 'MARKETING',
+    body: 'Hi {{1}}, it’s Maya from Acme Supplies. How did your last order go? If you need anything else, reply here.\n\nReply STOP to opt out.',
+    bodyVariables: ['1'],
+    manualSupported: true,
+  },
+  {
+    name: 'quote_follow_up',
+    language: 'en',
+    category: 'MARKETING',
+    body: 'Hi {{1}}, thanks for your enquiry about {{2}}. Would you like an updated quote?\n\nReply STOP to opt out.',
+    bodyVariables: ['1', '2'],
     manualSupported: true,
   },
 ]

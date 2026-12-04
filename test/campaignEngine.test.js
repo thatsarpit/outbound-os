@@ -11,6 +11,9 @@ import { campaignChannelEligibility, campaignSenderId, hasAllLeadTags } from '..
 import { suppressedWhatsAppLeads } from '../src/services/whatsappSuppression.js';
 import { classifyDeliveryFailure, retryDelayMs } from '../src/services/deliveryFailure.js';
 import { recoverCampaignRuns } from '../src/services/campaignMetrics.js';
+import { reviewWhatsAppAudience } from '../src/services/campaignWhatsAppAudience.js';
+import { campaignLaunchReview } from '../src/services/campaignLaunchReview.js';
+import { campaignSendingWindow, canOverrideCampaignHours } from '../src/routes/whatsappCampaigns.js';
 
 async function fixture(run, hooks = {}) {
   const directory = mkdtempSync(path.join(tmpdir(), 'outbound-campaign-'));
@@ -25,6 +28,7 @@ async function fixture(run, hooks = {}) {
   const calls = { email: [], whatsapp: [], imessage: [], reconcile: [] };
   const engine = new CampaignEngine({
     db, businessHours: () => hooks.businessHours !== false,
+    templateProvider: hooks.templateProvider,
     delay: async () => hooks.delay?.({ db, calls }),
     email: {
       _getNextEmailAccount: async () => 5,
@@ -65,6 +69,172 @@ async function fixture(run, hooks = {}) {
   try { await run({ db, engine, calls, createLead, createCampaign, running, createWa }); }
   finally { await db.$disconnect(); sql.close(); rmSync(directory, { recursive: true, force: true }); }
 }
+
+const approvedGuidedTemplate = {
+  name: 'fixture_check_in', language: 'en_GB', category: 'MARKETING', manualSupported: true,
+  body: 'Hi {{1}}, checking in from {{2}}.', footer: 'Reply STOP to opt out.', bodyVariables: ['1', '2'],
+};
+const guidedProvider = { listApprovedTemplates: async () => ({ ok: true, templates: [approvedGuidedTemplate] }) };
+const guide = audience => ({
+  user: { id: 'fixture-admin', orgId: 'fixture-org', role: 'admin' },
+  body: { audience, whatsappSenderAccountId: 8,
+    template: { name: approvedGuidedTemplate.name, language: approvedGuidedTemplate.language,
+      parameters: [{ field: 'firstName' }, { text: 'Fixture Business' }] } },
+});
+
+test('guided draft freezes exactly the reviewed audience, reports exclusions, and creates once on retry', async () => fixture(async ({ db, engine, createLead, createWa }) => {
+  await createWa(8);
+  const tags = 'whatsapp_opt_in_attested';
+  await createLead(1, { name: 'Alex Fixture', mobile: '447700900123', country: 'United Kingdom', tags });
+  await createLead(2, { mobile: '+447700900123', country: 'United Kingdom', tags });
+  await createLead(3, { mobile: '447700900103', status: 'paused', country: 'United Kingdom', tags });
+  await createLead(4, { mobile: '447700900104', country: 'United Kingdom' });
+  await createLead(5, { mobile: '447700900105', country: 'United Kingdom', tags });
+  await createLead(6, { country: 'Australia', tags });
+  const request = guide({ leadIds: [1, 2, 3, 4, 5, 9999] });
+  request.body.limit = 1;
+  const preview = await reviewWhatsAppAudience(db, guidedProvider, request);
+  assert.equal(preview.selectedCount, 6);
+  assert.deepEqual(preview.eligible.map(row => row.id), [1]);
+  assert.equal(preview.eligible[0].previewBody, 'Hi Alex, checking in from Fixture Business.\n\nReply STOP to opt out.');
+  assert.deepEqual(preview.exclusions.map(row => row.reason), ['whatsapp_duplicate_recipient', 'lead_paused', 'whatsapp_opt_in_unrecorded', 'audience_limit', 'lead_unavailable']);
+  const create = { ...request, body: { ...request.body, name: 'Reviewed list', requestId: 'fixture-request-id-0001', reviewToken: preview.token } };
+  await db.lead.update({ where: { id: 1 }, data: { name: 'Updated Fixture' } });
+  await assert.rejects(reviewWhatsAppAudience(db, guidedProvider, create, { create: true }), { statusCode: 409 });
+  assert.equal(await db.campaign.count(), 0);
+  create.body.reviewToken = (await reviewWhatsAppAudience(db, guidedProvider, request)).token;
+  const campaign = await reviewWhatsAppAudience(db, guidedProvider, create, { create: true });
+  const repeated = await reviewWhatsAppAudience(db, guidedProvider, create, { create: true });
+  assert.equal(repeated.id, campaign.id);
+  assert.equal(await db.campaign.count(), 1);
+  const recipients = await db.campaignLead.findMany({ where: { campaignId: campaign.id } });
+  assert.deepEqual(recipients.map(row => row.leadId), [1]);
+  assert.match(recipients[0].approvedRecipientHash, /^[a-f0-9]{64}$/);
+  await assert.rejects(engine.populateCampaign(campaign.id), { statusCode: 409 });
+  const matching = guide({ filters: { country: 'United Kingdom' }, excludedLeadIds: [1, 5] });
+  const matches = await reviewWhatsAppAudience(db, guidedProvider, matching);
+  assert.deepEqual(matches.eligible.map(row => row.id), [2]);
+}));
+
+test('guided dispatch uses reviewed template language and mappings, skips a changed destination and audits the one-time override', async () => fixture(async ({ db, engine, calls, createLead, createWa }) => {
+  await createWa(8);
+  const tags = 'whatsapp_opt_in_attested';
+  await createLead(1, { name: 'Alex Fixture', tags });
+  await createLead(2, { tags });
+  const request = guide({ leadIds: [1, 2] });
+  const preview = await reviewWhatsAppAudience(db, guidedProvider, request);
+  const campaign = await reviewWhatsAppAudience(db, guidedProvider, {
+    ...request, body: { ...request.body, name: 'Reviewed send', requestId: 'fixture-request-id-0002', reviewToken: preview.token },
+  }, { create: true });
+  await db.lead.update({ where: { id: 2 }, data: { mobile: '15557779702' } });
+  const { token } = await campaignLaunchReview(db, campaign);
+  await assert.rejects(engine.startCampaign(campaign.id, { requireReview: true, reviewToken: token }), { reason: 'outside_business_hours' });
+  const execute = engine._executeCampaign.bind(engine);
+  let run;
+  engine._executeCampaign = (...args) => { run = execute(...args); return run; };
+  await engine.startCampaign(campaign.id, { requireReview: true, reviewToken: token, hoursOverrideBy: 'fixture-admin' });
+  await run;
+  assert.equal(calls.whatsapp.length, 1);
+  assert.deepEqual(calls.whatsapp[0].args[2], ['Alex', 'Fixture Business']);
+  assert.equal(calls.whatsapp[0].args[4].language, 'en_GB');
+  assert.equal((await db.message.findFirst()).content, 'Hi Alex, checking in from Fixture Business.\n\nReply STOP to opt out.');
+  const changed = await db.campaignLead.findFirst({ where: { leadId: 2 } });
+  assert.equal(changed.status, 'skipped');
+  assert.equal(changed.skipReason, 'whatsapp:whatsapp_recipient_changed');
+  const audit = await db.activityLog.findFirst({ where: { type: 'campaign_sending_hours_override' } });
+  assert.equal(JSON.parse(audit.meta).actorId, 'fixture-admin');
+  assert.equal(engine.businessHours(), false);
+}, { businessHours: false, templateProvider: guidedProvider }));
+
+test('campaign sending window reports local opening and denies overrides to delegated or non-admin actors', () => {
+  const now = new Date('2026-12-03T02:36:00Z');
+  assert.equal(campaignSendingWindow(now, { start: 9, end: 21, timezone: 'Asia/Kolkata' }).nextOpenAt, '2026-12-03T03:30:00.000Z');
+  assert.equal(campaignSendingWindow(new Date('2026-03-29T00:30:00Z'), { start: 1, end: 18, timezone: 'Europe/London' }).nextOpenAt, '2026-03-29T01:00:00.000Z');
+  assert.equal(canOverrideCampaignHours({ id: 'fixture', role: 'admin' }), true);
+  assert.equal(canOverrideCampaignHours({ id: 'fixture', role: 'admin', delegated: true }), false);
+  assert.equal(canOverrideCampaignHours({ id: 'fixture', role: 'manager' }), false);
+  assert.equal(canOverrideCampaignHours({ id: 'mcp-service', role: 'admin' }), false);
+});
+
+test('guided drafts preserve the reviewed sender and exclude a failed outreach after review', async () => fixture(async ({ db, engine, calls, createLead, createWa }) => {
+  await createWa(8);
+  const tags = 'whatsapp_opt_in_attested';
+  await createLead(1, { tags });
+  await createLead(2, { tags });
+  const request = guide({ leadIds: [1, 2], requireNoOutreach: true });
+  const preview = await reviewWhatsAppAudience(db, guidedProvider, request);
+  const campaign = await reviewWhatsAppAudience(db, guidedProvider, {
+    ...request, body: { ...request.body, name: 'First contact review', requestId: 'fixture-first-contact-0003', reviewToken: preview.token },
+  }, { create: true });
+  const review = await campaignLaunchReview(db, campaign);
+  await db.whatsAppAccount.update({ where: { id: 8 }, data: { cloudApiPhoneId: 'changed-sender' } });
+  const options = { requireReview: true, reviewToken: review.token };
+  await assert.rejects(engine.startCampaign(campaign.id, options), /sending identity changed/);
+  await db.whatsAppAccount.update({ where: { id: 8 }, data: { cloudApiPhoneId: 'fixture-phone-8', cloudApiToken: 'rotated-fixture-key' } });
+  await db.message.create({ data: { leadId: 2, channel: 'email', content: 'Fixture', status: 'failed', direction: 'outbound' } });
+  const execute = engine._executeCampaign.bind(engine);
+  let run;
+  engine._executeCampaign = (...args) => { run = execute(...args); return run; };
+  await engine.startCampaign(campaign.id, options);
+  await run;
+  assert.equal(calls.whatsapp.length, 1);
+  const excluded = await db.campaignLead.findFirst({ where: { leadId: 2 } });
+  assert.equal(excluded.skipReason, 'whatsapp:prior_outreach_attempt');
+}, { templateProvider: guidedProvider }));
+
+test('a paused executor cannot carry its hours override into a later run', { timeout: 10_000 }, async () => fixture(async ({ db, engine, calls, createLead, createCampaign, createWa }) => {
+  await createWa(8);
+  await createLead(1);
+  await createLead(2);
+  const campaign = await createCampaign({ channel: 'whatsapp', whatsappSenderAccountId: 8, waCampaignName: 'fixture_approved' });
+  await engine.populateCampaign(campaign.id);
+
+  const firstAccepted = Promise.withResolvers();
+  const releaseFirst = Promise.withResolvers();
+  const releaseSecond = Promise.withResolvers();
+  const executions = [];
+  const execute = engine._executeCampaign.bind(engine);
+  engine.delay = async () => {
+    firstAccepted.resolve();
+    await releaseFirst.promise;
+  };
+  engine._executeCampaign = (...args) => {
+    const execution = executions.length ? releaseSecond.promise.then(() => execute(...args)) : execute(...args);
+    executions.push(execution);
+    return execution;
+  };
+  let insideHours = false;
+  engine.businessHours = () => insideHours;
+  const currentCampaign = () => db.campaign.findUnique({ where: { id: campaign.id } });
+  const review = async () => ({ requireReview: true, reviewToken: (await campaignLaunchReview(db, await currentCampaign())).token });
+
+  try {
+    await engine.startCampaign(campaign.id, { ...await review(), hoursOverrideBy: 'fixture-admin' });
+    await firstAccepted.promise;
+    const firstStart = (await currentCampaign()).startedAt;
+    await engine.pauseCampaign(campaign.id);
+    insideHours = true;
+    await engine.startCampaign(campaign.id, await review());
+    assert.ok((await currentCampaign()).startedAt > firstStart);
+
+    insideHours = false;
+    releaseFirst.resolve();
+    await executions[0];
+    assert.equal(calls.whatsapp.length, 1, 'the superseded executor cannot send to the next lead');
+    assert.equal((await currentCampaign()).status, 'running', 'the superseded executor cannot pause or complete the replacement run');
+
+    releaseSecond.resolve();
+    await executions[1];
+    assert.equal(calls.whatsapp.length, 1, 'the replacement run checks its own sending hours');
+    assert.equal((await currentCampaign()).status, 'paused');
+    assert.equal(await db.campaignLead.count({ where: { campaignId: campaign.id, status: 'pending' } }), 1);
+    assert.equal(await db.activityLog.count({ where: { type: 'campaign_sending_hours_override' } }), 1);
+  } finally {
+    releaseFirst.resolve();
+    releaseSecond.resolve();
+    await Promise.allSettled(executions);
+  }
+}));
 
 test('schedule validation uses absolute instants and workspace time across DST', () => {
   const hours = { start: 9, end: 18, timezone: 'Europe/London' };

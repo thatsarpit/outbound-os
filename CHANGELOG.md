@@ -6,6 +6,15 @@ include breaking changes, and they are called out here.
 
 ## [Unreleased]
 
+## [0.6.5] — 4 December 2026
+
+- Build WhatsApp campaigns from selected leads or filtered results. Review the
+  exact recipients, exclusions, sender and personalized approved template in
+  one flow, then launch or schedule. Workspace administrators can explicitly
+  override sending hours for one run, with an activity record.
+- Keep background inbox windows from marking incoming messages read before
+  web push can notify another device.
+
 ## [0.6.4] — 3 December 2026
 
 - Accept OAuth display-language hints from remote MCP clients during authorization.

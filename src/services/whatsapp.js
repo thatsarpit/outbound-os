@@ -338,6 +338,7 @@ class WhatsAppManager {
     source = 'outboundos',
     userName,
     beforeSubmit,
+    language,
   } = {}) {
     const selectedAccountId = accountId || await this.getNextAccount({ poolId, forInitialOutreach: true });
     if (!selectedAccountId) {
@@ -369,6 +370,7 @@ class WhatsAppManager {
       source,
       accountId: selectedAccountId,
       beforeSubmit,
+      language,
     });
 
     if (!result.success) {

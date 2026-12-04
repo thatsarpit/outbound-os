@@ -331,11 +331,11 @@ class WhatsAppCloudApiService {
   }
 
   /** Send an approved Meta template using the campaign's ordered body variables. */
-  async sendCampaignTemplate({ phone, campaignName, templateParams = [], accountId = null, beforeSubmit }) {
+  async sendCampaignTemplate({ phone, campaignName, templateParams = [], accountId = null, beforeSubmit, language }) {
     return this.sendTemplate(
       phone,
       String(campaignName || '').trim(),
-      (await this._loadAccount(accountId))?.templateLanguage || process.env.META_TEMPLATE_LANGUAGE || 'en',
+      language || (await this._loadAccount(accountId))?.templateLanguage || process.env.META_TEMPLATE_LANGUAGE || 'en',
       templateParams.map((value) => ({ type: 'text', text: String(value ?? '') })),
       accountId,
       { beforeSubmit },

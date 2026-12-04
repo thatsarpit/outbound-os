@@ -4,6 +4,7 @@ import type { InboxThreadDetail } from '@/api/types'
 import { inboxApi } from '@/api/endpoints/inbox'
 import { useAuthStore } from '@/stores/auth-store'
 import { IS_DEMO } from '@/demo/demo-chrome'
+import { canAcknowledgeConversation } from '@/lib/conversation-read'
 
 /** Call only when the conversation's latest messages are actually in view. */
 export function useConversationRead(thread?: InboxThreadDetail | null) {
@@ -13,13 +14,13 @@ export function useConversationRead(thread?: InboxThreadDetail | null) {
   const leadId = thread?.leadId
   const messageId = thread?.messages.reduce((last, message) => Math.max(last, message.id), 0) ?? 0
 
-  return useCallback(() => {
+  return useCallback((timeline: HTMLElement | null) => {
     if (
       IS_DEMO ||
       !leadId ||
       !messageId ||
       !navigator.onLine ||
-      document.visibilityState !== 'visible'
+      !canAcknowledgeConversation(document, timeline)
     )
       return
     const key = `${scope}:${leadId}:${messageId}`

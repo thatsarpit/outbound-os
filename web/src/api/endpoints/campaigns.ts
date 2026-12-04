@@ -1,5 +1,51 @@
 import { api } from '../client'
 import type { Campaign, CampaignLead, Lead } from '../types'
+import type { LeadFilters } from './leads'
+import type { ApprovedWhatsAppTemplate } from './whatsapp'
+
+export type WhatsAppCampaignAudience =
+  | { leadIds: number[]; requireNoOutreach?: boolean }
+  | { filters: LeadFilters; excludedLeadIds?: number[] }
+
+export type WhatsAppVariableField = 'firstName' | 'name' | 'company' | 'country' | 'product' | 'quantity'
+export type WhatsAppTemplateParameter = { field: WhatsAppVariableField } | { text: string }
+
+export interface WhatsAppCampaignPreviewInput {
+  audience: WhatsAppCampaignAudience
+  limit?: number
+  whatsappSenderAccountId: number
+  template: {
+    name: string
+    language: string
+    parameters: WhatsAppTemplateParameter[]
+  }
+}
+
+export interface WhatsAppCampaignRecipient {
+  id: number
+  name: string
+  country: string | null
+  mobile: string | null
+  previewBody: string
+}
+
+export interface WhatsAppCampaignPreview {
+  token: string
+  selectedCount: number
+  eligibleCount: number
+  eligible: WhatsAppCampaignRecipient[]
+  exclusions: Array<{ id: number; name?: string; reason: string }>
+  template: ApprovedWhatsAppTemplate
+}
+
+export interface CampaignSendingWindow {
+  insideWindow: boolean
+  nextOpenAt: string | null
+  start: number
+  end: number
+  timezone: string
+  canOverride: boolean
+}
 
 export interface CampaignListResponse {
   campaigns: Campaign[]
@@ -43,7 +89,7 @@ export interface CampaignPreviewLeadsResponse {
 export interface CampaignLeadsResponse {
   leads: Array<
     CampaignLead & {
-      lead: Pick<Lead, 'name' | 'mobile' | 'status' | 'score'>
+      lead: Pick<Lead, 'name' | 'mobile' | 'status' | 'score' | 'country'>
     }
   >
   total: number
@@ -51,6 +97,7 @@ export interface CampaignLeadsResponse {
   pages: number
   campaignUpdatedAt: string | null
   launchReview?: { token: string; recipientCount: number } | null
+  recipientCountries?: Array<string | null>
 }
 
 export const campaignsApi = {
@@ -84,7 +131,11 @@ export const campaignsApi = {
 
   populate: (id: number) => api.post(`/campaigns/${id}/populate`),
 
-  start: (id: number, reviewToken: string) => api.post(`/campaigns/${id}/start`, { reviewToken }),
+  start: (id: number, reviewToken: string, overrideSendingHours = false) =>
+    api.post(`/campaigns/${id}/start`, {
+      reviewToken,
+      ...(overrideSendingHours ? { overrideSendingHours } : {}),
+    }),
 
   pause: (id: number) => api.post(`/campaigns/${id}/pause`),
 
@@ -95,6 +146,14 @@ export const campaignsApi = {
 
   previewLeads: (filter: Record<string, unknown> = {}, channel: Campaign['channel'] = 'whatsapp', whatsappSenderAccountId?: number | null) =>
     api.post<CampaignPreviewLeadsResponse>('/campaigns/preview-leads', { filter, channel, ...(whatsappSenderAccountId ? { whatsappSenderAccountId } : {}) }),
+
+  previewWhatsApp: (input: WhatsAppCampaignPreviewInput) =>
+    api.post<WhatsAppCampaignPreview>('/campaigns/whatsapp-audience/preview', input),
+
+  createWhatsApp: (input: WhatsAppCampaignPreviewInput & { name: string; reviewToken: string; requestId: string }) =>
+    api.post<Campaign>('/campaigns/whatsapp-audience', input),
+
+  sendingWindow: () => api.get<CampaignSendingWindow>('/campaigns/sending-window'),
 
   testSend: (id: number, testEmail?: string) =>
     api.post<{ success: boolean; sentTo: string; subject: string; messageId?: string }>(

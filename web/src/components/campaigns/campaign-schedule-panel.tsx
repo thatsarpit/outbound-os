@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CalendarClock } from 'lucide-react'
 import { ApiClientError } from '@/api/client'
 import type { Campaign } from '@/api/types'
@@ -9,19 +9,59 @@ import { workspaceWallTimeToUtc } from '@/lib/mobile-workspace-time'
 import { useAuthStore } from '@/stores/auth-store'
 import { toast } from '@/stores/toast-store'
 
+const recipientCities: Record<string, string[]> = {
+  'united kingdom': ['Europe/London'],
+  uk: ['Europe/London'],
+  gb: ['Europe/London'],
+  australia: ['Australia/Sydney', 'Australia/Brisbane', 'Australia/Adelaide', 'Australia/Darwin', 'Australia/Perth'],
+  au: ['Australia/Sydney', 'Australia/Brisbane', 'Australia/Adelaide', 'Australia/Darwin', 'Australia/Perth'],
+  india: ['Asia/Kolkata'],
+  canada: ['America/Toronto', 'America/Vancouver'],
+  'united states': ['America/New_York', 'America/Los_Angeles'],
+  'united arab emirates': ['Asia/Dubai'],
+  'new zealand': ['Pacific/Auckland'],
+  'south africa': ['Africa/Johannesburg'],
+  france: ['Europe/Paris'],
+  germany: ['Europe/Berlin'],
+  ireland: ['Europe/Dublin'],
+}
+
+function formatTime(date: Date, timeZone: string) {
+  return new Intl.DateTimeFormat(undefined, {
+    month: 'short', day: 'numeric',
+    hour: 'numeric', minute: '2-digit', timeZoneName: 'short', timeZone,
+  }).format(date)
+}
+
+function formatSendingHour(hour: number) {
+  return `${String(hour).padStart(2, '0')}:00`
+}
+
 export function CampaignSchedulePanel({
   campaign,
   review,
+  recipientCountries = [],
 }: {
   campaign: Campaign
   review: { token: string; recipientCount: number } | null
+  recipientCountries?: Array<string | null | undefined>
 }) {
   const [time, setTime] = useState('')
   const [confirmedRevision, setConfirmedRevision] = useState<string | null>(null)
+  const [overrideRevision, setOverrideRevision] = useState<string | null>(null)
   const [editing, setEditing] = useState(false)
   const isPreview = useAuthStore((state) => state.dashboardScope === 'demo')
   const queryClient = useQueryClient()
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone
+  const windowQuery = useQuery({
+    queryKey: ['campaign-sending-window'],
+    queryFn: campaignsApi.sendingWindow,
+    enabled: ['draft', 'paused', 'scheduled'].includes(campaign.status),
+    refetchInterval: 30_000,
+    retry: 1,
+  })
+  const sendingWindow = windowQuery.data ?? null
+  const outsideWindow = sendingWindow?.insideWindow === false
   let scheduledAt: string | null = null
   let timeError: string | null = null
   if (time) {
@@ -55,16 +95,20 @@ export function CampaignSchedulePanel({
     },
   })
   const start = useMutation({
-    mutationFn: (token: string) => campaignsApi.start(campaign.id, token),
+    mutationFn: ({ token, override }: { token: string; override: boolean }) =>
+      campaignsApi.start(campaign.id, token, override),
     onError: async (error) => {
       if (error instanceof ApiClientError && error.status === 409) {
         setConfirmedRevision(null)
+        setOverrideRevision(null)
+        void windowQuery.refetch()
         await refresh()
       }
     },
     onSuccess: async () => {
       toast.success(isPreview ? 'Sample campaign started' : 'Campaign started')
       setConfirmedRevision(null)
+      setOverrideRevision(null)
       await refresh()
     },
   })
@@ -85,6 +129,20 @@ export function CampaignSchedulePanel({
   const canSchedule = campaign.status === 'draft' || missed || (scheduled && editing)
   const date = scheduledAt ? new Date(scheduledAt) : null
   const validTime = date !== null && date.getTime() > Date.now()
+  const scheduleHour = date && sendingWindow ? Number(new Intl.DateTimeFormat('en-GB', {
+    hourCycle: 'h23', hour: 'numeric', timeZone: sendingWindow.timezone,
+  }).format(date)) : null
+  const scheduleInsideWindow = scheduleHour === null || !sendingWindow ||
+    (sendingWindow.start <= sendingWindow.end
+      ? scheduleHour >= sendingWindow.start && scheduleHour < sendingWindow.end
+      : scheduleHour >= sendingWindow.start || scheduleHour < sendingWindow.end)
+  const canOverride = campaign.channel === 'whatsapp' && sendingWindow?.canOverride === true
+  const launchOutsideWindow = outsideWindow && canOverride &&
+    revision !== null && overrideRevision === revision
+  const nextOpenAt = sendingWindow?.nextOpenAt ? new Date(sendingWindow.nextOpenAt) : null
+  const recipientTime = (validTime && date) || (outsideWindow && !launchOutsideWindow ? nextOpenAt : new Date())
+  const countries = [...new Set(recipientCountries.map((country) => country?.trim().toLowerCase() ?? ''))]
+  const cities = [...new Set(countries.flatMap((country) => recipientCities[country] ?? []))]
   const pending = schedule.isPending || cancel.isPending || start.isPending
   const error = schedule.error || cancel.error || start.error
   return (
@@ -93,6 +151,17 @@ export function CampaignSchedulePanel({
         <CalendarClock aria-hidden="true" className="h-4 w-4" /> Campaign launch
       </h3>
       {isPreview && <p className="text-xs text-text-muted">Sample schedules reset when you reload. Messaging is disabled in this preview.</p>}
+      {sendingWindow && (
+        <div className="space-y-1 text-xs text-text-muted">
+          <p>Workspace sending hours {formatSendingHour(sendingWindow.start)}–{formatSendingHour(sendingWindow.end)} · {sendingWindow.timezone}</p>
+          {outsideWindow && nextOpenAt && (
+            <p role="status" className="text-warning">Next available {formatTime(nextOpenAt, timezone)} in your timezone.</p>
+          )}
+        </div>
+      )}
+      {windowQuery.isError && (
+        <p className="text-xs text-text-muted">Sending hours could not be loaded. Outbound OS will check the sending window at launch.</p>
+      )}
       {campaign.scheduleError && <p role="status" className="text-sm text-danger">{campaign.scheduleError}</p>}
       {scheduled && campaign.scheduledAt && (
         <>
@@ -117,33 +186,54 @@ export function CampaignSchedulePanel({
       )}
       {(canStart || canSchedule) && (
         <>
-          {canSchedule && <p className="text-xs text-text-muted">
-            {isPreview
-              ? `Choose a launch time in ${timezone} for this sample audience.`
-              : `Choose daytime in the recipients’ region. Enter the launch time in ${timezone}. Workspace sending hours also apply.`}
-          </p>}
           {reviewedRecipientCount === null && campaign.totalLeads > 0 && (
             <p role="status" className="text-sm text-text-muted">Load the current recipient list to review this campaign.</p>
           )}
           {review && review.recipientCount > 0 ? (
             <>
-              {canSchedule && <Input label="Launch date and time" type="datetime-local" value={time} disabled={pending} onChange={e => { setTime(e.target.value); setConfirmedRevision(null) }} />}
+              {canSchedule && <Input label="Launch date and time" description={`Optional · ${timezone}`} type="datetime-local" value={time} disabled={pending} onChange={e => { setTime(e.target.value); setConfirmedRevision(null) }} />}
               {canSchedule && timeError && <p role="alert" className="text-xs text-danger">{timeError}</p>}
-              {canSchedule && date && validTime && <p className="text-xs text-text-muted">{date.toLocaleString(undefined, { dateStyle: 'full', timeStyle: 'short', timeZone: timezone })} · {timezone}</p>}
+              {canSchedule && validTime && !scheduleInsideWindow && (
+                <p role="alert" className="text-xs text-danger">Choose a launch time inside workspace sending hours.</p>
+              )}
+              {recipientTime && cities.length > 0 && (
+                <details className="text-xs text-text-muted">
+                  <summary className="cursor-pointer py-1">Local times in recipient regions</summary>
+                  <ul className="mt-1 space-y-1 pl-3">
+                    {cities.map((city) => (
+                      <li key={city}>{city.slice(city.lastIndexOf('/') + 1).replace(/_/g, ' ')} · {formatTime(recipientTime, city)}</li>
+                    ))}
+                  </ul>
+                  <p className="mt-2">Times are based on country and shown for representative cities.</p>
+                </details>
+              )}
               <label className="flex items-start gap-2 text-sm text-text-secondary">
-                <input type="checkbox" className="mt-1 h-4 w-4 accent-accent" checked={confirmed} disabled={pending} onChange={e => setConfirmedRevision(e.target.checked ? revision : null)} />
+                <input type="checkbox" className="mt-1 h-4 w-4 accent-accent" checked={confirmed} disabled={pending} onChange={e => { setConfirmedRevision(e.target.checked ? revision : null); setOverrideRevision(null) }} />
                 <span>
                   I reviewed the {review.recipientCount} pending recipients, sending account, message and timing.
                 </span>
               </label>
+              {canStart && outsideWindow && canOverride && (
+                <label className="flex items-start gap-2 text-sm text-text-secondary">
+                  <input
+                    type="checkbox" className="mt-1 h-4 w-4 accent-accent"
+                    checked={launchOutsideWindow} disabled={!confirmed || pending}
+                    onChange={e => setOverrideRevision(e.target.checked ? revision : null)}
+                  />
+                  <span>Allow sending outside workspace hours for this campaign. This action is logged.</span>
+                </label>
+              )}
               <div className="flex flex-wrap gap-2">
                 {canStart && (
-                  <Button size="sm" variant="secondary" disabled={!confirmed || pending} pending={start.isPending} onClick={() => start.mutate(review.token)}>
-                    {campaign.status === 'paused' ? 'Resume campaign' : 'Start now'}
+                  <Button size="sm" variant={launchOutsideWindow ? 'danger' : 'primary'}
+                    disabled={!confirmed || pending || (outsideWindow && !launchOutsideWindow)}
+                    pending={start.isPending}
+                    onClick={() => start.mutate({ token: review.token, override: launchOutsideWindow })}>
+                    {launchOutsideWindow ? 'Send now outside hours' : campaign.status === 'paused' ? 'Resume campaign' : 'Start now'}
                   </Button>
                 )}
                 {canSchedule && (
-                  <Button size="sm" disabled={!validTime || !confirmed || pending} pending={schedule.isPending} onClick={() => {
+                  <Button size="sm" variant="secondary" disabled={!validTime || !scheduleInsideWindow || !confirmed || pending} pending={schedule.isPending} onClick={() => {
                     if (scheduledAt) schedule.mutate({ token: review.token, date: scheduledAt })
                   }}>
                     {scheduled ? 'Save new launch time' : `Schedule ${review.recipientCount} ${review.recipientCount === 1 ? 'recipient' : 'recipients'}`}

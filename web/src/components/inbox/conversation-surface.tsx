@@ -33,7 +33,7 @@ import { AlertCircle, Mail, MessagesSquare } from 'lucide-react'
  * the phone drawer, and the drawer — mounted but hidden on desktop — held it,
  * so the desktop timeline never scrolled.
  */
-function useStickToBottom(conversationKey: unknown, sending: boolean, onRead: () => void) {
+function useStickToBottom(conversationKey: unknown, sending: boolean, onRead: (timeline: HTMLElement | null) => void) {
   const onReadRef = useRef(onRead)
   useEffect(() => {
     onReadRef.current = onRead
@@ -68,11 +68,15 @@ function useStickToBottom(conversationKey: unknown, sending: boolean, onRead: ()
 
   useEffect(() => {
     const readVisible = () => {
-      if (stick.current) onRead()
+      if (stick.current) onRead(timelineRef.current)
     }
     readVisible()
     document.addEventListener('visibilitychange', readVisible)
-    return () => document.removeEventListener('visibilitychange', readVisible)
+    window.addEventListener('focus', readVisible)
+    return () => {
+      document.removeEventListener('visibilitychange', readVisible)
+      window.removeEventListener('focus', readVisible)
+    }
   }, [onRead])
 
   // Only a person scrolling can let go. The browser scrolls too — it keeps
@@ -88,7 +92,7 @@ function useStickToBottom(conversationKey: unknown, sending: boolean, onRead: ()
     const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 48
     if (atBottom) {
       stick.current = true
-      onReadRef.current()
+      onReadRef.current(el)
     } else if (Date.now() - lastTouch.current < 400) stick.current = false
   }
   const timelineProps = {

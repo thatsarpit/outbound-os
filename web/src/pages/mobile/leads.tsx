@@ -1,6 +1,6 @@
 import { useDeferredValue, useEffect } from 'react'
 import { useInfiniteQuery } from '@tanstack/react-query'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, ChevronRight, Search, Users } from 'lucide-react'
 import { leadsApi } from '@/api/endpoints/leads'
 import { useMobileListScroll } from '@/hooks/use-mobile-list-scroll'
@@ -19,7 +19,8 @@ import {
 } from '@/components/mobile/mobile-shared'
 
 export default function MobileLeadsPage() {
-  const { dashboardScope } = useAuthStore()
+  const { dashboardScope, user } = useAuthStore()
+  const canManageCampaigns = user?.role === 'admin' || user?.role === 'manager'
   const [params, setParams] = useSearchParams()
   const status = params.get('status') || ''
   const search = params.get('search') || ''
@@ -117,6 +118,7 @@ export default function MobileLeadsPage() {
             {total.toLocaleString()} leads{rows.length < total && ` · ${rows.length} loaded`}
           </p>
         )}
+        {canManageCampaigns && <Link to="/leads?view=desktop" className={mobileButton}>Bulk campaigns</Link>}
         <MobileRefresh
           updatedAt={result.dataUpdatedAt}
           refreshing={result.isFetching}

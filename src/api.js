@@ -24,7 +24,6 @@ import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
-import cookieParser from 'cookie-parser';
 import path from 'path';
 import multer from 'multer';
 import { fileURLToPath } from 'url';
@@ -43,6 +42,7 @@ import { ACTIONABLE_CONVERSATION_WHERE, HUMAN_REPLY_WHERE, isActionableConversat
 import salesRoutes from './routes/sales.js';
 import analyticsViewRoutes from './routes/analyticsViews.js';
 import campaignScheduleRoutes from './routes/campaignSchedules.js';
+import whatsappCampaignRoutes, { canOverrideCampaignHours } from './routes/whatsappCampaigns.js';
 import { analyticsWindow } from './utils/analyticsWindow.js';
 import leadFollowupRoutes from './routes/leadFollowups.js';
 import dashboardPreferenceRoutes from './routes/dashboardPreferences.js';
@@ -82,7 +82,7 @@ import csvImporter from './services/csvImporter.js';
 import csvExporter from './services/csvExporter.js';
 import campaignEngine from './services/campaignEngine.js';
 import { campaignInput } from './services/campaignInput.js';
-import { hasAllLeadTags } from './utils/campaignAudience.js';
+import { leadListCountries, leadListOrder, leadListWhere } from './services/leadListFilters.js';
 import { verificationEnabled } from './utils/emailVerification.js';
 import { inboxEmailHealth, loadEmailReceiptEvidence, usesCloudflareReceiving } from './utils/emailReceiving.js';
 import replyDetector from './services/replyDetector.js';
@@ -577,7 +577,6 @@ app.use(cors({
   },
   credentials: true,
 }));
-app.use(cookieParser());
 app.use('/api', browserMutationGuard(ALLOWED_ORIGINS));
 // Sign-in configuration is public. Serve it before Clerk inspects the browser's
 // session so an expired cookie cannot delay or redirect startup.
@@ -1041,6 +1040,7 @@ app.use('/api', deliveryReviewRoutes);
 app.use('/api', webPushRoutes);
 app.use('/api', analyticsViewRoutes);
 app.use('/api', campaignScheduleRoutes);
+app.use('/api', whatsappCampaignRoutes);
 // Per-lead authorization: every /api/leads/<numeric>/... request resolves
 // the lead's poolId once and 403s if the user can't access it. This covers
 // detail / patch / delete / send / notes / tasks / etc. without each handler
@@ -1695,106 +1695,23 @@ app.get('/api/leads/tags', async (req, res) => {
   }
 });
 
+app.get('/api/leads/countries', async (req, res) => {
+  try {
+    res.json({ countries: await leadListCountries(prisma, req, req.query.poolId) });
+  } catch (error) {
+    res.status(error.statusCode || 500).json({ error: error.message });
+  }
+});
+
 app.get('/api/leads', async (req, res) => {
   try {
-    const {
-      status, search, page = 1, limit = 25,
-      sortBy = 'createdAt', sortOrder = 'desc',
-      minScore, maxScore, source, tags, engagement, outreachHistory,
-      dateFrom, dateTo, assignedToId, assignedMemberKey, scope, poolId, originSupplierId,
-    } = req.query;
-
-    // Build the where clause with AND composition so search and statusFilter can coexist
-    const andClauses = [salesAgentLeadScope(req)];
-
-    // Pool scoping: explicit ?poolId narrows to that pool (membership already
-    // verified by requirePoolAccess middleware); otherwise default to every
-    // pool the user has UserPool membership for. Platform admins
-    // (accessiblePools === null) skip this clause entirely.
-    if (poolId) {
-      andClauses.push({ poolId: parseInt(poolId) });
-    } else {
-      const accessiblePools = await getAccessiblePoolIds(req);
-      if (accessiblePools !== null) {
-        andClauses.push({ poolId: { in: accessiblePools } });
-      }
-    }
-
-    if (req.query.hasQueuedMessages === 'true') andClauses.push({ messages: { some: { status: { in: ['queued', 'sending'] } } } });
-    if (outreachHistory !== undefined) {
-      if (!['no_acceptance', 'accepted'].includes(outreachHistory)) {
-        return res.status(400).json({ error: 'Choose a valid outreach history filter.' });
-      }
-      // A queued or uncertain attempt can exist even when the lead has moved
-      // pipeline stage. Only stored outbound acceptance evidence counts.
-      andClauses.push({ messages: {
-        [outreachHistory === 'accepted' ? 'some' : 'none']: {
-          direction: 'outbound',
-          OR: [{ sentAt: { not: null } }, { status: { in: ['sent', 'delivered', 'read'] } }],
-        },
-      } });
-    }
-    if (status && status !== 'all') {
-      if (status === 'wa_unavailable') {
-        andClauses.push({ isOnWhatsApp: false });
-      } else {
-        andClauses.push({ status });
-        // Sales stage is independent of channel reachability.
-      }
-    }
-    if (source) andClauses.push({ source });
-    if (originSupplierId) {
-      const supplierId = Number(originSupplierId);
-      if (!Number.isSafeInteger(supplierId) || supplierId < 1) return res.status(400).json({ error: 'Invalid supplier.' });
-      andClauses.push({ originSupplierId: supplierId });
-    }
-    if (engagement) andClauses.push({ engagementLevel: engagement });
-    if (scope === 'mine') andClauses.push(memberAssignmentWhere(req.user));
-    else if (assignedMemberKey) andClauses.push({ assignedMemberKey: String(assignedMemberKey) });
-    else if (assignedToId === 'unassigned') andClauses.push(leadAssignmentWhere(false));
-    else if (assignedToId) {
-      const localId = parsePositiveInt(assignedToId);
-      if (!localId) return res.status(400).json({ error: 'Valid assignee required' });
-      andClauses.push({ assignedToId: localId });
-    }
-    if (tags) {
-      const candidates = await prisma.lead.findMany({ where: { AND: andClauses }, select: { id: true, tags: true } });
-      andClauses.push({ id: { in: candidates.filter(lead => hasAllLeadTags(lead.tags, tags)).map(lead => lead.id) } });
-    }
-    if (minScore) andClauses.push({ score: { gte: parseInt(minScore) } });
-    if (maxScore) andClauses.push({ score: { lte: parseInt(maxScore) } });
-    if (dateFrom) {
-      const d = new Date(dateFrom);
-      if (!isNaN(d)) andClauses.push({ createdAt: { gte: d } });
-    }
-    if (dateTo) {
-      const d = new Date(dateTo);
-      if (!isNaN(d)) { d.setHours(23, 59, 59, 999); andClauses.push({ createdAt: { lte: d } }); }
-    }
-
-    if (search) {
-      andClauses.push({
-        OR: [
-          { name: { contains: search } },
-          { websiteLeadLabel: { contains: search } },
-          { websiteSourceName: { contains: search } },
-          { company: { contains: search } },
-          { product: { contains: search } },
-          { mobile: { contains: search } },
-          { email: { contains: search } },
-        ],
-      });
-    }
-
-    const where = andClauses.length > 0 ? { AND: andClauses } : {};
-
-    const pageNumber = parsePositiveInt(page), pageLimit = parsePositiveInt(limit);
+    const pageNumber = parsePositiveInt(req.query.page ?? 1);
+    const pageLimit = parsePositiveInt(req.query.limit ?? 25);
     if (!pageNumber || !pageLimit || pageLimit > 100) return res.status(400).json({ error: 'Choose a valid page and a limit from 1 to 100.' });
+
+    const where = await leadListWhere(prisma, req);
+    const orderBy = leadListOrder(req.query);
     const skip = (pageNumber - 1) * pageLimit;
-    const allowedSortFields = ['createdAt', 'updatedAt', 'name', 'score', 'status', 'source', 'followupCount', 'lastMessageAt', 'repliedAt'];
-    const safeSortBy = allowedSortFields.includes(sortBy) ? sortBy : 'createdAt';
-    const safeSortOrder = sortOrder === 'asc' ? 'asc' : 'desc';
-    const orderBy = [{ [safeSortBy]: safeSortOrder }, { id: safeSortOrder }];
 
     const [leads, total] = await Promise.all([
       prisma.lead.findMany({
@@ -2598,8 +2515,13 @@ app.post('/api/campaigns/:id/populate', requireRole('manager'), async (req, res)
 
 app.post('/api/campaigns/:id/start', requireRole('manager'), async (req, res) => {
   try {
+    const override = req.body?.overrideSendingHours === true;
+    if (override && !canOverrideCampaignHours(req.user)) {
+      return res.status(403).json({ error: 'A signed-in workspace administrator is required to override sending hours.' });
+    }
     const result = await campaignEngine.startCampaign(parseInt(req.params.id), {
       requireReview: true, reviewToken: req.body?.reviewToken,
+      ...(override && { hoursOverrideBy: String(req.user.id) }),
     });
     res.json(result);
   } catch (error) {
@@ -2623,6 +2545,7 @@ app.patch('/api/campaigns/:id', requireRole('manager'), async (req, res) => {
     const campaign = await prisma.campaign.findUnique({ where: { id } });
     if (!campaign) return res.status(404).json({ error: 'Campaign not found' });
     if (campaign.status !== 'draft') return res.status(400).json({ error: 'Can only edit draft campaigns' });
+    if (campaign.waTemplateConfig) return res.status(409).json({ error: 'Create a new review to change this draft’s approved template or recipients.' });
     if (req.body?.editRevision !== undefined && req.body.editRevision !== campaign.updatedAt.toISOString()) {
       return res.status(409).json({ error: 'This draft changed. Reopen it before editing.' });
     }
@@ -2695,10 +2618,15 @@ app.get('/api/campaigns/:id/leads', requireRole('manager'), async (req, res) => 
         take: limit,
       });
       const total = await tx.campaignLead.count({ where });
+      const recipientCountries = reviewRequested ? await tx.lead.findMany({
+        where: { campaignLeads: { some: { campaignId: where.campaignId, status: 'pending' } } },
+        distinct: ['country'], select: { country: true },
+      }) : [];
       const review = reviewRequested && campaign ? await campaignLaunchReview(tx, campaign) : null;
       const launchReview = review && { token: review.token, recipientCount: review.recipientCount };
       return { leads: campaignLeads, total, page, pages: Math.ceil(total / limit),
-        campaignUpdatedAt: campaign?.updatedAt ?? null, launchReview };
+        campaignUpdatedAt: campaign?.updatedAt ?? null, launchReview,
+        ...(reviewRequested && { recipientCountries: recipientCountries.map(row => row.country) }) };
     });
     res.json(result);
   } catch (error) {

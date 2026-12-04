@@ -369,6 +369,9 @@ model Campaign {
   /// window, which is every cold lead. Null keeps the old free-text
   /// behaviour for campaigns that reply inside an open conversation.
   waCampaignName  String?
+  /// Reviewed provider copy, language and variable mapping for a guided WhatsApp draft.
+  waTemplateConfig String?
+  draftRequestId String? @unique
   status          String  @default("draft")
   // draft | scheduled | running | paused | completed
   targetFilter    String? // JSON filter criteria
@@ -409,6 +412,8 @@ model CampaignLead {
   status     String    @default("pending")
   // pending | sent | failed | replied | skipped
   skipReason String?
+  /// Hash of the approved destination and personalization for a guided draft.
+  approvedRecipientHash String?
   sentAt     DateTime?
   variant    String    @default("A") // A | B (for A/B testing)
 

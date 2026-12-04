@@ -13,7 +13,10 @@ export interface LeadFilters {
   limit?: number
   hasQueuedMessages?: boolean
   status?: string
-  outreachHistory?: 'accepted' | 'no_acceptance'
+  outreachHistory?: 'accepted' | 'no_acceptance' | 'never_attempted'
+  country?: string
+  whatsappAvailability?: 'available' | 'unverified' | 'unavailable' | 'no_known_issue'
+  whatsappConsent?: 'attested' | 'unrecorded'
   tier?: string
   source?: string
   tags?: string
@@ -38,6 +41,7 @@ export const leadsApi = {
   closeDeal: (leadId: number, dealValue: number) => api.patch(`/leads/${leadId}/deal`, { dealValue }),
   /** Distinct lead tags with counts, derived from the data rather than hardcoded. */
   getTags: () => api.get<{ tags: Array<{ tag: string; count: number }> }>('/leads/tags'),
+  getCountries: () => api.get<{ countries: Array<{ country: string; count: number }> }>('/leads/countries'),
 
   getLeads: (filters: LeadFilters = {}) => {
     const params = new URLSearchParams()
