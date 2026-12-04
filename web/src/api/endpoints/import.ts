@@ -1,6 +1,4 @@
-import { workspaceApiPath } from '@/lib/workspace-path'
-import { getSessionToken } from '@/stores/auth-store'
-import { api, apiFetch } from '../client'
+import { api } from '../client'
 
 export interface ImportBatch {
   id: number
@@ -47,29 +45,6 @@ export const importApi = {
     return api.upload<ImportResult>('/import/csv', formData)
   },
 
-  exportCsv: async (
-    filters: {
-      status?: string
-      poolId?: number | null
-      search?: string
-      tier?: string
-    } = {},
-  ) => {
-    const params = new URLSearchParams()
-    Object.entries(filters).forEach(([key, val]) => {
-      if (val === undefined || val === null || val === '') return
-      params.set(key, String(val))
-    })
-    const query = params.toString()
-    // Use raw fetch since response is a blob
-    const token = await getSessionToken()
-    const res = await fetch(workspaceApiPath(`/export/csv${query ? `?${query}` : ''}`), {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-    })
-    if (!res.ok) throw new Error('Export failed')
-    return res.blob()
-  },
-
   downloadTemplate: () => {
     const headers = [
       'name',
@@ -97,6 +72,3 @@ export const importApi = {
     return new Blob([csv], { type: 'text/csv' })
   },
 }
-
-// Silence unused import warning — apiFetch is re-exported for future direct use
-export { apiFetch }

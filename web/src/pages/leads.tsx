@@ -18,9 +18,11 @@ import {
   viewFiltersFrom,
   type SavedView,
 } from '@/lib/saved-views'
-import { leadsApi, type LeadFilters } from '@/api/endpoints/leads'
+import { leadsApi, type BulkLeadSelection, type LeadFilters } from '@/api/endpoints/leads'
 import type { Lead } from '@/api/types'
 import { AiOutreachButton } from '@/components/leads/ai-outreach-button'
+import { BulkLeadEditor } from '@/components/leads/bulk-lead-editor'
+import { downloadLeadsCsv } from '@/lib/download-leads-csv'
 import { toast } from '@/stores/toast-store'
 import {
   EmptyState,
@@ -237,6 +239,7 @@ export default function LeadsPage() {
   const [showTagFilter, setShowTagFilter] = useState(false)
   const [deleteConfirmLead, setDeleteConfirmLead] = useState<Lead | null>(null)
   const [campaignAudience, setCampaignAudience] = useState<WhatsAppCampaignAudience | null>(null)
+  const [bulkEdit, setBulkEdit] = useState<{ selection: BulkLeadSelection; count: number } | null>(null)
 
   const pooledFilters = useMemo(
     () => ({
@@ -302,40 +305,6 @@ export default function LeadsPage() {
     placeholderData: (prev) => prev,
   })
 
-  const bulkMutation = useMutation({
-    networkMode: 'always',
-    retry: false,
-    mutationFn: ({
-      ids,
-      action,
-      payload,
-    }: {
-      ids: number[]
-      action: string
-      payload?: Record<string, unknown>
-    }) => {
-      if (!canManage) throw new Error('A manager must be online to change multiple leads.')
-      return leadsApi.bulkAction(ids, action, payload)
-    },
-    onSuccess: (result, variables) => {
-      invalidateLeadSurfaceQueries(queryClient)
-      if (!result || !Number.isInteger(result.updated))
-        return toast.error('The affected lead count could not be confirmed.')
-      const n = result.updated!
-      const verb =
-        variables.action === 'pause'
-          ? 'paused'
-          : variables.action === 'resume'
-            ? 'resumed'
-            : 'updated'
-      toast.success(
-        `${n} lead${n === 1 ? '' : 's'} ${verb}${variables.ids.length > n ? ` · ${variables.ids.length - n} unchanged or not found` : ''}`,
-      )
-      setSelection(emptySelection(filterKey))
-    },
-    onError: (e: Error) => toast.error(`Bulk action failed: ${e.message}`),
-  })
-
   const deleteLeadMutation = useMutation({
     networkMode: 'always',
     retry: false,
@@ -380,6 +349,11 @@ export default function LeadsPage() {
   const total = data?.total || 0
   const pages = data?.pages || 1
   const canSelect = canManage && !isPlaceholderData && !leadsError
+  const exportMutation = useMutation({
+    mutationFn: downloadLeadsCsv,
+    retry: false,
+    onError: (error: Error) => toast.error(error.message),
+  })
   const selectedCount = selection.all ? Math.max(0, total - selection.ids.size) : selection.ids.size
   const rowIsSelected = (id: number) => selection.all !== selection.ids.has(id)
   const pageSelectedCount = leads.filter((lead) => rowIsSelected(lead.id)).length
@@ -902,6 +876,18 @@ export default function LeadsPage() {
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
+            {canManage && total > 0 && selectedCount === 0 && !selection.all && (
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" variant="ghost" disabled={!canSelect}
+                  onClick={() => setSelection({ filterKey, all: true, ids: new Set() })}>
+                  Select all {total.toLocaleString()} results
+                </Button>
+                <Button size="sm" variant="secondary" disabled={!canSelect} pending={exportMutation.isPending}
+                  onClick={() => exportMutation.mutate({ filters: audienceFilters, excludedLeadIds: [] })}>
+                  Export results CSV
+                </Button>
+              </div>
+            )}
 
             {canManage && leads.length > 0 && (
               <button
@@ -934,18 +920,18 @@ export default function LeadsPage() {
                 >
                   Create WhatsApp campaign
                 </Button>
-                {!selection.all && (
-                  <>
-                    <Button size="sm" variant="secondary" disabled={!canSelect || bulkMutation.isPending}
-                      onClick={() => bulkMutation.mutate({ ids: [...selection.ids], action: 'pause' })}>
-                      Pause
-                    </Button>
-                    <Button size="sm" variant="secondary" disabled={!canSelect || bulkMutation.isPending}
-                      onClick={() => bulkMutation.mutate({ ids: [...selection.ids], action: 'resume' })}>
-                      Resume
-                    </Button>
-                  </>
-                )}
+                <Button size="sm" variant="secondary" disabled={!canSelect || selectedCount === 0}
+                  onClick={() => setBulkEdit({ count: selectedCount, selection: selection.all
+                    ? { filters: audienceFilters, excludedLeadIds: [...selection.ids] }
+                    : { leadIds: [...selection.ids] } })}>
+                  Manage leads
+                </Button>
+                <Button size="sm" variant="secondary" disabled={!canSelect || selectedCount === 0} pending={exportMutation.isPending}
+                  onClick={() => exportMutation.mutate(selection.all
+                    ? { filters: audienceFilters, excludedLeadIds: [...selection.ids] }
+                    : { leadIds: [...selection.ids] })}>
+                  Export selected CSV
+                </Button>
                 <button
                   onClick={() => setSelection(emptySelection(filterKey))}
                   className="rounded-lg px-2 py-1.5 text-xs font-medium text-text-muted transition-colors hover:text-text-primary"
@@ -1347,6 +1333,15 @@ export default function LeadsPage() {
           onClose={() => setCampaignAudience(null)}
           onCreated={() => setSelection(emptySelection(filterKey))}
         />
+      )}
+      {canManage && bulkEdit && (
+        <BulkLeadEditor selection={bulkEdit.selection} count={bulkEdit.count}
+          onClose={() => setBulkEdit(null)}
+          onApplied={() => {
+            setBulkEdit(null)
+            setFilters(current => ({ ...current, page: 1 }))
+            setSelection(emptySelection(filterKey))
+          }} />
       )}
 
       {/* Lead Detail Drawer */}

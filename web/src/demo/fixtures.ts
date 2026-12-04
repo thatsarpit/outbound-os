@@ -1,6 +1,6 @@
 import type { EmailTemplate } from '@/api/endpoints/templates'
 import type { WhatsAppCampaignPreview, WhatsAppCampaignPreviewInput } from '@/api/endpoints/campaigns'
-import type { WhatsAppConsentRecord } from '@/api/endpoints/leads'
+import type { BulkLeadChange, BulkLeadSelection, WhatsAppConsentRecord, WhatsAppConsentStatus } from '@/api/endpoints/leads'
 import { handleMobileSalesRequest } from './mobile-sales'
 import { handleConnectorRequest } from './connectors'
 import {
@@ -512,6 +512,8 @@ MORE_LEADS.forEach(
 )
 
 const sampleConsent = new Map<number, WhatsAppConsentRecord>()
+const sampleTags = new Map<number, string[]>()
+const sampleAssignees = new Map<number, string | null>()
 
 function fixtureConsent(lead: (typeof FIXTURE_LEADS)[number]): WhatsAppConsentRecord {
   return sampleConsent.get(lead.id) ?? {
@@ -560,10 +562,29 @@ function fixtureLeadMatchesFilters(lead: (typeof FIXTURE_LEADS)[number], params:
       (availability === 'unavailable' && lead.isOnWhatsApp === false) ||
       (availability === 'no_known_issue' && lead.isOnWhatsApp !== false)) &&
     (!consent || fixtureConsent(lead).status === consent) &&
-    (tags !== 'whatsapp_opt_in_attested' || optedIn) &&
+    (!tags || tags.split(',').every(tag => tag === 'whatsapp_opt_in_attested'
+      ? optedIn
+      : sampleTags.get(lead.id)?.includes(tag.trim()))) &&
     (!search || [lead.name, lead.email, lead.mobile, lead.company, lead.product].some((value) =>
       value?.toLowerCase().includes(search),
     ))
+}
+
+function sampleLeadSelection(selection: BulkLeadSelection) {
+  if ('leadIds' in selection) return FIXTURE_LEADS.filter(lead => selection.leadIds.includes(lead.id))
+  const params = new URLSearchParams()
+  for (const [key, value] of Object.entries(selection.filters)) {
+    if (value != null && value !== '') params.set(key, String(value))
+  }
+  return FIXTURE_LEADS.filter(lead => fixtureLeadMatchesFilters(lead, params) && !selection.excludedLeadIds.includes(lead.id))
+}
+
+function sampleLeadsCsv(leads: typeof FIXTURE_LEADS) {
+  const fields = ['name', 'company', 'mobile', 'email', 'country', 'product', 'source', 'status'] as const
+  const rows = leads.map(lead => fields.map(key => `"${String(lead[key] ?? '').replaceAll('"', '""')}"`).join(','))
+  return new Response([fields.join(','), ...rows].join('\n'), {
+    headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="outbound-os-leads.csv"' },
+  })
 }
 
 /* ── Notification fixtures ──
@@ -2639,6 +2660,50 @@ export function installFixtureFetch() {
 
     const method = (init?.method || 'GET').toUpperCase()
     const pathname = new URL(url, location.origin).pathname
+    if (method === 'GET' && pathname === '/api/export/csv') return sampleLeadsCsv(FIXTURE_LEADS)
+    if (method === 'POST' && pathname === '/api/leads/export') {
+      const { selection } = JSON.parse(String(init?.body)) as { selection: BulkLeadSelection }
+      return sampleLeadsCsv(sampleLeadSelection(selection))
+    }
+    if (method === 'POST' && /^\/api\/leads\/bulk-edit(?:\/preview)?$/.test(pathname)) {
+      const { selection, change, token, confirmation } = JSON.parse(String(init?.body)) as {
+        selection: BulkLeadSelection; change: BulkLeadChange; token?: string; confirmation?: string
+      }
+      const matching = sampleLeadSelection(selection)
+      const blocked = matching.filter(lead => fixtureConsent(lead).status === 'opted_out' &&
+        (change.action === 'delete' || (change.action === 'consent' && change.value !== 'opted_out')))
+      const affected = matching.filter(lead => !blocked.includes(lead) && !(
+        (change.action === 'pause' && lead.status === 'paused') ||
+        (change.action === 'resume' && lead.status !== 'paused') ||
+        (change.action === 'status' && lead.status === change.value) ||
+        (change.action === 'consent' && fixtureConsent(lead).status === change.value) ||
+        (change.action === 'assign' && (sampleAssignees.get(lead.id) ?? null) === change.value) ||
+        (change.action === 'tag' && sampleTags.get(lead.id)?.includes(String(change.value))) ||
+        (change.action === 'untag' && !sampleTags.get(lead.id)?.includes(String(change.value)))))
+      const reviewToken = JSON.stringify([change, matching.map(lead => lead.id), affected.map(lead => lead.id)])
+      if (pathname.endsWith('/preview')) return Response.json({
+        selected: matching.length, affected: affected.length, unchanged: matching.length - affected.length - blocked.length,
+        skipped: blocked.length ? [{ reason: 'Existing WhatsApp opt-out', count: blocked.length }] : [],
+        token: reviewToken, samples: affected.slice(0, 5).map(({ id, name }) => ({ id, name })),
+      })
+      if (token !== reviewToken) return Response.json({ error: 'Review the current selection.' }, { status: 409 })
+      if (change.action === 'delete' && confirmation !== `DELETE ${affected.length}`) {
+        return Response.json({ error: 'Enter the displayed delete confirmation.' }, { status: 400 })
+      }
+      for (const lead of affected) {
+        if (change.action === 'delete') FIXTURE_LEADS.splice(FIXTURE_LEADS.indexOf(lead), 1)
+        if (change.action === 'pause') { pausedStages.set(lead.id, lead.status); lead.status = 'paused' }
+        if (change.action === 'resume') { lead.status = pausedStages.get(lead.id) ?? 'new'; pausedStages.delete(lead.id) }
+        if (change.action === 'status') lead.status = String(change.value)
+        if (change.action === 'assign') sampleAssignees.set(lead.id, change.value ?? null)
+        if (change.action === 'consent') sampleConsent.set(lead.id, {
+          ...fixtureConsent(lead), status: change.value as WhatsAppConsentStatus, reason: change.reason ?? null, updatedAt: new Date().toISOString(),
+        })
+        if (change.action === 'tag') sampleTags.set(lead.id, [...(sampleTags.get(lead.id) ?? []), String(change.value)])
+        if (change.action === 'untag') sampleTags.set(lead.id, (sampleTags.get(lead.id) ?? []).filter(tag => tag !== change.value))
+      }
+      return Response.json({ updated: affected.length })
+    }
     const consentId = pathname.match(/^\/api\/leads\/(\d+)\/whatsapp-consent$/)?.[1]
     if (consentId) {
       const lead = FIXTURE_LEADS.find(item => item.id === Number(consentId))
