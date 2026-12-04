@@ -1,3 +1,61 @@
+import { tokenizeLeadTags } from '../utils/campaignAudience.js';
+import { formatPhoneForWA } from '../utils/delay.js';
+import { isBsuid } from '../utils/whatsappAddress.js';
+
+const optOutTagNames = ['optout', 'opt_out', 'opted_out', 'unsubscribed', 'do_not_contact', 'dnc'];
+const optOutTags = new Set(optOutTagNames.flatMap(tag => [tag, `whatsapp_${tag}`]));
+
+export function hasWhatsAppOptOutTag(lead) {
+  return tokenizeLeadTags(lead?.tags).some(tag => optOutTags.has(tag));
+}
+
+export function whatsappSuppressionKeys(lead) {
+  const mobile = String(lead?.mobile ?? '').trim();
+  const keys = [];
+  if (/^\+?[\d\s().-]+$/.test(mobile)) {
+    const international = mobile.startsWith('+') || mobile.startsWith('00');
+    const withoutOptionalTrunk = mobile.replace(/^((?:\+|00)[\d\s.-]{1,8})\(\s*0\s*\)/, '$1');
+    const phone = international
+      ? withoutOptionalTrunk.replace(/\D/g, '').slice(mobile.startsWith('00') ? 2 : 0)
+      : formatPhoneForWA(mobile);
+    if (/^\d{6,15}$/.test(phone)) keys.push(phone);
+  }
+  if (isBsuid(lead?.waUserId)) keys.push(lead.waUserId.trim());
+  return keys;
+}
+
+/** Load only records carrying opt-out evidence, including records outside the audience. */
+export async function guidedWhatsAppSuppressionKeys(db, accountId) {
+  if (!Number.isSafeInteger(accountId) || accountId < 1) throw new Error('A WhatsApp sender is required for suppression.');
+  const [tagged, refused] = await Promise.all([
+    db.lead.findMany({
+      where: { OR: optOutTagNames.map(tag => ({ tags: { contains: tag } })) },
+      select: { mobile: true, waUserId: true, tags: true },
+    }),
+    db.$queryRaw`
+      SELECT l.mobile, l.waUserId
+      FROM "Message" m JOIN "Lead" l ON l.id = m.leadId
+      WHERE m.waAccount = ${accountId} AND m.direction = 'outbound' AND m.channel = 'whatsapp'
+        AND m.providerErrorCode = '131050'
+      UNION
+      SELECT l.mobile, l.waUserId
+      FROM "WhatsAppReceipt" r
+      JOIN "Message" m ON m.waMessageId = r.waMessageId AND m.waAccount = r.accountId
+      JOIN "Lead" l ON l.id = m.leadId
+      WHERE r.accountId = ${accountId} AND r.failureCode = 131050
+        AND m.direction = 'outbound' AND m.channel = 'whatsapp'
+    `,
+  ]);
+  return new Set([...tagged.filter(hasWhatsAppOptOutTag), ...refused].flatMap(whatsappSuppressionKeys));
+}
+
+export async function guidedWhatsAppSuppressed(db, lead, accountId) {
+  const keys = whatsappSuppressionKeys(lead);
+  if (keys.length === 0) return false;
+  const suppressed = await guidedWhatsAppSuppressionKeys(db, accountId);
+  return keys.some(key => suppressed.has(key));
+}
+
 // Receipt facts remain authoritative even if a later delivery update changes the message row.
 // Suppression belongs to the sending business, so another account must not inherit it.
 export async function suppressedWhatsAppLeads(db, leadIds, accountId = null) {
@@ -27,8 +85,10 @@ export async function suppressedWhatsAppLeads(db, leadIds, accountId = null) {
 
 export async function whatsappAddressSuppressed(db, address, accountId) {
   const value = String(address || '').trim();
+  const digits = value.replace(/\D/g, '');
+  const variants = /^\+?[\d\s().-]+$/.test(value) ? [value, digits, `+${digits}`] : [value];
   const leads = await db.lead.findMany({
-    where: { OR: [{ mobile: value.replace(/^\+/, '') }, { mobile: value }, { waUserId: value }] },
+    where: { OR: [{ mobile: { in: [...new Set(variants)] } }, { waUserId: value }] },
     select: { id: true },
   });
   return (await suppressedWhatsAppLeads(db, leads.map(lead => lead.id), accountId)).size > 0;

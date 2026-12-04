@@ -1,6 +1,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mergeNotificationFeed, readNotificationFeedThrough } from '../web/src/lib/notification-feed.ts';
+import { canAcknowledgeConversation } from '../web/src/lib/conversation-read.ts';
+
+test('only a rendered conversation in the focused window can suppress its push alert', () => {
+  const timeline = { getClientRects: () => [{ width: 640, height: 460 }] };
+  const focused = { visibilityState: 'visible', hasFocus: () => true };
+  assert.equal(canAcknowledgeConversation(focused, timeline), true);
+  assert.equal(canAcknowledgeConversation({ ...focused, hasFocus: () => false }, timeline), false);
+  assert.equal(canAcknowledgeConversation({ ...focused, visibilityState: 'hidden' }, timeline), false);
+  assert.equal(canAcknowledgeConversation(focused, { getClientRects: () => [] }), false);
+  assert.equal(canAcknowledgeConversation(focused, null), false);
+});
 
 const item = (id, time = Number(id), read = false) => ({ id: String(id), timestamp: new Date(time * 1000).toISOString(), read });
 test('a full notification panel retains the newest event after reconnect hydration', () => {

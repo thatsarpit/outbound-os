@@ -24,11 +24,29 @@ export interface WhatsAppAccountCreatePayload {
 
 export type WhatsAppAccountUpdatePayload = Partial<WhatsAppAccountCreatePayload>
 
+export interface ApprovedWhatsAppTemplate {
+  name: string
+  language: string
+  category: string
+  body: string
+  footer?: string
+  bodyVariables: string[]
+  manualSupported?: boolean
+}
+
+export function supportsBodyParameters(template: ApprovedWhatsAppTemplate) {
+  return template.manualSupported !== false &&
+    template.bodyVariables.every((variable, index) => variable === String(index + 1))
+}
+
 export const whatsappApi = {
   list: () =>
     api.get<WhatsAppAccount[]>(`/whatsapp/accounts?tzOffset=${getClientTimezoneOffset()}`),
 
   get: (id: number) => api.get<WhatsAppAccount>(`/whatsapp/accounts/${id}`),
+
+  approvedTemplates: (accountId: number) =>
+    api.get<{ templates: ApprovedWhatsAppTemplate[] }>(`/whatsapp/accounts/${accountId}/templates`),
 
   create: (data: WhatsAppAccountCreatePayload) =>
     api.post<WhatsAppAccount>('/whatsapp/accounts', data),

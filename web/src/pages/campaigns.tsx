@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query'
 import { getCoreRowModel, useReactTable, type ColumnDef } from '@tanstack/react-table'
 import { Megaphone, MessageSquare, Pause, Play, Plus, Send, TrendingUp, Users } from 'lucide-react'
@@ -230,7 +230,7 @@ export default function CampaignsPage() {
         className="flex items-center justify-end gap-0.5"
         onClick={(event) => event.stopPropagation()}
       >
-        {status === 'draft' && (
+        {status === 'draft' && !campaign.waTemplateConfig && (
           <Button
             variant="ghost"
             size="sm"
@@ -394,7 +394,14 @@ export default function CampaignsPage() {
             <span className="tabular-nums">{counts.completed}</span> completed
           </>
         }
-        actions={newCampaignButton}
+        actions={
+          <>
+            <Button asChild variant="secondary">
+              <Link to="/leads">Select leads for WhatsApp</Link>
+            </Button>
+            {newCampaignButton}
+          </>
+        }
       />
 
       {isLoading ? (
@@ -450,7 +457,7 @@ export default function CampaignsPage() {
             <EmptyState
               icon={Megaphone}
               title="No campaigns yet"
-              description="A campaign takes a saved lead filter, a message template and a channel, then sends and tracks it for you."
+              description="Start from selected leads for a WhatsApp template, or create a campaign from filters."
               action={newCampaignButton}
             />
           ) : (

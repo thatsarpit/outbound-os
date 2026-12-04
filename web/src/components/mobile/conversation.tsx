@@ -180,11 +180,15 @@ export function MobileConversation({
   const hasThread = Boolean(thread)
   useEffect(() => {
     const readVisible = () => {
-      if (stick.current) markRead()
+      if (stick.current) markRead(timeline.current)
     }
     readVisible()
     document.addEventListener('visibilitychange', readVisible)
-    return () => document.removeEventListener('visibilitychange', readVisible)
+    window.addEventListener('focus', readVisible)
+    return () => {
+      document.removeEventListener('visibilitychange', readVisible)
+      window.removeEventListener('focus', readVisible)
+    }
   }, [markRead])
   useEffect(() => {
     const node = timeline.current
@@ -313,7 +317,7 @@ export function MobileConversation({
             const atBottom = node.scrollHeight - node.scrollTop - node.clientHeight < 64
             if (atBottom) {
               stick.current = true
-              markRead()
+              markRead(node)
             } else if (Date.now() - lastInteraction.current < 400) stick.current = false
             setShowLatest(!stick.current)
           }
@@ -387,7 +391,7 @@ export function MobileConversation({
             stick.current = true
             if (timeline.current) timeline.current.scrollTop = timeline.current.scrollHeight
             setShowLatest(false)
-            markRead()
+            markRead(timeline.current)
           }}
         >
           <ArrowDown className="h-4 w-4" />

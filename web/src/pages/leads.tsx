@@ -9,6 +9,8 @@ import {
 } from '@tanstack/react-table'
 import { DataTable } from '@/components/ui/data-table'
 import { LeadDetailDrawer } from '@/components/leads/lead-detail-drawer'
+import { WhatsAppCampaignComposer } from '@/components/campaigns/whatsapp-campaign-composer'
+import type { WhatsAppCampaignAudience } from '@/api/endpoints/campaigns'
 import {
   loadViews,
   saveViews,
@@ -56,6 +58,7 @@ import {
   MoreHorizontal,
   Pause,
   Play,
+  MessageSquare,
 } from 'lucide-react'
 import { useAuthStore } from '@/stores/auth-store'
 import { useOnlineStatus } from '@/hooks/use-online-status'
@@ -83,6 +86,7 @@ const humanise = (value: string) =>
 
 const TAG_LABELS: Record<string, string> = {
   local_import: 'Local import',
+  whatsapp_opt_in_attested: 'WhatsApp opt-in attested',
 }
 
 const tagLabel = (tag: string) => TAG_LABELS[tag] ?? humanise(tag)
@@ -117,6 +121,14 @@ const COLUMN_SORT_FIELD: Record<string, string> = {
 }
 
 const LEADS_COLUMNS_KEY = 'outboundos_leads_columns'
+const filterSelectClass =
+  'w-full rounded-lg border border-border bg-surface-raised px-3 py-2 text-sm text-text-secondary focus:border-accent focus:outline-none'
+
+type LeadSelection = { filterKey: string; all: boolean; ids: Set<number> }
+
+function emptySelection(filterKey: string): LeadSelection {
+  return { filterKey, all: false, ids: new Set() }
+}
 
 function leadStatusDot(status: string): string {
   switch (status) {
@@ -224,9 +236,9 @@ export default function LeadsPage() {
       setSearchParams(next, { replace: true })
     }
   }
-  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set())
   const [showFilters, setShowFilters] = useState(false)
   const [deleteConfirmLead, setDeleteConfirmLead] = useState<Lead | null>(null)
+  const [campaignAudience, setCampaignAudience] = useState<WhatsAppCampaignAudience | null>(null)
 
   const pooledFilters = useMemo(
     () => ({
@@ -241,6 +253,24 @@ export default function LeadsPage() {
     queryFn: () => leadsApi.getTags(),
     staleTime: 300_000,
   })
+
+  const { data: countryData } = useQuery({
+    queryKey: ['lead-countries'],
+    queryFn: () => leadsApi.getCountries(),
+    staleTime: 300_000,
+    enabled: showFilters,
+  })
+
+  const audienceFilters = { ...pooledFilters }
+  delete audienceFilters.page
+  delete audienceFilters.limit
+  const selectionFilters = { ...audienceFilters }
+  delete selectionFilters.sortBy
+  delete selectionFilters.sortDir
+  delete selectionFilters.sortOrder
+  const filterKey = JSON.stringify([dashboardScope, Object.entries(selectionFilters).sort(([a], [b]) => a.localeCompare(b))])
+  const [selection, setSelection] = useState(() => emptySelection(filterKey))
+  if (selection.filterKey !== filterKey) setSelection(emptySelection(filterKey))
 
   const {
     data,
@@ -283,7 +313,7 @@ export default function LeadsPage() {
       toast.success(
         `${n} lead${n === 1 ? '' : 's'} ${verb}${variables.ids.length > n ? ` · ${variables.ids.length - n} unchanged or not found` : ''}`,
       )
-      setSelectedIds(new Set())
+      setSelection(emptySelection(filterKey))
     },
     onError: (e: Error) => toast.error(`Bulk action failed: ${e.message}`),
   })
@@ -331,9 +361,17 @@ export default function LeadsPage() {
   const leads = data?.data ?? []
   const total = data?.total || 0
   const pages = data?.pages || 1
+  const canSelect = canManage && !isPlaceholderData && !leadsError
+  const selectedCount = selection.all ? Math.max(0, total - selection.ids.size) : selection.ids.size
+  const rowIsSelected = (id: number) => selection.all !== selection.ids.has(id)
+  const pageSelectedCount = leads.filter((lead) => rowIsSelected(lead.id)).length
+  const pageIsSelected = leads.length > 0 && pageSelectedCount === leads.length
   const hasActiveFilters = Boolean(
     filters.status ||
     filters.outreachHistory ||
+    filters.country ||
+    filters.whatsappAvailability ||
+    filters.whatsappConsent ||
     filters.search ||
     filters.tier ||
     filters.source ||
@@ -342,12 +380,43 @@ export default function LeadsPage() {
   )
 
   const toggleSelect = (id: number) => {
-    setSelectedIds((current) => {
-      const next = new Set(current)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
-      return next
+    if (!canSelect) return
+    setSelection((current) => {
+      const ids = new Set(current.ids)
+      if (ids.has(id)) ids.delete(id)
+      else ids.add(id)
+      return { ...current, ids }
     })
+  }
+
+  const selectPage = (checked: boolean) => {
+    if (!canSelect) return
+    setSelection((current) => {
+      const ids = new Set(current.ids)
+      for (const lead of leads) {
+        if (checked !== current.all) ids.add(lead.id)
+        else ids.delete(lead.id)
+      }
+      return { ...current, ids }
+    })
+  }
+
+  const clearFilters = () => {
+    setFilters((f) => ({
+      ...f,
+      status: '',
+      outreachHistory: undefined,
+      country: undefined,
+      whatsappAvailability: undefined,
+      whatsappConsent: undefined,
+      search: '',
+      tier: '',
+      source: '',
+      tags: '',
+      assignedToId: undefined,
+      page: 1,
+    }))
+    setSearchInput('')
   }
 
   const toggleLeadAutomation = (lead: Lead) => {
@@ -388,21 +457,20 @@ export default function LeadsPage() {
       header: () => (
         <input
           type="checkbox"
-          checked={selectedIds.size === leads.length && leads.length > 0}
-          onChange={(e) => {
-            if (e.target.checked) {
-              setSelectedIds(new Set(leads.map((l: Lead) => l.id)))
-            } else {
-              setSelectedIds(new Set())
-            }
-          }}
+          aria-label="Select all leads on this page"
+          checked={pageIsSelected}
+          disabled={!canSelect || leads.length === 0}
+          ref={(node) => { if (node) node.indeterminate = pageSelectedCount > 0 && !pageIsSelected }}
+          onChange={(e) => selectPage(e.target.checked)}
           className="rounded border-border accent-accent"
         />
       ),
       cell: ({ row }) => (
         <input
           type="checkbox"
-          checked={selectedIds.has(row.original.id)}
+          aria-label={`Select ${row.original.name}`}
+          checked={rowIsSelected(row.original.id)}
+          disabled={!canSelect}
           onChange={() => toggleSelect(row.original.id)}
           onClick={(e) => e.stopPropagation()}
           className="rounded border-border accent-accent"
@@ -640,10 +708,10 @@ export default function LeadsPage() {
             <p className="mt-1 text-[13px] text-text-secondary">
               <span className="tabular-nums">{total.toLocaleString()}</span>{' '}
               {total === 1 ? 'lead' : 'leads'}
-              {canManage && selectedIds.size > 0 && (
+              {canManage && selectedCount > 0 && (
                 <>
                   {' · '}
-                  <span className="tabular-nums text-text-primary">{selectedIds.size}</span>{' '}
+                  <span className="tabular-nums text-text-primary">{selectedCount.toLocaleString()}</span>{' '}
                   selected
                 </>
               )}
@@ -813,23 +881,51 @@ export default function LeadsPage() {
               </DropdownMenu>
             </div>
 
-            {canManage && selectedIds.size > 0 && (
+            {canManage && leads.length > 0 && (
+              <button
+                type="button"
+                className="self-start rounded-md border border-border px-3 py-2 text-sm text-text-secondary md:hidden"
+                disabled={!canSelect}
+                onClick={() => selectPage(!pageIsSelected)}
+              >
+                {pageIsSelected ? 'Deselect this page' : 'Select this page'}
+              </button>
+            )}
+            {canManage && (selectedCount > 0 || selection.all) && (
               <div className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-surface-raised px-3 py-2">
-                <span className="text-sm text-text-muted">{selectedIds.size} selected</span>
-                <button
-                  onClick={() => bulkMutation.mutate({ ids: [...selectedIds], action: 'pause' })}
-                  className="flex-1 rounded-lg bg-warning-muted px-3 py-1.5 text-xs font-medium text-warning transition-colors hover:bg-warning/20 sm:flex-none"
+                <span className="text-sm text-text-secondary" aria-live="polite">
+                  {selectedCount.toLocaleString()} selected
+                </span>
+                {!selection.all && total > selectedCount && (
+                  <Button size="sm" variant="ghost" disabled={!canSelect}
+                    onClick={() => setSelection({ filterKey, all: true, ids: new Set() })}>
+                    Select all {total.toLocaleString()} results
+                  </Button>
+                )}
+                <Button
+                  size="sm"
+                  leftIcon={<MessageSquare className="size-4" />}
+                  disabled={!canSelect || selectedCount === 0}
+                  onClick={() => setCampaignAudience(selection.all
+                    ? { filters: audienceFilters, excludedLeadIds: [...selection.ids] }
+                    : { leadIds: [...selection.ids], requireNoOutreach: filters.outreachHistory === 'never_attempted' })}
                 >
-                  Pause
-                </button>
+                  Create WhatsApp campaign
+                </Button>
+                {!selection.all && (
+                  <>
+                    <Button size="sm" variant="secondary" disabled={!canSelect || bulkMutation.isPending}
+                      onClick={() => bulkMutation.mutate({ ids: [...selection.ids], action: 'pause' })}>
+                      Pause
+                    </Button>
+                    <Button size="sm" variant="secondary" disabled={!canSelect || bulkMutation.isPending}
+                      onClick={() => bulkMutation.mutate({ ids: [...selection.ids], action: 'resume' })}>
+                      Resume
+                    </Button>
+                  </>
+                )}
                 <button
-                  onClick={() => bulkMutation.mutate({ ids: [...selectedIds], action: 'resume' })}
-                  className="flex-1 rounded-lg bg-success-muted px-3 py-1.5 text-xs font-medium text-success transition-colors hover:bg-success/20 sm:flex-none"
-                >
-                  Resume
-                </button>
-                <button
-                  onClick={() => setSelectedIds(new Set())}
+                  onClick={() => setSelection(emptySelection(filterKey))}
                   className="rounded-lg px-2 py-1.5 text-xs font-medium text-text-muted transition-colors hover:text-text-primary"
                   aria-label="Clear selection"
                 >
@@ -852,12 +948,26 @@ export default function LeadsPage() {
               {hasActiveFilters ? 'Active filters applied' : `${total} total leads`}
             </span>
           </div>
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[repeat(5,minmax(0,auto))_1fr] xl:items-center">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            <select
+              aria-label="Filter by country"
+              value={filters.country ?? ''}
+              onChange={(e) => setFilters((f) => ({ ...f, country: e.target.value || undefined, page: 1 }))}
+              className={filterSelectClass}
+            >
+              <option value="">All countries</option>
+              {filters.country && !countryData?.countries.some((item) => item.country === filters.country) && (
+                <option value={filters.country}>{filters.country}</option>
+              )}
+              {(countryData?.countries ?? []).map(({ country, count }) => (
+                <option key={country} value={country}>{country} ({count.toLocaleString()})</option>
+              ))}
+            </select>
             <select
               aria-label="Filter by lead status"
               value={filters.status}
               onChange={(e) => setFilters((f) => ({ ...f, status: e.target.value, page: 1 }))}
-              className="w-full rounded-lg border border-border bg-surface-raised px-3 py-2 text-sm text-text-secondary focus:border-accent focus:outline-none"
+              className={filterSelectClass}
             >
               {STATUS_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
@@ -874,18 +984,45 @@ export default function LeadsPage() {
                 page: 1,
               }))}
               aria-label="Filter by outreach history"
-              className="w-full rounded-lg border border-border bg-surface-raised px-3 py-2 text-sm text-text-secondary focus:border-accent focus:outline-none"
+              className={filterSelectClass}
             >
               <option value="">All outreach history</option>
+              <option value="never_attempted">No recorded outreach attempts</option>
               <option value="no_acceptance">No accepted sends</option>
               <option value="accepted">Has accepted sends</option>
+            </select>
+            <select
+              aria-label="Filter by WhatsApp availability"
+              value={filters.whatsappAvailability ?? ''}
+              onChange={(e) => setFilters((f) => ({
+                ...f, whatsappAvailability: (e.target.value || undefined) as LeadFilters['whatsappAvailability'], page: 1,
+              }))}
+              className={filterSelectClass}
+            >
+              <option value="">Any WhatsApp availability</option>
+              <option value="no_known_issue">No known WhatsApp delivery issue</option>
+              <option value="available">WhatsApp confirmed available</option>
+              <option value="unverified">WhatsApp availability unverified</option>
+              <option value="unavailable">WhatsApp unavailable or undeliverable</option>
+            </select>
+            <select
+              aria-label="Filter by WhatsApp consent"
+              value={filters.whatsappConsent ?? ''}
+              onChange={(e) => setFilters((f) => ({
+                ...f, whatsappConsent: (e.target.value || undefined) as LeadFilters['whatsappConsent'], page: 1,
+              }))}
+              className={filterSelectClass}
+            >
+              <option value="">Any WhatsApp consent record</option>
+              <option value="attested">WhatsApp opt-in attested</option>
+              <option value="unrecorded">No WhatsApp opt-in attestation</option>
             </select>
 
             <select
               value={filters.tags ?? ''}
               onChange={(e) => setFilters((f) => ({ ...f, tags: e.target.value, page: 1 }))}
               aria-label="Filter by source"
-              className="w-full rounded-lg border border-border bg-surface-raised px-3 py-2 text-sm text-text-secondary focus:border-accent focus:outline-none"
+              className={filterSelectClass}
             >
               <option value="">All sources</option>
               {(tagData?.tags ?? []).map((t) => (
@@ -896,9 +1033,10 @@ export default function LeadsPage() {
             </select>
 
             <select
+              aria-label="Sort leads by"
               value={filters.sortBy}
-              onChange={(e) => setFilters((f) => ({ ...f, sortBy: e.target.value }))}
-              className="w-full rounded-lg border border-border bg-surface-raised px-3 py-2 text-sm text-text-secondary focus:border-accent focus:outline-none"
+              onChange={(e) => setFilters((f) => ({ ...f, sortBy: e.target.value, page: 1 }))}
+              className={filterSelectClass}
             >
               {SORT_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
@@ -918,20 +1056,7 @@ export default function LeadsPage() {
 
             {hasActiveFilters && (
               <button
-                onClick={() => {
-                  setFilters((f) => ({
-                    ...f,
-                    status: '',
-                    outreachHistory: undefined,
-                    search: '',
-                    tier: '',
-                    source: '',
-                    tags: '',
-                    assignedToId: undefined,
-                    page: 1,
-                  }))
-                  setSearchInput('')
-                }}
+                onClick={clearFilters}
                 className="flex items-center justify-center gap-1 rounded-lg px-3 py-2 text-sm text-danger transition-colors hover:bg-danger-muted"
               >
                 <X className="w-3.5 h-3.5" />
@@ -966,26 +1091,13 @@ export default function LeadsPage() {
         ) : leadsError && !data ? null : leads.length === 0 ? (
           <EmptyLeadsState
             hasActiveFilters={hasActiveFilters}
-            onReset={() => {
-              setFilters((f) => ({
-                ...f,
-                status: '',
-                outreachHistory: undefined,
-                search: '',
-                tier: '',
-                source: '',
-                tags: '',
-                assignedToId: undefined,
-                page: 1,
-              }))
-              setSearchInput('')
-            }}
+            onReset={clearFilters}
           />
         ) : (
           <>
             <div className="divide-y divide-border-subtle md:hidden">
               {leads.map((lead) => {
-                const isSelected = selectedIds.has(lead.id)
+                const isSelected = rowIsSelected(lead.id)
 
                 return (
                   <div
@@ -995,14 +1107,10 @@ export default function LeadsPage() {
                     <div className="flex items-start gap-3">
                       <input
                         type="checkbox"
+                        aria-label={`Select ${lead.name}`}
                         checked={isSelected}
-                        disabled={!canManage}
-                        onChange={(e) => {
-                          const next = new Set(selectedIds)
-                          if (e.target.checked) next.add(lead.id)
-                          else next.delete(lead.id)
-                          setSelectedIds(next)
-                        }}
+                        disabled={!canSelect}
+                        onChange={() => toggleSelect(lead.id)}
                         className="mt-1 rounded border-border accent-accent"
                       />
                       <div className="min-w-0 flex-1">
@@ -1111,7 +1219,7 @@ export default function LeadsPage() {
                 table={table}
                 minWidth={980}
                 onRowClick={(lead) => setSelectedLead(lead)}
-                isRowSelected={(lead) => selectedIds.has(lead.id)}
+                isRowSelected={(lead) => rowIsSelected(lead.id)}
                 onToggleSelect={(lead) => toggleSelect(lead.id)}
                 sortFieldFor={(columnId) => COLUMN_SORT_FIELD[columnId]}
                 activeSort={{ by: filters.sortBy, dir: filters.sortDir }}
@@ -1180,6 +1288,14 @@ export default function LeadsPage() {
           if (deleteConfirmLead) deleteLeadMutation.mutate(deleteConfirmLead)
         }}
       />
+
+      {canManage && campaignAudience && (
+        <WhatsAppCampaignComposer
+          audience={campaignAudience}
+          onClose={() => setCampaignAudience(null)}
+          onCreated={() => setSelection(emptySelection(filterKey))}
+        />
+      )}
 
       {/* Lead Detail Drawer */}
       <LeadDetailDrawer

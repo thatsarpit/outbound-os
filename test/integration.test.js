@@ -3991,6 +3991,60 @@ test('WhatsApp manual replies enforce the window, persist failures, retain reply
   }
 });
 
+test('guided WhatsApp reviews and sends match historical opt-outs across contact identities', async () => {
+  const { default: prisma } = await import('../src/utils/prismaClient.js');
+  const { guidedWhatsAppSuppressed } = await import('../src/services/whatsappSuppression.js');
+  const { reviewWhatsAppAudience } = await import('../src/services/campaignWhatsAppAudience.js');
+  const account = await prisma.whatsAppAccount.create({
+    data: { name: 'Fixture sender', enabled: true, cloudApiPhoneId: 'fixture-phone', cloudApiToken: 'fixture-token' },
+  });
+  const otherAccount = await prisma.whatsAppAccount.create({
+    data: { name: 'Fixture other sender', enabled: true, cloudApiPhoneId: 'fixture-other-phone', cloudApiToken: 'fixture-token' },
+  });
+  const source = 'fixture-guided-whatsapp-suppression';
+  const providerContact = await prisma.lead.create({
+    data: { name: 'Fixture provider opt-out', mobile: '0044 (0) 7700-900111', waUserId: 'GB.FIXTUREOPT123', source },
+  });
+  await prisma.lead.create({
+    data: { name: 'Fixture explicit opt-out', mobile: '+44 7700-900222', tags: 'imported, WHATSAPP_OPT_OUT ', source },
+  });
+  const selected = await Promise.all([
+    { name: 'Fixture duplicate of receipt contact', mobile: '+447700900111', tags: 'new,whatsapp_opt_in_attested' },
+    { name: 'Fixture duplicate of tagged contact', mobile: '447700900222', tags: 'whatsapp_opt_in_attested' },
+    { name: 'Fixture with unrelated text tag', mobile: '447700900333', tags: 'whatsapp_opt_in_attested,previous_opt_out_reviewed' },
+  ].map(lead => prisma.lead.create({ data: { ...lead, country: 'United Kingdom', source } })));
+  const waMessageId = 'fixture-guided-durable-opt-out';
+  const template = { name: 'fixture_guided_marketing', language: 'en', category: 'MARKETING',
+    body: 'Fixture approved template', bodyVariables: [], manualSupported: true };
+  const provider = { listApprovedTemplates: async () => ({ ok: true, templates: [template] }) };
+  const preview = whatsappSenderAccountId => reviewWhatsAppAudience(prisma, provider, {
+    user: { id: 'fixture-admin', orgId: 'fixture-org', role: 'admin' },
+    body: { audience: { leadIds: selected.map(lead => lead.id) }, whatsappSenderAccountId,
+      template: { name: template.name, language: template.language, parameters: [] } },
+  });
+  try {
+    await prisma.message.create({ data: {
+      leadId: providerContact.id, waAccount: account.id, waMessageId,
+      channel: 'whatsapp', direction: 'outbound', status: 'read', content: 'Fixture subsequent acknowledgement',
+    } });
+    await prisma.whatsAppReceipt.create({ data: {
+      accountId: account.id, waMessageId, status: 'failed', failureCode: 131050, eventKey: 'fixture-guided-opt-out-event',
+    } });
+    const review = await preview(account.id);
+    assert.deepEqual(review.eligible.map(lead => lead.id), [selected[2].id]);
+    assert.deepEqual(review.exclusions.map(lead => lead.reason), ['whatsapp_marketing_opted_out', 'whatsapp_marketing_opted_out']);
+    assert.deepEqual((await preview(otherAccount.id)).eligible.map(lead => lead.id), [selected[0].id, selected[2].id]);
+    assert.equal(await guidedWhatsAppSuppressed(prisma, selected[0], account.id), true);
+    assert.equal(await guidedWhatsAppSuppressed(prisma, { waUserId: providerContact.waUserId }, account.id), true);
+    assert.equal(await guidedWhatsAppSuppressed(prisma, { waUserId: providerContact.waUserId }, otherAccount.id), false);
+    assert.equal(await guidedWhatsAppSuppressed(prisma, selected[1], otherAccount.id), true);
+  } finally {
+    await prisma.whatsAppReceipt.deleteMany({ where: { accountId: account.id } });
+    await prisma.lead.deleteMany({ where: { source } });
+    await prisma.whatsAppAccount.deleteMany({ where: { id: { in: [account.id, otherAccount.id] } } });
+  }
+});
+
 test('campaign receipts expose delivery failure, preserve opt-outs, and retain numeric retry classification', async () => {
   const { default: prisma } = await import('../src/utils/prismaClient.js');
   const { recordMetaReceipt } = await import('../src/services/whatsappDelivery.js');
@@ -4163,7 +4217,44 @@ describe('Audit workflow repairs', () => {
       assert.deepEqual(sent.body.leads.map(lead => lead.id), [accepted.id]);
       const without = await list('outreachHistory=no_acceptance');
       assert.deepEqual(without.body.leads.map(lead => lead.id).sort(), [unconfirmed.id, queued.id].sort());
+      const unattempted = await list('outreachHistory=never_attempted');
+      assert.deepEqual(unattempted.body.leads.map(lead => lead.id), [queued.id]);
       assert.equal((await list('outreachHistory=invalid')).status, 400);
+    } finally {
+      await db.lead.deleteMany({ where: { source } });
+    }
+  });
+
+  test('campaign preparation filters country aliases, WhatsApp status and exact attestation tags', async () => {
+    const { default: db } = await import('../src/utils/prismaClient.js');
+    const headers = { ...authHeader(), 'X-Forwarded-For': '192.0.2.204' };
+    const source = 'campaign-selection-fixture';
+    const [uk, unverified, unavailable, prefixOnly] = await Promise.all([
+      { country: 'GB', isOnWhatsApp: true, tags: 'website,WHATSAPP_OPT_IN_ATTESTED' },
+      { country: 'England', tags: 'whatsapp_opt_in_attested' },
+      { country: 'United Kingdom', isOnWhatsApp: false, tags: 'whatsapp_opt_in_attested' },
+      { country: 'United Kingdom', isOnWhatsApp: true, tags: 'not_whatsapp_opt_in_attested' },
+      { country: 'AU', isOnWhatsApp: true, tags: 'whatsapp_opt_in_attested' },
+    ].map((fields, index) => db.lead.create({ data: {
+      name: 'Campaign preparation fixture', mobile: 'no-phone:campaign-prepare:' + index, source, ...fields,
+    } })));
+    try {
+      const response = await request('GET', '/api/leads/countries', { headers });
+      assert.equal(response.status, 200);
+      const ukGroup = response.body.countries.filter(row => row.country === 'United Kingdom');
+      assert.equal(ukGroup.length, 1);
+      assert.ok(ukGroup[0].count >= 4);
+      const list = async (whatsappAvailability, whatsappConsent) => {
+        const query = new URLSearchParams({ source, country: 'United Kingdom', whatsappAvailability, whatsappConsent });
+        const result = await request('GET', '/api/leads?' + query, { headers });
+        assert.equal(result.status, 200);
+        return result.body.leads.map(lead => lead.id).sort((a, b) => a - b);
+      };
+      assert.deepEqual(await list('no_known_issue', 'attested'), [uk.id, unverified.id].sort((a, b) => a - b));
+      assert.deepEqual(await list('available', 'attested'), [uk.id]);
+      assert.deepEqual(await list('unavailable', 'attested'), [unavailable.id]);
+      assert.deepEqual(await list('available', 'unrecorded'), [prefixOnly.id]);
+      assert.equal((await request('GET', '/api/leads?whatsappConsent=unknown', { headers })).status, 400);
     } finally {
       await db.lead.deleteMany({ where: { source } });
     }

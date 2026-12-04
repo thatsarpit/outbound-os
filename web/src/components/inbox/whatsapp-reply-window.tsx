@@ -2,22 +2,16 @@ import { hasConfirmedOutreach } from '../../../../shared/inboxOutreach.js'
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Clock3, FileText } from 'lucide-react'
-import { api, ApiClientError } from '@/api/client'
+import { ApiClientError } from '@/api/client'
 import { inboxApi } from '@/api/endpoints/inbox'
+import { supportsBodyParameters, whatsappApi } from '@/api/endpoints/whatsapp'
 import type { InboxThreadDetail } from '@/api/types'
 import { Button } from '@/components/ui/button'
 import { useAuthStore } from '@/stores/auth-store'
 import { useOnlineStatus } from '@/hooks/use-online-status'
 import { toast } from '@/stores/toast-store'
+import { ApprovedWhatsAppTemplateSelect } from './approved-whatsapp-template-select'
 
-type ApprovedTemplate = {
-  name: string
-  language: string
-  category: string
-  body: string
-  bodyVariables: string[]
-  manualSupported?: boolean
-}
 function replyStatus(thread: InboxThreadDetail | null | undefined) {
   const session = thread?.whatsappSession
   if (!session) return 'unavailable'
@@ -72,19 +66,13 @@ export function WhatsAppReplyWindow({ thread }: { thread: InboxThreadDetail }) {
   const canChooseTemplates = templateAvailable && Boolean(user && user.role !== 'viewer')
   const templates = useQuery({
     queryKey: ['whatsapp-templates', session?.accountId, dashboardScope],
-    queryFn: () =>
-      api.get<{ templates: ApprovedTemplate[] }>(
-        `/whatsapp/accounts/${session?.accountId}/templates`,
-      ),
+    queryFn: () => whatsappApi.approvedTemplates(session!.accountId!),
     enabled: choosing && canChooseTemplates,
     staleTime: 60_000,
   })
   const rows = templates.data?.templates || []
   const template = rows.find((row) => `${row.name}:${row.language}` === selection)
-  const supported =
-    template &&
-    template.manualSupported !== false &&
-    template.bodyVariables.every((name, index) => name === String(index + 1))
+  const supported = template && supportsBodyParameters(template)
   const parameters = template?.bodyVariables.map((variable) => values[variable] || '') || []
   const preview = template?.body.replace(
     /\{\{\s*(\d+)\s*\}\}/g,
@@ -149,27 +137,18 @@ export function WhatsAppReplyWindow({ thread }: { thread: InboxThreadDetail }) {
           ) : (
             <label className="block">
               Template
-              <select
+              <ApprovedWhatsAppTemplateSelect
                 className="mt-1 min-h-11 w-full rounded-md border border-border bg-surface px-2 text-base"
+                templates={rows}
                 value={selection}
+                loading={templates.isPending}
                 disabled={send.isPending}
-                onChange={(event) => {
-                  setSelection(event.target.value)
+                onChange={(value) => {
+                  setSelection(value)
                   setValues({})
                   setRequestId(crypto.randomUUID())
                 }}
-              >
-                <option value="">
-                  {templates.isPending
-                    ? 'Loading approved templates…'
-                    : 'Choose an approved template'}
-                </option>
-                {rows.map((row) => (
-                  <option key={`${row.name}:${row.language}`} value={`${row.name}:${row.language}`}>
-                    {row.name} · {row.language} · {row.category}
-                  </option>
-                ))}
-              </select>
+              />
             </label>
           )}
           {template && (

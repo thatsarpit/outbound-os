@@ -174,6 +174,7 @@ export interface Campaign {
   emailSenderAccountId?: number | null
   whatsappSenderAccountId?: number | null
   waCampaignName?: string | null
+  waTemplateConfig?: string | null
   status: 'draft' | 'scheduled' | 'running' | 'paused' | 'completed'
   targetFilter: string | null
   variantBTemplate: string | null
