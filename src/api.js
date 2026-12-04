@@ -8,6 +8,9 @@ import outreachPauseRoutes from './routes/outreachPause.js';
 import { isOutreachPaused } from './services/outreachPause.js';
 import { campaignLaunchReview } from './services/campaignLaunchReview.js';
 import { changeLeadPause } from './services/leadOutreachPause.js';
+import whatsappConsentRoutes from './routes/whatsappConsent.js';
+import { protectsWhatsAppConsent } from './utils/whatsappConsent.js';
+import { tokenizeLeadTags } from './utils/campaignAudience.js';
 import messageActionRoutes from './routes/messageActions.js';
 import { assertReplyTarget, nativeMessageId, messageAccount, reactionTarget } from './utils/messageActions.js';
 import websiteEnquiries from './routes/websiteEnquiries.js';
@@ -994,6 +997,7 @@ app.use('/api', mcpSetup);
 app.use('/api/whatsapp', whatsappTemplateRoutes);
 app.use('/api', dashboardPreferenceRoutes);
 app.use('/api', leadFollowupRoutes);
+app.use('/api', whatsappConsentRoutes);
 
 // Self-service profile/password used to be hand-rolled here; Clerk's own
 // <UserProfile/> replaces it — see web/src/pages/account.tsx.
@@ -1868,13 +1872,20 @@ app.patch('/api/leads/:id', requireRole('agent'), async (req, res) => {
     if (updates.status && !VALID_LEAD_STATUSES.includes(updates.status)) {
       return res.status(400).json({ error: `Invalid status. Must be one of: ${VALID_LEAD_STATUSES.join(', ')}` });
     }
-    const prev = await prisma.lead.findUnique({ where: { id: parseInt(req.params.id) }, select: { status: true } });
-    if (updates.status && prev && updates.status !== prev.status) {
-      updates.statusBeforePause = updates.status === 'paused' ? prev.status : null;
-    }
-    const lead = await prisma.lead.update({
-      where: { id: parseInt(req.params.id) },
-      data: updates,
+    const id = parseInt(req.params.id);
+    const { prev, lead } = await prisma.$transaction(async tx => {
+      const prev = await tx.lead.findUnique({ where: { id }, select: { status: true, tags: true } });
+      if (updates.tags !== undefined && prev) {
+        const protectedTags = value => tokenizeLeadTags(value).filter(protectsWhatsAppConsent).sort().join(',');
+        if (protectedTags(updates.tags) !== protectedTags(prev.tags)) {
+          throw Object.assign(new Error('Use the WhatsApp consent controls to change consent tags.'), { statusCode: 400 });
+        }
+      }
+      if (updates.status && prev && updates.status !== prev.status) {
+        updates.statusBeforePause = updates.status === 'paused' ? prev.status : null;
+      }
+      const lead = await tx.lead.update({ where: { id }, data: updates });
+      return { prev, lead };
     });
     // Dispatch webhook if status changed
     if (updates.status && prev && updates.status !== prev.status) {
@@ -2321,43 +2332,31 @@ app.post('/api/leads/bulk', requireRole('manager'), async (req, res) => {
       return res.status(400).json({ error: 'ids must be a non-empty array' });
     }
     if (!action) return res.status(400).json({ error: 'action is required' });
+    if (['tag', 'untag'].includes(action) && tokenizeLeadTags(payload?.tag).some(protectsWhatsAppConsent)) {
+      return res.status(400).json({ error: 'Use the WhatsApp consent controls to change consent tags.' });
+    }
 
     if (ids.length > 20000 || ids.some(id => !parsePositiveInt(id))) return res.status(400).json({ error: 'Provide at most 20000 valid lead IDs.' });
     const intIds = [...new Set(ids.map(Number))];
 
     switch (action) {
-      case 'tag': {
-        if (!payload.tag) return res.status(400).json({ error: 'payload.tag required' });
-        // Fetch all at once, update only those missing the tag
-        const leads = await prisma.lead.findMany({ where: { id: { in: intIds } }, select: { id: true, tags: true } });
-        const toUpdate = leads
-          .map((lead) => {
-            const existing = lead.tags ? lead.tags.split(',').map((t) => t.trim()).filter(Boolean) : [];
-            if (existing.includes(payload.tag)) return null;
-            return { id: lead.id, tags: [...existing, payload.tag].join(', ') };
-          })
-          .filter(Boolean);
-        await prisma.$transaction(
-          toUpdate.map(({ id, tags }) => prisma.lead.update({ where: { id }, data: { tags } }))
-        );
-        return res.json({ updated: toUpdate.length, action });
-      }
-
+      case 'tag':
       case 'untag': {
         if (!payload.tag) return res.status(400).json({ error: 'payload.tag required' });
-        const leads = await prisma.lead.findMany({ where: { id: { in: intIds } }, select: { id: true, tags: true } });
-        const toUpdate = leads
-          .map((lead) => {
-            const existing = lead.tags ? lead.tags.split(',').map((t) => t.trim()).filter(Boolean) : [];
-            const newTags = existing.filter((t) => t !== payload.tag).join(', ');
-            if (newTags === (lead.tags || '')) return null; // no change
-            return { id: lead.id, tags: newTags };
-          })
-          .filter(Boolean);
-        await prisma.$transaction(
-          toUpdate.map(({ id, tags }) => prisma.lead.update({ where: { id }, data: { tags } }))
-        );
-        return res.json({ updated: toUpdate.length, action });
+        const updated = await prisma.$transaction(async tx => {
+          const leads = await tx.lead.findMany({ where: { id: { in: intIds } }, select: { id: true, tags: true } });
+          let count = 0;
+          for (const lead of leads) {
+            const existing = (lead.tags || '').split(',').map(tag => tag.trim()).filter(Boolean);
+            const hasTag = existing.includes(payload.tag);
+            if (hasTag === (action === 'tag')) continue;
+            const tags = action === 'tag' ? [...existing, payload.tag] : existing.filter(tag => tag !== payload.tag);
+            await tx.lead.update({ where: { id: lead.id }, data: { tags: tags.join(', ') } });
+            count += 1;
+          }
+          return count;
+        }, { timeout: 15_000 });
+        return res.json({ updated, action });
       }
 
       case 'status': {

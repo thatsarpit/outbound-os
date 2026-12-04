@@ -15,6 +15,7 @@ import { CommandPalette, useCommandPaletteHotkey } from '@/components/ui/command
 import { useUIStore } from '@/stores/ui-store'
 import { cn } from '@/lib/utils'
 import { DemoWelcome, IS_DEMO } from '@/demo/demo-chrome'
+import { shouldIgnoreShortcut } from '@/lib/keyboard-shortcuts'
 
 /** `g` then a letter jumps between sections — the bindings the shortcuts
  *  overlay already advertises. useShortcuts only handles single keys plus
@@ -28,29 +29,32 @@ const NAV_SEQUENCES: Record<string, string> = {
   a: '/analytics',
 }
 
-function isTypingTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false
-  const tag = target.tagName
-  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable
-}
-
-function useNavSequences() {
+function useNavSequences(blocked: boolean) {
   const navigate = useNavigate()
+  const { pathname } = useLocation()
+  const hasCapability = useAuthStore((state) => state.hasCapability)
   const armed = useRef(false)
   const timer = useRef<number | undefined>(undefined)
 
   useEffect(() => {
+    if (blocked) return
+    const reset = () => {
+      armed.current = false
+      window.clearTimeout(timer.current)
+    }
     const onKey = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey || isTypingTarget(e.target)) return
+      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || shouldIgnoreShortcut(e)) {
+        reset()
+        return
+      }
       const key = e.key.toLowerCase()
 
       if (armed.current) {
-        armed.current = false
-        window.clearTimeout(timer.current)
+        reset()
         const route = NAV_SEQUENCES[key]
-        if (route) {
+        if (route && hasCapability(`page.${route.slice(1)}`)) {
           e.preventDefault()
-          navigate(route)
+          navigate(pathname.startsWith('/dev/shell') ? `/dev/shell${route}` : route)
         }
         return
       }
@@ -58,18 +62,20 @@ function useNavSequences() {
       if (key === 'g') {
         armed.current = true
         // Forget the prefix if the second key never arrives.
-        timer.current = window.setTimeout(() => {
-          armed.current = false
-        }, 1200)
+        timer.current = window.setTimeout(reset, 1200)
       }
     }
 
     window.addEventListener('keydown', onKey)
+    document.addEventListener('focusin', reset)
+    window.addEventListener('blur', reset)
     return () => {
       window.removeEventListener('keydown', onKey)
-      window.clearTimeout(timer.current)
+      document.removeEventListener('focusin', reset)
+      window.removeEventListener('blur', reset)
+      reset()
     }
-  }, [navigate])
+  }, [blocked, hasCapability, navigate, pathname])
 }
 
 export default function AppShell() {
@@ -79,11 +85,12 @@ export default function AppShell() {
     (state) => state.user?.role === 'admin' && state.hasCapability('page.settings'),
   )
   const [paletteOpen, setPaletteOpen] = useState(false)
+  const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const [mobileNavigationOpen, setMobileNavigationOpen] = useState(false)
 
   const togglePalette = useCallback(() => setPaletteOpen((open) => !open), [])
-  useCommandPaletteHotkey(togglePalette)
-  useNavSequences()
+  useCommandPaletteHotkey(togglePalette, !paletteOpen && !shortcutsOpen && !mobileNavigationOpen)
+  useNavSequences(paletteOpen || shortcutsOpen || mobileNavigationOpen)
 
   useEffect(() => {
     const media = window.matchMedia('(max-width: 1023px)')
@@ -129,7 +136,7 @@ export default function AppShell() {
         )}
       >
         <Dialog open={mobileNavigationOpen} onOpenChange={setMobileNavigationOpen}>
-          <Topbar onOpenSearch={togglePalette} />
+          <Topbar onOpenSearch={togglePalette} onOpenShortcuts={() => setShortcutsOpen(true)} />
           <DialogContent aria-describedby={undefined} showClose={false}
             className="bottom-0 left-0 top-0 w-64 max-w-[85vw] translate-x-0 translate-y-0 rounded-none border-y-0 border-l-0 sm:w-64 lg:hidden">
             <DialogTitle className="sr-only">Main navigation</DialogTitle>
@@ -174,7 +181,7 @@ export default function AppShell() {
 
       <ToastContainer />
       {IS_DEMO && <DemoWelcome />}
-      <ShortcutsOverlay />
+      <ShortcutsOverlay open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
     </div>
   )

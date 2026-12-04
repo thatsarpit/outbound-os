@@ -1,5 +1,6 @@
 import type { EmailTemplate } from '@/api/endpoints/templates'
 import type { WhatsAppCampaignPreview, WhatsAppCampaignPreviewInput } from '@/api/endpoints/campaigns'
+import type { WhatsAppConsentRecord } from '@/api/endpoints/leads'
 import { handleMobileSalesRequest } from './mobile-sales'
 import { handleConnectorRequest } from './connectors'
 import {
@@ -510,9 +511,19 @@ MORE_LEADS.forEach(
   },
 )
 
-function fixtureWhatsAppOptedIn(lead: (typeof FIXTURE_LEADS)[number]) {
-  return lead.isOnWhatsApp !== false && lead.id % 3 !== 0
+const sampleConsent = new Map<number, WhatsAppConsentRecord>()
+
+function fixtureConsent(lead: (typeof FIXTURE_LEADS)[number]): WhatsAppConsentRecord {
+  return sampleConsent.get(lead.id) ?? {
+    status: lead.isOnWhatsApp !== false && lead.id % 3 !== 0 ? 'attested' : 'unrecorded',
+    allChannelOptOut: false,
+    providerOptOut: false,
+    updatedAt: null,
+    reason: null,
+  }
 }
+
+const fixtureWhatsAppOptedIn = (lead: (typeof FIXTURE_LEADS)[number]) => fixtureConsent(lead).status === 'attested'
 
 function fixtureSourceMatches(lead: (typeof FIXTURE_LEADS)[number], value: string | null) {
   if (!value) return true
@@ -548,7 +559,7 @@ function fixtureLeadMatchesFilters(lead: (typeof FIXTURE_LEADS)[number], params:
       (availability === 'unverified' && lead.isOnWhatsApp === null) ||
       (availability === 'unavailable' && lead.isOnWhatsApp === false) ||
       (availability === 'no_known_issue' && lead.isOnWhatsApp !== false)) &&
-    (!consent || optedIn === (consent === 'attested')) &&
+    (!consent || fixtureConsent(lead).status === consent) &&
     (tags !== 'whatsapp_opt_in_attested' || optedIn) &&
     (!search || [lead.name, lead.email, lead.mobile, lead.company, lead.product].some((value) =>
       value?.toLowerCase().includes(search),
@@ -2329,6 +2340,7 @@ function previewFixtureWhatsApp(input: WhatsAppCampaignPreviewInput): WhatsAppCa
     const destination = lead.waUserId || lead.mobile.replace(/\D/g, '')
     const reason = !['new', 'contacted'].includes(lead.status) ? `lead_${lead.status}`
       : lead.isOnWhatsApp === false || !destination ? 'lead_wa_unavailable'
+      : fixtureConsent(lead).status === 'opted_out' ? 'whatsapp_marketing_opted_out'
       : !fixtureWhatsAppOptedIn(lead) ? 'whatsapp_consent_unrecorded'
       : 'leadIds' in scope && scope.requireNoOutreach &&
         !fixtureLeadMatchesFilters(lead, new URLSearchParams({ outreachHistory: 'never_attempted' })) ? 'prior_outreach_attempt'
@@ -2627,6 +2639,23 @@ export function installFixtureFetch() {
 
     const method = (init?.method || 'GET').toUpperCase()
     const pathname = new URL(url, location.origin).pathname
+    const consentId = pathname.match(/^\/api\/leads\/(\d+)\/whatsapp-consent$/)?.[1]
+    if (consentId) {
+      const lead = FIXTURE_LEADS.find(item => item.id === Number(consentId))
+      if (!lead) return Response.json({ error: 'Sample lead not found.' }, { status: 404 })
+      const current = fixtureConsent(lead)
+      if (method === 'GET') return Response.json(current)
+      if (method === 'PATCH') {
+        const { status, expectedStatus, reason } = JSON.parse(String(init?.body))
+        if (expectedStatus !== current.status) return Response.json({ error: 'Consent changed.' }, { status: 409 })
+        if (!['unrecorded', 'attested', 'opted_out'].includes(status) || !reason?.trim()) {
+          return Response.json({ error: 'Choose a consent status and add a reason.' }, { status: 400 })
+        }
+        const record = { ...current, status, reason, updatedAt: new Date().toISOString() }
+        sampleConsent.set(lead.id, record)
+        return Response.json(record)
+      }
+    }
     const leadPauseId = pathname.match(/^\/api\/leads\/(\d+)$/)?.[1]
     if (leadPauseId && method === 'PATCH' && typeof init?.body === 'string') {
       const { outreachPaused } = JSON.parse(init.body)

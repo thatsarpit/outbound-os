@@ -4,7 +4,7 @@ import { useAuthStore, usePrivateSalesAgent } from '@/stores/auth-store'
 import { DialogTrigger } from '@/components/ui/dialog'
 import { ROLE_EXPERIENCE } from '@/lib/role-shell'
 import { cn } from '@/lib/utils'
-import { Menu, LogOut, MessageCircleMore, ChevronDown, Info, Search, UserCog } from 'lucide-react'
+import { Menu, LogOut, MessageCircleMore, ChevronDown, Info, Search, UserCog, Keyboard } from 'lucide-react'
 import { NotificationCenter } from './notification-center'
 import { ThemeToggle } from './theme-toggle'
 import { SUPPORT_URL } from '@/lib/branding'
@@ -43,7 +43,7 @@ const PAGE_TITLES: Array<{ route: string; title: string }> = [
   { route: '/settings', title: 'Settings' },
 ]
 
-function UserMenu() {
+function UserMenu({ onOpenShortcuts }: { onOpenShortcuts: () => void }) {
   const { pathname } = useLocation()
   const accountPath = pathname.startsWith('/dev/shell') ? '/dev/shell/account' : '/account'
   const { user, logout } = useAuthStore()
@@ -99,6 +99,10 @@ function UserMenu() {
             Help &amp; community
           </a>
         </DropdownMenuItem>
+        <DropdownMenuItem onSelect={onOpenShortcuts}>
+          <Keyboard className="h-3.5 w-3.5" />
+          Keyboard shortcuts
+        </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem destructive onSelect={() => logout()}>
           <LogOut className="h-3.5 w-3.5" />
@@ -109,7 +113,7 @@ function UserMenu() {
   )
 }
 
-export function Topbar({ onOpenSearch }: { onOpenSearch: () => void }) {
+export function Topbar({ onOpenSearch, onOpenShortcuts }: { onOpenSearch: () => void; onOpenShortcuts: () => void }) {
   const privateSales = usePrivateSalesAgent()
   const location = useLocation()
   const pathname = location.pathname.replace(/^\/dev\/shell(?:\/|$)/, '/') || '/overview'
@@ -152,7 +156,7 @@ export function Topbar({ onOpenSearch }: { onOpenSearch: () => void }) {
         <WorkspaceSwitcher className="max-w-36 lg:max-w-52" />
         {!privateSales && <NotificationCenter />}
         <ThemeToggle className="h-8 w-8 border-0 bg-transparent" />
-        <UserMenu />
+        <UserMenu onOpenShortcuts={onOpenShortcuts} />
       </div>
     </header>
   )

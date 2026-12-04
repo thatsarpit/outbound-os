@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { formatPhoneForWA } from '../utils/delay.js';
 import { isBsuid, whatsappAddress } from '../utils/whatsappAddress.js';
 import { hasAllLeadTags } from '../utils/campaignAudience.js';
-import { WHATSAPP_OPT_IN_TAG } from './leadListFilters.js';
+import { WHATSAPP_OPT_IN_TAG } from '../utils/whatsappConsent.js';
 import { hasWhatsAppOptOutTag } from './whatsappSuppression.js';
 import { metaCredentialPair, providerOf } from './whatsappProviders.js';
 

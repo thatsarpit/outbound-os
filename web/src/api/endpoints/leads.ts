@@ -16,7 +16,7 @@ export interface LeadFilters {
   outreachHistory?: 'accepted' | 'no_acceptance' | 'never_attempted'
   country?: string
   whatsappAvailability?: 'available' | 'unverified' | 'unavailable' | 'no_known_issue'
-  whatsappConsent?: 'attested' | 'unrecorded'
+  whatsappConsent?: WhatsAppConsentStatus
   tier?: string
   source?: string
   leadSource?: string
@@ -42,6 +42,16 @@ interface LeadSourceOption {
   value: string
   label: string
   count: number
+}
+
+export type WhatsAppConsentStatus = 'attested' | 'unrecorded' | 'opted_out'
+
+export interface WhatsAppConsentRecord {
+  status: WhatsAppConsentStatus
+  allChannelOptOut: boolean
+  providerOptOut: boolean
+  updatedAt: string | null
+  reason: string | null
 }
 
 export const leadsApi = {
@@ -74,6 +84,9 @@ export const leadsApi = {
   },
 
   getLead: (id: number) => api.get<Lead>(`/leads/${id}`),
+  getWhatsAppConsent: (id: number) => api.get<WhatsAppConsentRecord>(`/leads/${id}/whatsapp-consent`),
+  updateWhatsAppConsent: (id: number, data: { status: WhatsAppConsentStatus; expectedStatus: WhatsAppConsentStatus; reason: string }) =>
+    api.patch<WhatsAppConsentRecord>(`/leads/${id}/whatsapp-consent`, data),
 
   getLeadMessages: (id: number) => api.get<Message[]>(`/leads/${id}/messages`),
 

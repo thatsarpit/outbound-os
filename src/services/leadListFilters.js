@@ -3,8 +3,8 @@ import { salesAgentLeadScope } from '../auth/salesAgentAccess.js';
 import { leadAssignmentWhere, memberAssignmentWhere } from '../utils/workspaceMember.js';
 import { hasAllLeadTags } from '../utils/campaignAudience.js';
 import { normalizeCountry } from '../utils/emailBatchPolicy.js';
+import { whatsappConsentStatus } from '../utils/whatsappConsent.js';
 
-export const WHATSAPP_OPT_IN_TAG = 'whatsapp_opt_in_attested';
 const unattemptedStatuses = ['cancelled', 'draft', 'pending', 'queued', 'sending'];
 // A failed or unconfirmed provider attempt still counts as outreach.
 export const noRecordedOutreach = [
@@ -232,11 +232,11 @@ export async function leadListWhere(db, req, filters = req.query) {
     const matching = (await storedCountries(db, clauses)).filter((row) => countryLabel(row.country).toLowerCase() === key);
     clauses.push({ country: { in: matching.map((row) => row.country) } });
   }
-  if (whatsappConsent !== undefined && !['attested', 'unrecorded'].includes(whatsappConsent)) badFilter('Choose a valid WhatsApp consent filter.');
+  if (whatsappConsent !== undefined && !['attested', 'unrecorded', 'opted_out'].includes(whatsappConsent)) badFilter('Choose a valid WhatsApp consent filter.');
   if (tags || whatsappConsent) {
     const candidates = await db.lead.findMany({ where: { AND: clauses }, select: { id: true, tags: true } });
     const matching = candidates.filter((lead) => hasAllLeadTags(lead.tags, tags)
-      && (!whatsappConsent || hasAllLeadTags(lead.tags, WHATSAPP_OPT_IN_TAG) === (whatsappConsent === 'attested')));
+      && (!whatsappConsent || whatsappConsentStatus(lead.tags) === whatsappConsent));
     clauses.push({ id: { in: matching.map((lead) => lead.id) } });
   }
   return { AND: clauses };

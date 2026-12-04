@@ -6,6 +6,13 @@ include breaking changes, and they are called out here.
 
 ## [Unreleased]
 
+## [0.6.7] — 4 December 2026
+
+- Open keyboard shortcut help from the account menu and keep shortcuts out of
+  reply fields and other text editors.
+- Record or update WhatsApp consent from lead details. Filter workspace opt-outs,
+  audit the reason for each edit, and keep existing provider suppressions.
+
 ## [0.6.6] — 4 December 2026
 
 - Separate lead sources from tags. Show live IndiaMART accounts by seller and

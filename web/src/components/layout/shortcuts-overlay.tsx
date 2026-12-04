@@ -1,15 +1,4 @@
-import { useState } from 'react'
-import { Dialog, DialogContent } from '@/components/ui/dialog'
-import { useShortcuts } from '@/hooks/use-shortcuts'
-
-/**
- * Global keyboard-shortcut overlay. Press `?` anywhere to open it. Lists the
- * shortcuts that are always available; page-local bindings are listed by the
- * pages that own them.
- *
- * If you add a new app-wide shortcut, add it to GLOBAL_SHORTCUTS below so the
- * overlay stays the source of truth users can discover.
- */
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 
 type ShortcutRow = { keys: string[]; description: string }
 type ShortcutSection = { title: string; items: ShortcutRow[] }
@@ -18,10 +7,8 @@ const GLOBAL_SHORTCUTS: ShortcutSection[] = [
   {
     title: 'Global',
     items: [
-      { keys: ['?'], description: 'Show this shortcuts overlay' },
-      { keys: ['Esc'], description: 'Close any open drawer, modal, or overlay' },
-      { keys: ['/'], description: 'Focus the search input on the current page' },
-      { keys: ['⌘', 'S'], description: 'Save the current form (where applicable)' },
+      { keys: ['⌘ / Ctrl', 'K'], description: 'Open global search' },
+      { keys: ['Esc'], description: 'Close the active dialog or menu' },
     ],
   },
   {
@@ -31,25 +18,19 @@ const GLOBAL_SHORTCUTS: ShortcutSection[] = [
       { keys: ['g', 'i'], description: 'Go to Inbox' },
       { keys: ['g', 'l'], description: 'Go to Leads' },
       { keys: ['g', 'c'], description: 'Go to Campaigns' },
+      { keys: ['g', 'p'], description: 'Go to Pipeline' },
+      { keys: ['g', 'a'], description: 'Go to Analytics' },
     ],
   },
 ]
 
-export function ShortcutsOverlay() {
-  const [open, setOpen] = useState(false)
-  useShortcuts({
-    '?': () => setOpen(true),
-    'shift+?': () => setOpen(true), // ? typically requires shift on US layouts
-  })
-
+export function ShortcutsOverlay({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent size="md">
         <div className="px-6 pt-6">
-          <h2 className="text-lg font-semibold tracking-tight">Keyboard shortcuts</h2>
-          <p className="mt-1 text-sm text-text-secondary">
-            Speed up your workflow. Press <Kbd>Esc</Kbd> to close.
-          </p>
+          <DialogTitle className="text-lg tracking-tight">Keyboard shortcuts</DialogTitle>
+          <DialogDescription className="mt-1">These shortcuts are available outside text fields.</DialogDescription>
         </div>
         <div className="space-y-6 px-6 pb-6 pt-4">
           {GLOBAL_SHORTCUTS.map((section) => (
