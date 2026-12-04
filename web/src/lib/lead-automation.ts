@@ -14,6 +14,8 @@ export function getLeadAutomationAction(status: LeadStatus) {
 export function invalidateLeadSurfaceQueries(queryClient: QueryClient) {
   const queryKeys = [
     ['leads'],
+    ['lead-sources'],
+    ['lead-tags'],
     ['pipeline-leads'],
     ['overview-stats'],
     ['overview-charts'],

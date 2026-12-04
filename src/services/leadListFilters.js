@@ -69,6 +69,88 @@ async function storedCountries(db, andClauses) {
   });
 }
 
+const indiaMartLive = { OR: [
+  { source: 'indiamart_live' }, { source: { startsWith: 'indiamart_live_' } },
+] };
+const olderIndiaMart = { source: { startsWith: 'indiamart' }, NOT: indiaMartLive };
+const fileImports = {
+  OR: [{ source: { endsWith: '_import' } }, { source: { endsWith: '-import' } }],
+  NOT: [indiaMartLive, olderIndiaMart],
+};
+
+const sourceGroups = new Map([
+  ['indiamart-imports', {
+    label: 'Older IndiaMART sources',
+    where: olderIndiaMart,
+  }],
+  ['file-imports', {
+    label: 'File imports',
+    where: fileImports,
+  }],
+  ['direct', {
+    label: 'Direct and website',
+    where: {
+      OR: [{ source: { in: ['manual', 'website', 'browser_chat_widget'] } }, { source: { endsWith: '_inbound' } }],
+      NOT: [indiaMartLive, olderIndiaMart, fileImports],
+    },
+  }],
+]);
+// Only the receipt that created a lead qualifies it for imported history.
+// A later import can match a live contact without moving it into that cohort.
+const importedHistory = source => ({
+  source,
+  importReceipts: { some: { source: { source }, state: 'created', liveState: 'baseline' } },
+});
+
+function sourceSelection(value) {
+  if (typeof value !== 'string' || value.length > 200) badFilter('Choose a valid lead source.');
+  const separator = value.indexOf(':');
+  const mode = value.slice(0, separator);
+  const source = value.slice(separator + 1);
+  if (separator > 0 && source.trim()) {
+    if (mode === 'source') return { source };
+    if (mode === 'history') return importedHistory(source);
+    if (mode === 'group' && sourceGroups.has(source)) return sourceGroups.get(source).where;
+  }
+  badFilter('Choose a valid lead source.');
+}
+
+export async function leadSourceOptions(db, req, poolId) {
+  const scope = await leadListScope(req, poolId);
+  const groups = [...sourceGroups];
+  const [rows, groupCounts, liveRows] = await Promise.all([
+    db.lead.groupBy({
+      by: ['source'], _count: { _all: true },
+      where: { AND: [...scope, { NOT: [indiaMartLive, ...groups.map(([, group]) => group.where)] }] },
+    }),
+    Promise.all(groups.map(([, group]) => db.lead.count({ where: { AND: [...scope, group.where] } }))),
+    db.lead.groupBy({ by: ['source'], _count: { _all: true }, where: { AND: [...scope, indiaMartLive] } }),
+  ]);
+  const liveSources = liveRows.map(row => row.source);
+  const [registered, importedCounts] = await Promise.all([
+    db.webhookSource.findMany({ where: { source: { in: [...liveSources, ...rows.map(row => row.source)] } }, select: { source: true, name: true } }),
+    Promise.all(liveSources.map(source => db.lead.count({ where: { AND: [...scope, importedHistory(source)] } }))),
+  ]);
+  const names = new Map(registered.map(row => [row.source, row.name]));
+  const indiaMart = liveRows.flatMap(({ source, _count }, index) => {
+    const name = names.get(source)?.replace(/\s*·\s*purchased IndiaMART leads$/i, '');
+    const label = name ? `IndiaMART · ${name}` : source;
+    return [
+      { value: `source:${source}`, label, count: _count._all },
+      ...(importedCounts[index] > 0
+        ? [{ value: `history:${source}`, label: `${label} · imported history`, count: importedCounts[index] }]
+        : []),
+    ];
+  }).sort((a, b) => a.label.localeCompare(b.label));
+  const other = rows.map(({ source, _count }) => ({
+    value: `source:${source}`, label: names.get(source) || source, count: _count._all,
+  })).sort((a, b) => a.label.localeCompare(b.label));
+  const general = groups.map(([key, group], index) => ({
+    value: `group:${key}`, label: group.label, count: groupCounts[index],
+  })).filter(option => option.count > 0);
+  return { indiaMart, general, other };
+}
+
 export async function leadListCountries(db, req, poolId) {
   const rows = await storedCountries(db, await leadListScope(req, poolId));
   const countries = new Map();
@@ -89,7 +171,7 @@ export async function leadListCountries(db, req, poolId) {
  */
 export async function leadListWhere(db, req, filters = req.query) {
   const {
-    status, search, minScore, maxScore, source, tags, engagement, outreachHistory, country,
+    status, search, minScore, maxScore, source, leadSource, tags, engagement, outreachHistory, country,
     dateFrom, dateTo, assignedToId, assignedMemberKey, scope, poolId, originSupplierId,
     hasQueuedMessages, whatsappAvailability, whatsappConsent,
   } = filters;
@@ -110,6 +192,7 @@ export async function leadListWhere(db, req, filters = req.query) {
     clauses.push(status === 'wa_unavailable' ? { isOnWhatsApp: false } : { status });
   }
   if (source) clauses.push({ source });
+  if (leadSource !== undefined && leadSource !== '') clauses.push(sourceSelection(leadSource));
   if (originSupplierId) clauses.push({ originSupplierId: positiveId(originSupplierId, 'Invalid supplier.') });
   if (engagement) clauses.push({ engagementLevel: engagement });
   if (scope === 'mine') {

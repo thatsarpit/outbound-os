@@ -82,7 +82,7 @@ import csvImporter from './services/csvImporter.js';
 import csvExporter from './services/csvExporter.js';
 import campaignEngine from './services/campaignEngine.js';
 import { campaignInput } from './services/campaignInput.js';
-import { leadListCountries, leadListOrder, leadListWhere } from './services/leadListFilters.js';
+import { leadListCountries, leadListOrder, leadListScope, leadListWhere, leadSourceOptions } from './services/leadListFilters.js';
 import { verificationEnabled } from './utils/emailVerification.js';
 import { inboxEmailHealth, loadEmailReceiptEvidence, usesCloudflareReceiving } from './utils/emailReceiving.js';
 import replyDetector from './services/replyDetector.js';
@@ -1676,7 +1676,7 @@ app.get('/api/analytics', async (req, res) => {
 app.get('/api/leads/tags', async (req, res) => {
   try {
     const rows = await prisma.lead.findMany({
-      where: { tags: { not: null } },
+      where: { tags: { not: null }, AND: await leadListScope(req, req.query.poolId) },
       select: { tags: true },
     });
     const counts = new Map();
@@ -1689,9 +1689,17 @@ app.get('/api/leads/tags', async (req, res) => {
     const tags = [...counts.entries()]
       .map(([tag, count]) => ({ tag, count }))
       .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
-    res.json({ tags });
+    res.set('Cache-Control', 'private, no-store').json({ tags });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    res.status(error.statusCode || 500).json({ error: error.message });
+  }
+});
+
+app.get('/api/leads/sources', async (req, res) => {
+  try {
+    res.set('Cache-Control', 'private, no-store').json(await leadSourceOptions(prisma, req, req.query.poolId));
+  } catch (error) {
+    res.status(error.statusCode || 500).json({ error: error.message });
   }
 });
 

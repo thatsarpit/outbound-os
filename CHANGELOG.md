@@ -6,6 +6,11 @@ include breaking changes, and they are called out here.
 
 ## [Unreleased]
 
+## [0.6.6] — 4 December 2026
+
+- Separate lead sources from tags. Show live IndiaMART accounts by seller and
+  let operators filter imported history without including new live purchases.
+
 ## [0.6.5] — 4 December 2026
 
 - Build WhatsApp campaigns from selected leads or filtered results. Review the
