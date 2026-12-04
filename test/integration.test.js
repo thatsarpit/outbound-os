@@ -4234,6 +4234,61 @@ describe('Audit workflow repairs', () => {
     }
   });
 
+  test('source filters count only visible leads and distinguish import history from live intake', async () => {
+    const { default: db } = await import('../src/utils/prismaClient.js');
+    const headers = { ...authHeader(), 'X-Forwarded-For': '192.0.2.205' };
+    const slug = 'indiamart_live_source_filter';
+    const fixture = await db.webhookSource.create({ data: {
+      name: 'Fixture seller · purchased IndiaMART leads', source: slug, apiKey: 'fixture-source-filter-key',
+    } });
+    const partner = await db.webhookSource.create({ data: {
+      name: 'Second fixture seller', source: 'indiamart_live_other_fixture', apiKey: 'other-fixture-source-filter-key',
+    } });
+    const restrictedPool = await db.leadPool.create({ data: { name: 'Restricted source fixture', slug: 'restricted-source-fixture' } });
+    const sources = [slug, slug, slug, slug, slug, 'indiamart_fixture_import', 'source_fixture_import'];
+    const leads = await Promise.all(sources.map((source, index) => db.lead.create({ data: {
+      name: 'Source filter fixture', source, mobile: 'no-phone:source-filter:' + index,
+      tags: 'outreach-label-fixture', ...(index === 4 && { poolId: restrictedPool.id }),
+    } })));
+    try {
+      const receipts = [
+        [0, fixture.id, 'created', 'baseline'],
+        [0, fixture.id, 'matched', 'baseline'],
+        [1, fixture.id, 'created', 'queued'],
+        [1, fixture.id, 'matched', 'baseline'],
+        [2, fixture.id, 'matched', 'baseline'],
+        [3, partner.id, 'created', 'baseline'],
+        [4, fixture.id, 'created', 'baseline'],
+      ];
+      await db.connectorReceipt.createMany({ data: receipts.map(([index, sourceId, state, liveState], number) => ({
+        sourceId, state, liveState, leadId: leads[index].id, externalId: 'source-filter:' + number, recordJson: '{}',
+      })) });
+      const list = value => request('GET', '/api/leads?' + new URLSearchParams({ leadSource: value, tags: 'outreach-label-fixture' }), { headers });
+      const history = await list(`history:${slug}`);
+      assert.equal(history.status, 200);
+      assert.deepEqual(history.body.leads.map(lead => lead.id).sort(), [leads[0].id, leads[4].id].sort());
+      assert.equal((await list(`source:${slug}`)).body.total, 5);
+      assert.deepEqual((await list('group:indiamart-imports')).body.leads.map(lead => lead.id), [leads[5].id]);
+      assert.deepEqual((await list('group:file-imports')).body.leads.map(lead => lead.id), [leads[6].id]);
+      assert.equal((await list('group:unknown')).status, 400);
+      const options = await request('GET', '/api/leads/sources', { headers });
+      assert.equal(options.status, 200);
+      assert.deepEqual(options.body.indiaMart.find(row => row.value === `history:${slug}`), {
+        value: `history:${slug}`, label: 'IndiaMART · Fixture seller · imported history', count: 2,
+      });
+      assert.ok(!JSON.stringify(options.body).includes('outreach-label-fixture'));
+      const scoped = await request('GET', `/api/leads/sources?poolId=${restrictedPool.id}`, { headers });
+      assert.equal(scoped.body.indiaMart.find(row => row.value === `history:${slug}`).count, 1);
+      assert.deepEqual(scoped.body.general, []);
+      assert.deepEqual(scoped.body.other, []);
+    } finally {
+      await db.connectorReceipt.deleteMany({ where: { sourceId: { in: [fixture.id, partner.id] } } });
+      await db.lead.deleteMany({ where: { id: { in: leads.map(lead => lead.id) } } });
+      await db.webhookSource.deleteMany({ where: { id: { in: [fixture.id, partner.id] } } });
+      await db.leadPool.delete({ where: { id: restrictedPool.id } });
+    }
+  });
+
   test('campaign preparation filters country aliases, WhatsApp status and exact attestation tags', async () => {
     const { default: db } = await import('../src/utils/prismaClient.js');
     const headers = { ...authHeader(), 'X-Forwarded-For': '192.0.2.204' };

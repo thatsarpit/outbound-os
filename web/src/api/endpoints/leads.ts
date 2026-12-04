@@ -19,6 +19,7 @@ export interface LeadFilters {
   whatsappConsent?: 'attested' | 'unrecorded'
   tier?: string
   source?: string
+  leadSource?: string
   tags?: string
   search?: string
   sortBy?: string
@@ -37,10 +38,17 @@ interface LeadListResponse {
   pages: number
 }
 
+interface LeadSourceOption {
+  value: string
+  label: string
+  count: number
+}
+
 export const leadsApi = {
   closeDeal: (leadId: number, dealValue: number) => api.patch(`/leads/${leadId}/deal`, { dealValue }),
   /** Distinct lead tags with counts, derived from the data rather than hardcoded. */
   getTags: () => api.get<{ tags: Array<{ tag: string; count: number }> }>('/leads/tags'),
+  getSources: () => api.get<Record<'indiaMart' | 'general' | 'other', LeadSourceOption[]>>('/leads/sources'),
   getCountries: () => api.get<{ countries: Array<{ country: string; count: number }> }>('/leads/countries'),
 
   getLeads: (filters: LeadFilters = {}) => {

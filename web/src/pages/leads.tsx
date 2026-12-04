@@ -76,11 +76,7 @@ const STATUS_OPTIONS = [
   { value: 'wa_unavailable', label: 'WA Unavailable' },
 ]
 
-/* Lead provenance. A lead's tags are the record of which batch or source it
-   came from, so tags are the way to see one source's leads as a set. Tags and
-   sources are free text, so both are humanised rather than looked up:
-   `csv_import` reads "Csv import" under CSS `capitalize`, which only touches
-   the first letter. A few built-in values get a hand-written label. */
+/* Free-form source and tag values need readable labels in the table and filters. */
 const humanise = (value: string) =>
   value.replace(/[_-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
 
@@ -159,6 +155,7 @@ export default function LeadsPage() {
     page: 1,
     limit: 25,
     status: searchParams.get('status') ?? '',
+    leadSource: searchParams.get('leadSource') ?? undefined,
     tags: '',
     search: '',
     sortBy: 'createdAt',
@@ -236,7 +233,8 @@ export default function LeadsPage() {
       setSearchParams(next, { replace: true })
     }
   }
-  const [showFilters, setShowFilters] = useState(false)
+  const [showFilters, setShowFilters] = useState(() => searchParams.has('leadSource'))
+  const [showTagFilter, setShowTagFilter] = useState(false)
   const [deleteConfirmLead, setDeleteConfirmLead] = useState<Lead | null>(null)
   const [campaignAudience, setCampaignAudience] = useState<WhatsAppCampaignAudience | null>(null)
 
@@ -249,10 +247,30 @@ export default function LeadsPage() {
   )
 
   const { data: tagData } = useQuery({
-    queryKey: ['lead-tags'],
+    queryKey: ['lead-tags', dashboardScope],
     queryFn: () => leadsApi.getTags(),
     staleTime: 300_000,
+    enabled: showFilters && (showTagFilter || Boolean(filters.tags)),
   })
+
+  const { data: sourceData, isError: sourceError } = useQuery({
+    queryKey: ['lead-sources', dashboardScope],
+    queryFn: () => leadsApi.getSources(),
+    staleTime: 60_000,
+    enabled: showFilters,
+  })
+  const sourceSections = [
+    { label: 'IndiaMART', options: sourceData?.indiaMart ?? [] },
+    { label: 'Main sources', options: sourceData?.general ?? [] },
+    { label: 'Other sources', options: sourceData?.other ?? [] },
+  ]
+  const selectedSource = filters.leadSource ?? (filters.source ? `source:${filters.source}` : '')
+  const routedSource = searchParams.get('leadSource')
+  useEffect(() => {
+    if (!routedSource) return
+    setFilters((current) => ({ ...current, source: undefined, leadSource: routedSource, page: 1 }))
+    setShowFilters(true)
+  }, [routedSource])
 
   const { data: countryData } = useQuery({
     queryKey: ['lead-countries'],
@@ -375,6 +393,7 @@ export default function LeadsPage() {
     filters.search ||
     filters.tier ||
     filters.source ||
+    filters.leadSource ||
     filters.tags ||
     filters.assignedToId,
   )
@@ -412,6 +431,7 @@ export default function LeadsPage() {
       search: '',
       tier: '',
       source: '',
+      leadSource: undefined,
       tags: '',
       assignedToId: undefined,
       page: 1,
@@ -1019,16 +1039,23 @@ export default function LeadsPage() {
             </select>
 
             <select
-              value={filters.tags ?? ''}
-              onChange={(e) => setFilters((f) => ({ ...f, tags: e.target.value, page: 1 }))}
+              value={selectedSource}
+              onChange={(e) => setFilters((f) => ({ ...f, source: undefined, leadSource: e.target.value || undefined, page: 1 }))}
               aria-label="Filter by source"
               className={filterSelectClass}
             >
-              <option value="">All sources</option>
-              {(tagData?.tags ?? []).map((t) => (
-                <option key={t.tag} value={t.tag}>
-                  {tagLabel(t.tag)} ({t.count})
-                </option>
+              <option value="">{sourceError ? 'Sources unavailable' : 'All sources'}</option>
+              {selectedSource && !sourceSections.some(({ options }) => options.some(({ value }) => value === selectedSource)) && (
+                <option value={selectedSource}>{sourceLabel(selectedSource.slice(selectedSource.indexOf(':') + 1))}</option>
+              )}
+              {sourceSections.filter(({ options }) => options.length > 0).map(({ label, options }) => (
+                <optgroup key={label} label={label}>
+                  {options.map(({ value, label: name, count }) => (
+                    <option key={value} value={value}>
+                      {value === `source:${name}` ? sourceLabel(name) : name} ({count.toLocaleString()})
+                    </option>
+                  ))}
+                </optgroup>
               ))}
             </select>
 
@@ -1064,6 +1091,28 @@ export default function LeadsPage() {
               </button>
             )}
           </div>
+          <details
+            className="mt-3 text-sm text-text-secondary"
+            onToggle={(event) => setShowTagFilter(event.currentTarget.open)}
+          >
+            <summary className="w-fit cursor-pointer select-none hover:text-text-primary">
+              {filters.tags ? `Tag · ${tagLabel(filters.tags)}` : 'Filter by tag'}
+            </summary>
+            <select
+              aria-label="Filter by tag"
+              className={cn(filterSelectClass, 'mt-2 sm:max-w-xs')}
+              value={filters.tags ?? ''}
+              onChange={(e) => setFilters((f) => ({ ...f, tags: e.target.value, page: 1 }))}
+            >
+              <option value="">All tags</option>
+              {filters.tags && !tagData?.tags.some(({ tag }) => tag === filters.tags) && (
+                <option value={filters.tags}>{tagLabel(filters.tags)}</option>
+              )}
+              {(tagData?.tags ?? []).map(({ tag, count }) => (
+                <option key={tag} value={tag}>{tagLabel(tag)} ({count.toLocaleString()})</option>
+              ))}
+            </select>
+          </details>
         </div>
       )}
 

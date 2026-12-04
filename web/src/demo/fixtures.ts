@@ -144,6 +144,7 @@ const FIXTURE_LEADS = [
 
 /* The rest of the sample pipeline: enough leads that every stage, tier,
    source and a spread of countries show up, sized like a small team's week. */
+const sampleIndiaMartSource = 'indiamart_live_sample'
 const MORE_LEADS: Array<
   [string, string, string, string, string, string, string, string, number, string, boolean]
 > = [
@@ -421,6 +422,32 @@ const MORE_LEADS: Array<
     'jack@southerncross.example',
     false,
   ],
+  [
+    'Tessa Mensah',
+    'Harbour Fasteners',
+    'Ghana',
+    'Anchor bolts',
+    '12,000 units',
+    'paused',
+    'WARM',
+    sampleIndiaMartSource,
+    48,
+    'tessa@harbour-fasteners.example',
+    false,
+  ],
+  [
+    'Samira Patel',
+    'Cornerstone Hardware',
+    'India',
+    'Cable glands',
+    '6,000 pcs',
+    'new',
+    'HOT',
+    sampleIndiaMartSource,
+    75,
+    'samira@cornerstone-hardware.example',
+    true,
+  ],
 ]
 const DIAL: Record<string, string> = {
   India: '91',
@@ -487,6 +514,18 @@ function fixtureWhatsAppOptedIn(lead: (typeof FIXTURE_LEADS)[number]) {
   return lead.isOnWhatsApp !== false && lead.id % 3 !== 0
 }
 
+function fixtureSourceMatches(lead: (typeof FIXTURE_LEADS)[number], value: string | null) {
+  if (!value) return true
+  if (value === `history:${sampleIndiaMartSource}`) return lead.source === sampleIndiaMartSource && lead.status === 'paused'
+  if (value === 'group:file-imports') return /[_-]import$/.test(lead.source)
+  if (value === 'group:direct') return /^(manual|website|browser_chat_widget)$|_inbound$/.test(lead.source)
+  return value === `source:${lead.source}`
+}
+
+function sampleSourceOption(value: string, label: string) {
+  return { value, label, count: FIXTURE_LEADS.filter(lead => fixtureSourceMatches(lead, value)).length }
+}
+
 function fixtureLeadMatchesFilters(lead: (typeof FIXTURE_LEADS)[number], params: URLSearchParams) {
   const status = params.get('status')
   const history = params.get('outreachHistory')
@@ -502,6 +541,7 @@ function fixtureLeadMatchesFilters(lead: (typeof FIXTURE_LEADS)[number], params:
   return (!status || status === 'all' || (status === 'wa_unavailable' ? lead.isOnWhatsApp === false : lead.status === status)) &&
     (!country || country === lead.country) &&
     (!source || source === lead.source) &&
+    fixtureSourceMatches(lead, params.get('leadSource')) &&
     (!history || (history === 'never_attempted' ? !attempted : accepted === (history === 'accepted'))) &&
     (!availability ||
       (availability === 'available' && lead.isOnWhatsApp === true) ||
@@ -1083,6 +1123,22 @@ const FIXTURE_RESPONSES: Array<[RegExp, FixtureValue]> = [
         { tag: 'repeat-buyer', count: 64 },
         { tag: 'export', count: 203 },
       ],
+    },
+  ],
+  [
+    /\/leads\/sources$/,
+    {
+      indiaMart: [
+        sampleSourceOption(`source:${sampleIndiaMartSource}`, 'IndiaMART · Sample seller'),
+        sampleSourceOption(`history:${sampleIndiaMartSource}`, 'IndiaMART · Sample seller · imported history'),
+      ],
+      general: [
+        sampleSourceOption('group:file-imports', 'File imports'),
+        sampleSourceOption('group:direct', 'Direct and website'),
+      ],
+      other: [...new Set(FIXTURE_LEADS.map(lead => lead.source))]
+        .filter(source => source !== sampleIndiaMartSource && !/[_-]import$|^(manual|website|browser_chat_widget)$|_inbound$/.test(source))
+        .map(source => sampleSourceOption(`source:${source}`, source)),
     },
   ],
   [
