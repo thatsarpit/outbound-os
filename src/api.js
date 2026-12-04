@@ -24,7 +24,6 @@ import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
-import cookieParser from 'cookie-parser';
 import path from 'path';
 import multer from 'multer';
 import { fileURLToPath } from 'url';
@@ -578,7 +577,6 @@ app.use(cors({
   },
   credentials: true,
 }));
-app.use(cookieParser());
 app.use('/api', browserMutationGuard(ALLOWED_ORIGINS));
 // Sign-in configuration is public. Serve it before Clerk inspects the browser's
 // session so an expired cookie cannot delay or redirect startup.

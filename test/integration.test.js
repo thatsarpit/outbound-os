@@ -4171,6 +4171,15 @@ describe('MCP dashboard connection setup', () => {
 });
 
 describe('Audit workflow repairs', () => {
+  test('campaign writes reject cross-origin browser cookies before reading campaign data', async () => {
+    const response = await request('POST', '/api/campaigns/whatsapp-audience', {
+      headers: { Cookie: '__session=fixture', Origin: 'https://untrusted.example.test', 'X-Forwarded-For': '192.0.2.205' },
+      body: {},
+    });
+    assert.equal(response.status, 403);
+    assert.match(response.body.error, /trusted origin/);
+  });
+
   test('explicit lead pause and resume preserve sales state and record the reason', async () => {
     const { default: db } = await import('../src/utils/prismaClient.js');
     const lead = await db.lead.create({ data: { name: 'Pause stage fixture', mobile: 'no-phone:stage-pause', status: 'engaged' } });
