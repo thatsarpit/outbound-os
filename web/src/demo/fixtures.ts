@@ -2375,7 +2375,10 @@ function previewFixtureWhatsApp(input: WhatsAppCampaignPreviewInput): WhatsAppCa
     seen.add(destination)
     eligible.push({
       id: lead.id, name: lead.name, country: lead.country, mobile: lead.mobile,
-      previewBody: template.body.replace(/\{\{(\d+)\}\}/g, (_match, index) => mapping[Number(index) - 1]),
+      previewBody: [
+        template.body.replace(/\{\{(\d+)\}\}/g, (_match, index) => mapping[Number(index) - 1]),
+        template.footer,
+      ].filter(Boolean).join('\n\n'),
     })
   }
   return {
