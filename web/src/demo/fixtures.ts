@@ -581,7 +581,7 @@ function sampleLeadSelection(selection: BulkLeadSelection) {
 
 function sampleLeadsCsv(leads: typeof FIXTURE_LEADS) {
   const fields = ['name', 'company', 'mobile', 'email', 'country', 'product', 'source', 'status'] as const
-  const rows = leads.map(lead => fields.map(key => `"${String(lead[key] ?? '').replaceAll('"', '""')}"`).join(','))
+  const rows = leads.map(lead => fields.map(key => `"${String(lead[key] ?? '').replace(/"/g, '""')}"`).join(','))
   return new Response([fields.join(','), ...rows].join('\n'), {
     headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="outbound-os-leads.csv"' },
   })
