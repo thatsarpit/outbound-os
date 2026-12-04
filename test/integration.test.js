@@ -4303,6 +4303,10 @@ describe('Audit workflow repairs', () => {
         leadId: lead.id, channel: 'whatsapp', direction: 'outbound', content: 'Fixture queued message',
         automationKey: 'consent-fixture-whatsapp', status: 'queued',
       } });
+      const followUp = await db.message.create({ data: {
+        leadId: lead.id, channel: 'whatsapp', direction: 'outbound', content: 'Fixture older follow-up',
+        status: 'queued', scheduledAt: new Date(Date.now() + 3600_000),
+      } });
       assert.equal((await request('GET', path, { headers: { 'X-Forwarded-For': '192.0.2.202' } })).status, 401);
       assert.equal((await request('GET', path, { headers })).body.status, 'attested');
       assert.equal((await patch('opted_out', 'attested', ' ')).status, 400);
@@ -4310,6 +4314,7 @@ describe('Audit workflow repairs', () => {
       assert.equal(optOut.status, 200);
       assert.equal(optOut.body.status, 'opted_out');
       assert.equal((await db.message.findUnique({ where: { id: message.id } })).status, 'cancelled');
+      assert.equal((await db.message.findUnique({ where: { id: followUp.id } })).status, 'cancelled');
       assert.ok((await suppressedWhatsAppLeads(db, [lead.id])).has(lead.id));
       const filtered = await request('GET', '/api/leads?source=consent-fixture&whatsappConsent=opted_out', { headers });
       assert.deepEqual(filtered.body.leads.map(item => item.id), [lead.id]);

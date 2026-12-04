@@ -64,8 +64,11 @@ router.patch(path, requireRole('manager'), async (req, res) => {
       const tags = editWhatsAppConsentTags(current.tags, status);
       await tx.lead.update({ where: { id: current.id }, data: { tags } });
       // Queued first touch and follow-ups must not come back after a later edit.
-      if (status === 'opted_out') await tx.message.updateMany({
-        where: { leadId: current.id, direction: 'outbound', channel: 'whatsapp', status: { in: ['pending', 'queued'] }, automationKey: { not: null } },
+      if (status === 'opted_out' || previous === 'opted_out') await tx.message.updateMany({
+        where: { leadId: current.id, direction: 'outbound', channel: 'whatsapp', OR: [
+          { status: { in: ['pending', 'queued'] } },
+          { status: 'sending', providerStatusReason: 'whatsapp_preparing' },
+        ] },
         data: { status: 'cancelled', providerStatusReason: 'whatsapp_marketing_opted_out' },
       });
       await tx.activityLog.create({ data: {
