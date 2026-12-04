@@ -4268,6 +4268,21 @@ describe('Audit workflow repairs', () => {
       assert.equal(history.status, 200);
       assert.deepEqual(history.body.leads.map(lead => lead.id).sort(), [leads[0].id, leads[4].id].sort());
       assert.equal((await list(`source:${slug}`)).body.total, 5);
+      const exportedHistory = await request('POST', '/api/leads/export', { headers, body: {
+        selection: { filters: { leadSource: `history:${slug}`, page: 1, limit: 1 }, excludedLeadIds: [leads[4].id] },
+      } });
+      assert.equal(exportedHistory.status, 200);
+      assert.match(exportedHistory.headers['content-type'], /text\/csv/);
+      assert.match(exportedHistory.headers['content-disposition'], /attachment/);
+      assert.equal(String(exportedHistory.body).split('\n').length, 2);
+      assert.ok(String(exportedHistory.body).split('\n')[1].startsWith(leads[0].id + ','));
+      const picked = await request('POST', '/api/leads/export', { headers, body: { selection: { leadIds: [leads[1].id] } } });
+      assert.equal(picked.status, 200);
+      assert.ok(String(picked.body).split('\n')[1].startsWith(leads[1].id + ','));
+      const fullCsv = await request('GET', '/api/export/csv', { headers });
+      assert.equal(fullCsv.status, 200);
+      assert.match(fullCsv.headers['content-type'], /text\/csv/);
+      assert.ok(String(fullCsv.body).split('\n').length > sources.length);
       assert.deepEqual((await list('group:indiamart-imports')).body.leads.map(lead => lead.id), [leads[5].id]);
       assert.deepEqual((await list('group:file-imports')).body.leads.map(lead => lead.id), [leads[6].id]);
       assert.equal((await list('group:unknown')).status, 400);
@@ -4336,6 +4351,58 @@ describe('Audit workflow repairs', () => {
     } finally {
       await db.activityLog.deleteMany({ where: { leadId: lead.id } });
       await db.lead.delete({ where: { id: lead.id } });
+    }
+  });
+
+  test('bulk review protects opt-outs, excludes unchecked leads and rejects a stale delete selection', async () => {
+    const { default: db } = await import('../src/utils/prismaClient.js');
+    const headers = { ...authHeader(), 'X-Forwarded-For': '198.51.100.219' };
+    const source = 'bulk-edit-fixture';
+    const add = (index, extra = {}) => db.lead.create({ data: {
+      name: 'Bulk edit fixture ' + index, source, mobile: 'no-phone:bulk-edit:' + index, ...extra,
+    } });
+    const [changeable, refused, omitted] = await Promise.all([
+      add(1), add(2, { tags: 'whatsapp_opted_out' }), add(3),
+    ]);
+    const selection = { filters: { source, page: 1, limit: 1 }, excludedLeadIds: [omitted.id] };
+    const preview = change => request('POST', '/api/leads/bulk-edit/preview', { headers, body: { selection, change } });
+    const apply = (change, token, confirmation) => request('POST', '/api/leads/bulk-edit', {
+      headers, body: { selection, change, token, confirmation },
+    });
+    try {
+      const statusChange = { action: 'status', value: 'engaged' };
+      const stage = await preview(statusChange);
+      assert.equal(stage.status, 200);
+      assert.equal(stage.body.selected, 2, 'the review ignores list pagination');
+      assert.equal((await apply(statusChange, stage.body.token)).body.updated, 2);
+      assert.equal((await db.lead.findUnique({ where: { id: omitted.id } })).status, 'new');
+      const consentChange = { action: 'consent', value: 'attested', reason: 'Recorded in the fixture signup form.' };
+      const consent = await preview(consentChange);
+      assert.equal(consent.body.affected, 1);
+      assert.deepEqual(consent.body.skipped, [{ reason: 'Existing WhatsApp opt-out', count: 1 }]);
+      assert.equal((await apply(consentChange, consent.body.token)).body.updated, 1);
+      assert.equal((await db.lead.findUnique({ where: { id: refused.id } })).tags, 'whatsapp_opted_out');
+      const remove = { action: 'delete' };
+      const initial = await preview(remove);
+      assert.equal(initial.body.affected, 1);
+      assert.equal((await apply(remove, initial.body.token, '')).status, 400);
+      const addedLater = await add(4);
+      assert.equal((await apply(remove, initial.body.token, 'DELETE 1')).status, 409);
+      assert.ok(await db.lead.findUnique({ where: { id: changeable.id } }));
+      const reviewed = await preview(remove);
+      assert.deepEqual(reviewed.body.samples.map(item => item.id), [changeable.id, addedLater.id]);
+      await db.message.create({ data: {
+        leadId: changeable.id, channel: 'whatsapp', direction: 'inbound', content: 'Fixture conversation', status: 'received',
+      } });
+      assert.equal((await apply(remove, reviewed.body.token, 'DELETE 2')).body.updated, 2);
+      assert.equal(await db.message.count({ where: { leadId: changeable.id } }), 0);
+      assert.ok(await db.lead.findUnique({ where: { id: refused.id } }));
+      assert.ok(await db.lead.findUnique({ where: { id: omitted.id } }));
+    } finally {
+      await db.activityLog.deleteMany({ where: { OR: [
+        { leadId: { in: [changeable.id, refused.id, omitted.id] } }, { type: 'lead_bulk_edit' },
+      ] } });
+      await db.lead.deleteMany({ where: { source } });
     }
   });
 

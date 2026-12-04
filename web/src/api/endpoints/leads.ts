@@ -54,6 +54,22 @@ export interface WhatsAppConsentRecord {
   reason: string | null
 }
 
+export type BulkLeadSelection = { leadIds: number[] } | { filters: LeadFilters; excludedLeadIds: number[] }
+export type BulkLeadAction = 'pause' | 'resume' | 'status' | 'assign' | 'consent' | 'tag' | 'untag' | 'delete'
+export interface BulkLeadChange {
+  action: BulkLeadAction
+  value?: string | null
+  reason?: string
+}
+export interface BulkLeadReview {
+  selected: number
+  affected: number
+  unchanged: number
+  token: string
+  samples: { id: number; name: string }[]
+  skipped: { reason: string; count: number }[]
+}
+
 export const leadsApi = {
   closeDeal: (leadId: number, dealValue: number) => api.patch(`/leads/${leadId}/deal`, { dealValue }),
   /** Distinct lead tags with counts, derived from the data rather than hardcoded. */
@@ -87,6 +103,10 @@ export const leadsApi = {
   getWhatsAppConsent: (id: number) => api.get<WhatsAppConsentRecord>(`/leads/${id}/whatsapp-consent`),
   updateWhatsAppConsent: (id: number, data: { status: WhatsAppConsentStatus; expectedStatus: WhatsAppConsentStatus; reason: string }) =>
     api.patch<WhatsAppConsentRecord>(`/leads/${id}/whatsapp-consent`, data),
+  reviewBulkEdit: (selection: BulkLeadSelection, change: BulkLeadChange) =>
+    api.post<BulkLeadReview>('/leads/bulk-edit/preview', { selection, change }),
+  applyBulkEdit: (selection: BulkLeadSelection, change: BulkLeadChange, token: string, confirmation: string) =>
+    api.post<{ updated: number }>('/leads/bulk-edit', { selection, change, token, confirmation }),
 
   getLeadMessages: (id: number) => api.get<Message[]>(`/leads/${id}/messages`),
 

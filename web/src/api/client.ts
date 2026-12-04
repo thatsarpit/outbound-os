@@ -86,12 +86,16 @@ export async function apiFetch<T>(endpoint: string, options: RequestInit = {}): 
 }
 
 /** A file behind authentication, as a Blob (images, voice notes, PDFs). */
-export async function apiFetchBlob(endpoint: string, signal?: AbortSignal): Promise<Blob> {
+export async function apiFetchBlob(endpoint: string, signal?: AbortSignal, postBody?: unknown): Promise<Blob> {
   const token = await getSessionToken()
   const response = await fetch(`${workspaceApiPath(endpoint)}`, {
     signal,
+    ...(postBody !== undefined && { method: 'POST', body: JSON.stringify(postBody) }),
     cache: 'no-store',
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    headers: {
+      ...(token && { Authorization: `Bearer ${token}` }),
+      ...(postBody !== undefined && { 'Content-Type': 'application/json' }),
+    },
   })
   if (!response.ok) {
     const error = (await response.json().catch(() => null)) as ApiError | null

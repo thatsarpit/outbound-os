@@ -3,11 +3,11 @@ import { requireRole } from '../auth/index.js';
 import { leadListScope } from '../services/leadListFilters.js';
 import { suppressedWhatsAppLeads } from '../services/whatsappSuppression.js';
 import { editWhatsAppConsentTags, hasGlobalOptOut, whatsappConsentStatus } from '../utils/whatsappConsent.js';
+import { cancelQueuedWhatsApp, consentAudit, whatsappConsentAuditType } from '../services/leadWhatsAppConsent.js';
 import prisma from '../utils/prismaClient.js';
 
 const router = Router();
 const types = ['unrecorded', 'attested', 'opted_out'];
-const auditType = 'whatsapp_consent_updated';
 const path = '/leads/:id/whatsapp-consent';
 const fail = (statusCode, message) => Object.assign(new Error(message), { statusCode });
 
@@ -25,7 +25,7 @@ async function consentDetails(db, lead) {
   const [provider, last] = await Promise.all([
     suppressedWhatsAppLeads(db, [lead.id], null, { includeWorkspaceOptOut: false }),
     db.activityLog.findFirst({
-      where: { leadId: lead.id, type: auditType }, orderBy: { id: 'desc' },
+      where: { leadId: lead.id, type: whatsappConsentAuditType }, orderBy: { id: 'desc' },
       select: { createdAt: true, meta: true },
     }),
   ]);
@@ -64,17 +64,8 @@ router.patch(path, requireRole('manager'), async (req, res) => {
       const tags = editWhatsAppConsentTags(current.tags, status);
       await tx.lead.update({ where: { id: current.id }, data: { tags } });
       // Queued first touch and follow-ups must not come back after a later edit.
-      if (status === 'opted_out' || previous === 'opted_out') await tx.message.updateMany({
-        where: { leadId: current.id, direction: 'outbound', channel: 'whatsapp', OR: [
-          { status: { in: ['pending', 'queued'] } },
-          { status: 'sending', providerStatusReason: 'whatsapp_preparing' },
-        ] },
-        data: { status: 'cancelled', providerStatusReason: 'whatsapp_marketing_opted_out' },
-      });
-      await tx.activityLog.create({ data: {
-        leadId: current.id, type: auditType, message: 'WhatsApp consent updated',
-        meta: JSON.stringify({ actorId: req.user.id, from: previous, to: status, reason }),
-      } });
+      if (status === 'opted_out' || previous === 'opted_out') await cancelQueuedWhatsApp(tx, [current.id]);
+      await tx.activityLog.create({ data: consentAudit(current.id, req.user, previous, status, reason) });
       return { ...current, tags };
     });
     res.set('Cache-Control', 'private, no-store').json(await consentDetails(prisma, lead));

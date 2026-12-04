@@ -171,7 +171,7 @@ export async function leadListCountries(db, req, poolId) {
  */
 export async function leadListWhere(db, req, filters = req.query) {
   const {
-    status, search, minScore, maxScore, source, leadSource, tags, engagement, outreachHistory, country,
+    status, search, minScore, maxScore, source, leadSource, tags, engagement, outreachHistory, country, tier,
     dateFrom, dateTo, assignedToId, assignedMemberKey, scope, poolId, originSupplierId,
     hasQueuedMessages, whatsappAvailability, whatsappConsent,
   } = filters;
@@ -192,6 +192,7 @@ export async function leadListWhere(db, req, filters = req.query) {
     clauses.push(status === 'wa_unavailable' ? { isOnWhatsApp: false } : { status });
   }
   if (source) clauses.push({ source });
+  if (tier) clauses.push({ leadTier: tier });
   if (leadSource !== undefined && leadSource !== '') clauses.push(sourceSelection(leadSource));
   if (originSupplierId) clauses.push({ originSupplierId: positiveId(originSupplierId, 'Invalid supplier.') });
   if (engagement) clauses.push({ engagementLevel: engagement });

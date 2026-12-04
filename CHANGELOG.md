@@ -6,6 +6,13 @@ include breaking changes, and they are called out here.
 
 ## [Unreleased]
 
+## [0.6.8] — 5 December 2026
+
+- Review and apply bulk lead changes across all selected pages. Edit consent,
+  status, tags, and ownership, pause or resume outreach, and confirm deletions.
+- Export selected or filtered leads to CSV and download the full workspace
+  roster from Import Leads.
+
 ## [0.6.7] — 4 December 2026
 
 - Open keyboard shortcut help from the account menu and keep shortcuts out of

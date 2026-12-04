@@ -1,6 +1,5 @@
-import { workspaceApiPath } from '@/lib/workspace-path'
 import { invalidateLeadSurfaceQueries } from '@/lib/lead-automation'
-import { getSessionToken } from '@/stores/auth-store'
+import { downloadLeadsCsv } from '@/lib/download-leads-csv'
 import { useState, useRef } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { importApi, type CsvPreview } from '@/api/endpoints/import'
@@ -68,6 +67,7 @@ export default function ImportPage() {
   const [uploading, setUploading] = useState(false)
   const [preview, setPreview] = useState<{ file: File; data: CsvPreview } | null>(null)
   const [exportError, setExportError] = useState<string | null>(null)
+  const [exporting, setExporting] = useState(false)
   const [lastResult, setLastResult] = useState<ImportResult | null>(null)
   const [dragOver, setDragOver] = useState(false)
 
@@ -167,21 +167,13 @@ export default function ImportPage() {
 
   const exportLeads = async () => {
     setExportError(null)
+    setExporting(true)
     try {
-      const token = await getSessionToken()
-      const res = await fetch(workspaceApiPath('/export/csv'), {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-      })
-      if (!res.ok) throw new Error('Export failed with status: ' + res.status)
-      const blob = await res.blob()
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = 'outbound-os-leads.csv'
-      a.click()
-      URL.revokeObjectURL(url)
+      await downloadLeadsCsv()
     } catch (err) {
       setExportError((err as Error).message || 'Export failed')
+    } finally {
+      setExporting(false)
     }
   }
 
@@ -346,12 +338,11 @@ export default function ImportPage() {
             <p className="mt-1 text-sm text-text-muted">
               Download a clean CSV snapshot for offline review or handoff.
             </p>
-            <p className="mt-3 text-xs text-text-muted">
-              Exports the current lead roster in the same shape operators expect during import.
-            </p>
           </div>
           <Button
             onClick={exportLeads}
+            pending={exporting}
+            pendingLabel="Preparing CSV…"
             className="mt-5"
             leftIcon={<Download className="w-4 h-4" />}
           >

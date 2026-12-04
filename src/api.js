@@ -9,6 +9,8 @@ import { isOutreachPaused } from './services/outreachPause.js';
 import { campaignLaunchReview } from './services/campaignLaunchReview.js';
 import { changeLeadPause } from './services/leadOutreachPause.js';
 import whatsappConsentRoutes from './routes/whatsappConsent.js';
+import bulkLeadEditRoutes from './routes/bulkLeadEdits.js';
+import leadExportRoutes from './routes/leadExports.js';
 import { protectsWhatsAppConsent } from './utils/whatsappConsent.js';
 import { tokenizeLeadTags } from './utils/campaignAudience.js';
 import messageActionRoutes from './routes/messageActions.js';
@@ -82,7 +84,7 @@ import whatsappManager from './services/whatsapp.js';
 import composer from './services/messageComposer.js';
 import leadScorer from './services/leadScorer.js';
 import csvImporter from './services/csvImporter.js';
-import csvExporter from './services/csvExporter.js';
+import { leadsToCsv } from './utils/leadCsv.js';
 import campaignEngine from './services/campaignEngine.js';
 import { campaignInput } from './services/campaignInput.js';
 import { leadListCountries, leadListOrder, leadListScope, leadListWhere, leadSourceOptions } from './services/leadListFilters.js';
@@ -998,6 +1000,8 @@ app.use('/api/whatsapp', whatsappTemplateRoutes);
 app.use('/api', dashboardPreferenceRoutes);
 app.use('/api', leadFollowupRoutes);
 app.use('/api', whatsappConsentRoutes);
+app.use('/api', bulkLeadEditRoutes);
+app.use('/api', leadExportRoutes);
 
 // Self-service profile/password used to be hand-rolled here; Clerk's own
 // <UserProfile/> replaces it — see web/src/pages/account.tsx.
@@ -2406,17 +2410,8 @@ app.post('/api/leads/bulk', requireRole('manager'), async (req, res) => {
 
       case 'export': {
         const leads = await prisma.lead.findMany({ where: { id: { in: intIds } } });
-        const headers = ['id', 'name', 'company', 'mobile', 'email', 'country', 'product', 'quantity', 'status', 'score', 'leadTier', 'source', 'tags', 'notes', 'createdAt'];
-        const rows = leads.map((l) =>
-          headers.map((h) => {
-            const v = l[h] == null ? '' : String(l[h]);
-            return v.includes(',') || v.includes('"') ? `"${v.replace(/"/g, '""')}"` : v;
-          }).join(',')
-        );
-        const csv = [headers.join(','), ...rows].join('\n');
-        res.setHeader('Content-Type', 'text/csv');
-        res.setHeader('Content-Disposition', 'attachment; filename="leads-export.csv"');
-        return res.send(csv);
+        res.set('Cache-Control', 'private, no-store');
+        return res.attachment('leads-export.csv').type('text/csv').send(leadsToCsv(leads));
       }
 
       default:
@@ -2431,17 +2426,6 @@ app.get('/api/import/batches', async (req, res) => {
   try {
     const batches = await csvImporter.getBatches();
     res.json(batches);
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-});
-
-app.get('/api/export/csv', requireRole('manager'), async (req, res) => {
-  try {
-    const csvString = await csvExporter.exportLeads(req.query);
-    res.setHeader('Content-Type', 'text/csv');
-    res.setHeader('Content-Disposition', 'attachment; filename=leads-export.csv');
-    res.send(csvString);
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
