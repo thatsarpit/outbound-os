@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, ArrowRight, MessageSquare, Users } from 'lucide-react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { ApiClientError } from '@/api/client'
 import {
   campaignsApi,
@@ -76,6 +76,9 @@ export function WhatsAppCampaignComposer({
   onCreated?: (id: number) => void
 }) {
   const client = useQueryClient()
+  const { pathname } = useLocation()
+  const settingsFormId = useId()
+  const nameInput = useRef<HTMLInputElement>(null)
   const dashboardScope = useAuthStore((state) => state.dashboardScope)
   const [name, setName] = useState('')
   const [senderId, setSenderId] = useState<number | null>(null)
@@ -105,10 +108,25 @@ export function WhatsAppCampaignComposer({
   const mapped = template?.bodyVariables.map((key) => parameters[key]) ?? []
   const limitValue = limit === '' ? undefined : Number(limit)
   const limitValid = limitValue === undefined ||
-    (Number.isSafeInteger(limitValue) && limitValue >= 1 && limitValue <= 10_000)
-  const ready = Boolean(name.trim() && sender && supported && limitValid &&
-    !('leadIds' in selection && selection.leadIds.length === 0) &&
-    mapped.every((value) => value && (!('text' in value) || value.text.trim())))
+    (/^\d+$/.test(limit) && Number.isSafeInteger(limitValue) && limitValue >= 1 && limitValue <= 10_000)
+  const hasSelection = !('leadIds' in selection) || selection.leadIds.length > 0
+  const hasRemovedRecipients = 'leadIds' in audience && 'leadIds' in selection
+    ? selection.leadIds.length < audience.leadIds.length
+    : 'filters' in audience && 'filters' in selection &&
+      (selection.excludedLeadIds?.length ?? 0) > (audience.excludedLeadIds?.length ?? 0)
+  const missingVariable = template?.bodyVariables.find((key) => {
+    const parameter = parameters[key]
+    return !parameter || ('text' in parameter && !parameter.text.trim())
+  })
+  const setupHint = !hasSelection ? 'Restore the original selection to review recipients.'
+    : !name.trim() ? 'Enter a campaign name.'
+    : !sender ? 'Choose a WhatsApp sender.'
+    : !template ? 'Choose an approved template.'
+    : !supported ? 'Choose a supported text template.'
+    : missingVariable ? `Fill in variable ${missingVariable}.`
+    : !limitValid ? 'Correct the recipient limit.'
+    : null
+  const ready = setupHint === null
 
   const preview = useMutation({
     mutationFn: async (input: WhatsAppCampaignPreviewInput) => {
@@ -157,7 +175,7 @@ export function WhatsAppCampaignComposer({
   })
 
   const reviewAudience = () => {
-    if (!sender || !template || !ready) return
+    if (!sender || !template || !ready || preview.isPending) return
     preview.mutate({
       audience: selection,
       limit: limitValue,
@@ -189,13 +207,15 @@ export function WhatsAppCampaignComposer({
     save.reset()
     preview.reset()
     setReview(null)
+    // Moving between steps removes the previously focused button.
+    requestAnimationFrame(() => nameInput.current?.focus())
   }
   const canSave = Boolean(review && review.result.eligibleCount > 0 && !preview.isError &&
     !(save.error instanceof ApiClientError && save.error.status === 409))
   const title = campaign ? 'Campaign launch' : review ? 'Review recipients' : 'Create WhatsApp campaign'
   const description = campaign ? name.trim() : review
     ? 'Check who will receive the message and how it will read.'
-    : 'Choose an approved template and how to fill its variables.'
+    : 'Name the campaign, choose an approved template, and fill in its variables.'
   const busy = preview.isPending || save.isPending
 
   return (
@@ -238,16 +258,25 @@ export function WhatsAppCampaignComposer({
               removeRecipient={removeRecipient}
             />
           ) : (
-            <>
+            <form id={settingsFormId} className="space-y-4" onSubmit={(event) => {
+              event.preventDefault()
+              reviewAudience()
+            }}>
               <p className="flex items-center gap-2 rounded-md border border-border bg-surface-raised px-3 py-2 text-sm text-text-secondary">
                 <Users aria-hidden="true" className="h-4 w-4 shrink-0" />
                 {'leadIds' in selection
                   ? `${formatCount(selection.leadIds.length)} selected ${selection.leadIds.length === 1 ? 'lead' : 'leads'}`
                   : 'All leads matching your selection filters'}
               </p>
+              {hasRemovedRecipients && (
+                <Button size="sm" variant="secondary" disabled={busy} onClick={() => setSelection(audience)}>
+                  Restore original selection
+                </Button>
+              )}
               <fieldset className="grid gap-4 sm:grid-cols-2" disabled={busy}>
-                <Input label="Campaign name" placeholder="e.g. UK customer follow-up" value={name}
-                  maxLength={120} onChange={(event) => setName(event.target.value)} required />
+                <Input ref={nameInput} label="Campaign name" placeholder="e.g. UK customer follow-up" value={name}
+                  autoComplete="off"
+                  maxLength={200} onChange={(event) => setName(event.currentTarget.value)} required />
                 <label className="block space-y-1.5 text-sm font-medium text-text-secondary">
                   <span>WhatsApp sender</span>
                   <select className={inputClass} value={sender?.id ?? ''} onChange={(event) => {
@@ -284,7 +313,11 @@ export function WhatsAppCampaignComposer({
                   <p className="text-sm text-text-muted sm:col-span-2">This sender has no approved templates.</p>
                 )}
                 {template && (
-                  <section aria-label="Approved message" className="space-y-3 sm:col-span-2">
+                  <section aria-label="Approved template preview" className="space-y-3 sm:col-span-2">
+                    <div className="space-y-1">
+                      <h3 className="text-sm font-medium">Approved template preview</h3>
+                      <p className="text-xs text-text-muted">Approved wording is read-only. Use the fields below to fill in the numbered variables.</p>
+                    </div>
                     <MessagePreview body={template.body} footer={template.footer} />
                     {!supported && (
                       <p className="text-sm text-warning">Choose a text template with numbered body variables. This template has components this campaign can’t send.</p>
@@ -295,7 +328,7 @@ export function WhatsAppCampaignComposer({
                       return (
                         <div key={variable} className="grid gap-2 sm:grid-cols-2 sm:items-end">
                           <label className="block space-y-1.5 text-sm font-medium text-text-secondary">
-                            <span>Variable {variable}</span>
+                            <span>Variable {variable} · {'{{'}{variable}{'}}'}</span>
                             <select className={inputClass} value={value} onChange={(event) => {
                               const next = event.target.value
                               setParameters((current) => {
@@ -311,8 +344,11 @@ export function WhatsAppCampaignComposer({
                             </select>
                           </label>
                           {parameter && 'text' in parameter && (
-                            <Input label={`Text for variable ${variable}`} value={parameter.text} maxLength={1000}
-                              onChange={(event) => setParameters((current) => ({ ...current, [variable]: { text: event.target.value } }))}
+                            <Input label={`Text for variable ${variable}`} value={parameter.text} maxLength={1000} required
+                              onChange={(event) => {
+                                const text = event.currentTarget.value
+                                setParameters((current) => ({ ...current, [variable]: { text } }))
+                              }}
                             />
                           )}
                         </div>
@@ -320,12 +356,12 @@ export function WhatsAppCampaignComposer({
                     })}
                   </section>
                 )}
-                <Input label="Maximum recipients" type="number" min={1} max={10_000} step={1}
+                <Input label="Maximum recipients" type="text" inputMode="numeric"
                   placeholder="All eligible" value={limit} onChange={(event) => setLimit(event.target.value)}
                   error={limitValid ? undefined : 'Enter a whole number between 1 and 10,000.'}
                 />
               </fieldset>
-            </>
+            </form>
           )}
           {preview.isPending && <LoadingState label="Checking the selected recipients…" />}
           {(preview.error || save.error) && (
@@ -333,10 +369,13 @@ export function WhatsAppCampaignComposer({
           )}
         </DialogBody>
         <DialogFooter className="shrink-0">
+          {!review && !campaign && setupHint && (
+            <p className="mr-auto self-center text-xs text-text-muted">{setupHint}</p>
+          )}
           <Button variant="ghost" onClick={onClose} disabled={busy}>{campaign ? 'Close' : 'Cancel'}</Button>
           {campaign ? (
             <Button asChild>
-              <Link to={`/campaigns?id=${campaign.id}`} onClick={onClose}>View campaign</Link>
+              <Link to={`${pathname.startsWith('/dev/shell/') ? '/dev/shell' : ''}/campaigns?id=${campaign.id}`} onClick={onClose}>View campaign</Link>
             </Button>
           ) : review ? (
             <>
@@ -346,7 +385,7 @@ export function WhatsAppCampaignComposer({
                 onClick={() => save.mutate(review)}>Save draft and choose launch</Button>
             </>
           ) : (
-            <Button disabled={!ready || busy} pending={preview.isPending} onClick={reviewAudience}
+            <Button type="submit" form={settingsFormId} disabled={!ready || busy} pending={preview.isPending}
               rightIcon={<ArrowRight aria-hidden="true" className="h-4 w-4" />}>
               Review recipients
             </Button>
@@ -377,7 +416,7 @@ function AudienceReview({
   busy: boolean
   removeRecipient: (id: number) => void
 }) {
-  const { selectedCount, eligibleCount, eligible, exclusions, template } = review.result
+  const { selectedCount, eligibleCount, eligible, exclusions } = review.result
   const [page, setPage] = useState(0)
   const [recipient, setRecipient] = useState<WhatsAppCampaignRecipient | undefined>(eligible[0])
   const pages = Math.max(1, Math.ceil(eligible.length / RECIPIENTS_PER_PAGE))
@@ -437,7 +476,7 @@ function AudienceReview({
                 <MessageSquare aria-hidden="true" className="h-4 w-4" />
                 Preview for {recipient.name || `lead ${recipient.id}`}
               </h3>
-              <MessagePreview body={recipient.previewBody} footer={template.footer} />
+              <MessagePreview body={recipient.previewBody} />
             </section>
           )}
         </div>

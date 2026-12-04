@@ -6,6 +6,14 @@ include breaking changes, and they are called out here.
 
 ## [Unreleased]
 
+## [0.6.9] — 5 December 2026
+
+- Make approved WhatsApp template previews explicit and distinguish them from
+  editable campaign fields. Explain missing inputs, support keyboard submission
+  to recipient review, and restore the original selection after removals.
+- Show approved template footers once in personalized previews and validate
+  recipient limits as whole numbers.
+
 ## [0.6.8] — 5 December 2026
 
 - Review and apply bulk lead changes across all selected pages. Edit consent,
