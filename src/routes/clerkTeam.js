@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { appRoleFromOrgRole, clerkInvitationRole } from '../../shared/clerkRoles.js';
+import { isPartnerViewer, workspaceRoleForMember } from '../auth/clerkIdentity.js';
 
 // Dependencies are explicit so permission and provider payload tests never send
 // real invitations or require a Clerk account.
@@ -22,7 +23,8 @@ export function createClerkTeamRouter({ client, requireRole }) {
           id: member.publicUserData?.userId || member.id,
           name: [member.publicUserData?.firstName, member.publicUserData?.lastName].filter(Boolean).join(' ') || member.publicUserData?.identifier || 'Unavailable member',
           email: member.publicUserData?.identifier || '',
-          role: appRoleFromOrgRole(member.role),
+          role: workspaceRoleForMember(member.role, member.publicUserData?.userId, req.user.orgId),
+          ...(isPartnerViewer(member.publicUserData?.userId, req.user.orgId) ? { partnerViewer: true } : {}),
         })));
         offset += page.data.length;
         if (!page.data.length || offset >= page.totalCount) break;

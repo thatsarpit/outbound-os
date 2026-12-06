@@ -37,6 +37,7 @@ import { createHash, randomUUID, randomBytes } from 'crypto';
 
 
 import prisma from './utils/prismaClient.js';
+import { partnerViewerAccess } from './auth/partnerViewerAccess.js';
 import { createClerkTeamRouter } from './routes/clerkTeam.js';
 import { chatWidget, configuredChatWidgets } from './utils/chatWidgets.js';
 import { createBrowserChatRouters } from './routes/browserChat.js';
@@ -586,7 +587,10 @@ app.use('/api', browserMutationGuard(ALLOWED_ORIGINS));
 // Sign-in configuration is public. Serve it before Clerk inspects the browser's
 // session so an expired cookie cannot delay or redirect startup.
 app.get('/api/auth/config', (_req, res) => {
-  res.json({ ...publicAuthConfig(), ...(workspaces.length ? { workspacesEnabled: true } : {}), ...(privateSalesEnabled() ? { privateSalesAgents: true } : {}) });
+  res.json({ ...publicAuthConfig(), ...(workspaces.length ? {
+    workspacesEnabled: true,
+    signInWorkspaces: workspaces.map(({ id, name, organizationId }) => ({ id, name, organizationId })),
+  } : {}), ...(privateSalesEnabled() ? { privateSalesAgents: true } : {}) });
 });
 // Populates req.auth() / getAuth(req) for every request below. requireRole()
 // reads from it; nothing else in the chain does the verification itself.
@@ -991,6 +995,7 @@ app.get('/api/events', async (req, res) => {
 });
 
 app.use('/api', requireRole('viewer'));
+app.use('/api', partnerViewerAccess());
 app.use('/api', privateSalesAccess());
 app.use('/api', systemVersionRoutes);
 app.use('/api', outreachPauseRoutes);
@@ -3272,8 +3277,8 @@ app.get('/api/inbox/threads', async (req, res) => {
       if (accessiblePools !== null) where.poolId = { in: accessiblePools };
     }
     if (leadId) where.id = leadId;
-    where.AND = [salesAgentLeadScope(req)];
-    if (assignedToMe) where.AND.push(memberAssignmentWhere(req.user));
+    where.AND = [req.goodwillLeadScope || salesAgentLeadScope(req)];
+    if (assignedToMe && !req.goodwillLeadScope) where.AND.push(memberAssignmentWhere(req.user));
     else if (assigned !== null) where.AND.push(leadAssignmentWhere(assigned));
 
     const encryptedSearchMessages = { ...INBOX_VISIBLE_MESSAGE_WHERE, browserChatContent: { not: null } };

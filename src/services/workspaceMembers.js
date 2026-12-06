@@ -1,5 +1,5 @@
 import prisma from '../utils/prismaClient.js';
-import { appRoleFromOrgRole } from '../../shared/clerkRoles.js';
+import { workspaceRoleForMember } from '../auth/clerkIdentity.js';
 import { memberAssignmentError, workspaceMemberIdentity } from '../utils/workspaceMember.js';
 
 const assignable = role => ['agent', 'manager', 'admin'].includes(role);
@@ -52,7 +52,7 @@ export class WorkspaceMembers {
         const page = await client.organizations.getOrganizationMembershipList({ organizationId: actor.orgId, limit: 100, offset });
         if (!Array.isArray(page.data)) throw new Error('Invalid membership response');
         for (const member of page.data) {
-          const role = appRoleFromOrgRole(member.role);
+          const role = workspaceRoleForMember(member.role, member.publicUserData?.userId, actor.orgId, this.env);
           const identity = workspaceMemberIdentity({ id: member.publicUserData?.userId, orgId: actor.orgId }, this.env);
           if (!identity || !assignable(role)) continue;
           members.push(profile(identity, {
@@ -101,7 +101,7 @@ export class WorkspaceMembers {
         membership = memberships.data?.find(item => item.publicUserData?.userId === target.externalId);
         clerkUser = found;
       } catch { throw memberAssignmentError('Membership could not be verified. Try again.', 503, 'member_directory_unavailable'); }
-      const role = appRoleFromOrgRole(membership?.role);
+      const role = workspaceRoleForMember(membership?.role, target.externalId, target.orgId, this.env);
       if (!membership || !clerkUser || clerkUser.id !== target.externalId || clerkUser.banned || clerkUser.locked || !assignable(role)) {
         throw memberAssignmentError('This teammate is not available for assignment.', 409, 'member_unavailable');
       }

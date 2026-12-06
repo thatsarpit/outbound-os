@@ -1,6 +1,6 @@
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import prisma from '../utils/prismaClient.js';
-import { appRoleFromOrgRole } from '../../shared/clerkRoles.js';
+import { workspaceRoleForMember } from './clerkIdentity.js';
 import { McpAuthorization, personalMcpConfig, prismaMcpRepository } from '../services/mcpAuthorization.js';
 import logger from '../utils/logger.js';
 import { markVerifiedMcpActor } from './verifiedMcpActor.js';
@@ -34,7 +34,7 @@ async function resolvePerson(owner) {
     clerkClient.users.getUser(String(owner.id)),
   ]);
   const membership = memberships.data.find(item => item.publicUserData?.userId === String(owner.id));
-  const role = appRoleFromOrgRole(membership?.role);
+  const role = workspaceRoleForMember(membership?.role, owner.id, orgId);
   return role === 'admin' && !user.banned && !user.locked
     ? { id: String(owner.id), orgId, provider, workspace: owner.workspace, role,
       name: [user.firstName, user.lastName].filter(Boolean).join(' '), email: user.primaryEmailAddress?.emailAddress || '' }

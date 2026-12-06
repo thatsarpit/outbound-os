@@ -1,7 +1,23 @@
 import { appRoleFromOrgRole } from '../../shared/clerkRoles.js';
 
+export function partnerViewerSource(userId, orgId, env = process.env) {
+  if (!userId || !orgId || orgId !== env.CLERK_ORGANIZATION_ID?.trim()) return null;
+  const mapping = JSON.parse(env.OUTBOUNDOS_PARTNER_VIEWERS || '{}');
+  const source = mapping && Object.hasOwn(mapping, userId) ? mapping[userId] : null;
+  return typeof source === 'string' && /^[a-zA-Z0-9_-]{1,96}$/.test(source) ? source : null;
+}
+
+export function isPartnerViewer(userId, orgId, env = process.env) {
+  return Boolean(partnerViewerSource(userId, orgId, env));
+}
+
+export function workspaceRoleForMember(orgRole, userId, orgId, env = process.env) {
+  const role = appRoleFromOrgRole(orgRole);
+  return role && isPartnerViewer(userId, orgId, env) ? 'viewer' : role;
+}
+
 export function clerkWorkspaceIdentity(auth, env = process.env) {
-  const role = appRoleFromOrgRole(auth?.orgRole);
+  const role = workspaceRoleForMember(auth?.orgRole, auth?.userId, auth?.orgId, env);
   if (!auth?.userId || !auth?.orgId || !role) return null;
   const workspace = String(env.CLERK_ORGANIZATION_ID || '').trim();
   // CRM rows are shared within this installation, not isolated by Clerk org.

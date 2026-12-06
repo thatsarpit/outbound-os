@@ -6,8 +6,7 @@ import { resolveMcpDelegation } from './mcpPersonal.js';
 import { timingSafeEqual } from 'crypto';
 import { clerkMiddleware, getAuth, clerkClient, verifyToken } from '@clerk/express';
 import logger from '../utils/logger.js';
-import { appRoleFromOrgRole as appRoleFor } from '../../shared/clerkRoles.js';
-import { clerkWorkspaceIdentity, clerkSessionIdentity } from './clerkIdentity.js';
+import { clerkWorkspaceIdentity, clerkSessionIdentity, isPartnerViewer, workspaceRoleForMember } from './clerkIdentity.js';
 
 // Static bearer token for the MCP server (and any other trusted backend-to-
 // backend caller) — Clerk sessions are browser-issued and short-lived, and
@@ -87,7 +86,8 @@ export async function verifyStreamSession(token) {
   try {
     const claims = await verifyToken(token, { secretKey: process.env.CLERK_SECRET_KEY });
     const identity = clerkSessionIdentity(claims);
-    return identity ? { expiresAt: claims.exp * 1000, role: identity.role } : null;
+    return identity && !isPartnerViewer(identity.userId, identity.orgId)
+      ? { expiresAt: claims.exp * 1000, role: identity.role } : null;
   } catch (error) {
     logger.warn(`SSE token verification failed: ${error.message}`);
     return null;
@@ -103,7 +103,7 @@ export async function currentUserPayload(req) {
     sub: auth.userId,
     email: user.primaryEmailAddress?.emailAddress || '',
     name: [user.firstName, user.lastName].filter(Boolean).join(' ') || user.username || '',
-    role: appRoleFor(auth.orgRole),
+    role: workspaceRoleForMember(auth.orgRole, auth.userId, auth.orgId),
     orgId: auth.orgId,
   };
 }

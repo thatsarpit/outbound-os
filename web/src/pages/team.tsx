@@ -593,6 +593,7 @@ interface ClerkMember {
   name: string
   email: string
   role: 'admin' | 'manager' | 'agent' | 'viewer' | null
+  partnerViewer?: boolean
 }
 
 function ClerkTeamPanel() {
@@ -623,12 +624,12 @@ function ClerkTeamPanel() {
         <div className="flex items-start justify-between gap-4 border-b border-border p-5 sm:p-6">
           <div>
             <h1 className="text-xl font-semibold tracking-tight">Team</h1>
-            <p className="mt-1 text-sm text-text-secondary">Admins and sales agents in your Clerk workspace.</p>
+            <p className="mt-1 text-sm text-text-secondary">Members and access levels for this workspace.</p>
           </div>
           <Button onClick={() => setShowInvite(true)} leftIcon={<Mail className="h-4 w-4" />}>Invite</Button>
         </div>
         <div className="p-5 sm:p-6">
-          <p className="mb-4 text-sm text-text-secondary">Sales agents work leads, conversations and orders. Admins also manage campaigns and workspace settings. Existing custom roles keep their current permissions. Manage existing memberships in your Clerk dashboard.</p>
+          <p className="mb-4 text-sm text-text-secondary">Sales agents work leads and conversations. Partner viewers can follow operations for their own lead source. Admins manage workspace settings and team access.</p>
           {error ? (
             <div role="alert" className="space-y-3 rounded-md border border-danger/20 bg-danger-muted p-4 text-sm">
               <p>{error instanceof Error ? error.message : 'Could not load your team.'}</p>
@@ -641,7 +642,7 @@ function ClerkTeamPanel() {
               {(members.data || []).map(member => (
                 <li key={member.id} className="flex flex-wrap items-center justify-between gap-3 py-4">
                   <div className="min-w-0"><p className="font-medium">{member.name}</p><p className="break-all text-sm text-text-muted">{member.email}</p></div>
-                  <Badge variant={member.role ? ROLE_VARIANTS[member.role] : 'neutral'}>{member.role === 'agent' ? 'Sales agent' : member.role || 'Unrecognized role'}</Badge>
+                  <Badge variant={member.role ? ROLE_VARIANTS[member.role] : 'neutral'}>{member.partnerViewer ? 'Partner viewer' : member.role === 'agent' ? 'Sales agent' : member.role || 'Unrecognized role'}</Badge>
                 </li>
               ))}
               {!members.data?.length && <li className="py-6 text-sm text-text-muted">No members returned for this organization.</li>}

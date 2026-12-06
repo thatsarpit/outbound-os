@@ -1,6 +1,8 @@
 import type { AuthProvider } from '@/stores/auth-store'
 
-export type AuthConfig = { provider: AuthProvider; clerkPublishableKey?: string; workspacesEnabled?: boolean; privateSalesAgents?: boolean }
+export type SignInWorkspace = { id: string; name: string; organizationId: string }
+
+export type AuthConfig = { provider: AuthProvider; clerkPublishableKey?: string; workspacesEnabled?: boolean; signInWorkspaces?: SignInWorkspace[]; privateSalesAgents?: boolean }
 
 /**
  * Ask the server which sign-in to render. The same built dashboard then works
@@ -21,6 +23,7 @@ export async function loadAuthConfig(): Promise<AuthConfig> {
           provider: 'clerk',
           clerkPublishableKey: data.clerkPublishableKey || buildTimeClerkKey || '',
           workspacesEnabled: data.workspacesEnabled === true,
+          signInWorkspaces: Array.isArray(data.signInWorkspaces) ? data.signInWorkspaces : undefined,
           privateSalesAgents: data.privateSalesAgents === true,
         }
       }

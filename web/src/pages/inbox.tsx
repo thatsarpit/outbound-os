@@ -316,7 +316,7 @@ function InboxInner() {
             : composerChannel === 'telegram'
               ? !activeThread.leadTelegramPeer
                 ? 'Add a Telegram @username, phone number, or peer ID to this lead first.'
-                : channelHealth?.telegram.status === 'ready'
+                : channelHealth?.telegram?.status === 'ready'
                   ? null
                   : 'No connected Telegram account is available.'
               : !activeThread.leadMobile
@@ -623,9 +623,8 @@ function InboxInner() {
                   <span className="tabular-nums">{threadListData?.needsReply ?? 0}</span> need reply
                 </p>
               </div>
-              {!privateSales && <Button
+              {!privateSales && role !== 'viewer' && <Button
                 size="sm"
-                disabled={role === 'viewer'}
                 onClick={() => setShowCompose(true)}
                 leftIcon={<PenSquare className="h-3.5 w-3.5" />}
               >
