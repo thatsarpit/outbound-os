@@ -194,6 +194,7 @@ export function ConversationSurface({
   const privateSales = usePrivateSalesAgent()
   const inviteTransports = privateSales ? (['whatsapp', 'email'] satisfies InboxChannel[]) : CHANNEL_ORDER
   const [selectedReply, setSelectedReply] = useState<InboxMessage | null>(null)
+  const readOnly = replyDisabledReason?.startsWith('Read-only')
   const replyTarget =
     selectedReply?.leadId === activeThread?.leadId && selectedReply?.channel === composerChannel &&
     (selectedReply.channel !== 'email' || selectedReply.emailAccountId === senderAccountId)
@@ -226,22 +227,22 @@ export function ConversationSurface({
         thread={activeThread}
         activeChannel={browserChatSelected ? 'webchat' : composerChannel}
         actions={<>
-          {activeThread?.browserChatEnabled && !browserChatSelected && (
+          {!readOnly && activeThread?.browserChatEnabled && !browserChatSelected && (
             <Button size="sm" variant="secondary" className="shrink-0 text-webchat"
               leftIcon={<MessagesSquare className="size-4" aria-hidden="true" />}
               disabled={replyPending} onClick={openBrowserChat}>Browser chat</Button>
           )}
-          {headerActions}
+          {!readOnly && headerActions}
         </>}
         drawer={drawer}
         onClose={onClose}
-        onResolve={onResolve}
-        onReopen={onReopen}
-        onAssignSelf={onAssignSelf}
+        onResolve={readOnly ? undefined : onResolve}
+        onReopen={readOnly ? undefined : onReopen}
+        onAssignSelf={readOnly ? undefined : onAssignSelf}
         isMutating={threadActionPending}
       />
 
-      {!browserChatSelected && composerChannel === 'whatsapp' && activeThread && (
+      {!readOnly && !browserChatSelected && composerChannel === 'whatsapp' && activeThread && (
         <WhatsAppReplyWindow key={`${activeThread.leadId}:${activeThread.whatsappSession?.accountId}`} thread={activeThread} />
       )}
       <ScheduledEmails emails={activeThread?.scheduledEmails} leadId={activeThread?.leadId} />
@@ -292,7 +293,7 @@ export function ConversationSurface({
                 <MessageInteractions
                   key={message.id}
                   message={message}
-                  onReply={(m) => {
+                  onReply={readOnly ? undefined : (m) => {
                     if (m.channel === 'webchat') return
                     setSelectedReply({ ...m })
                     setComposerChannel(m.channel, m.channel === 'email' ? m.emailAccountId : undefined)
@@ -312,7 +313,7 @@ export function ConversationSurface({
                   key={message.id}
                   message={message}
                   showChannel={showChannel}
-                  onReply={(m) => {
+                  onReply={readOnly ? undefined : (m) => {
                     if (m.channel === 'webchat') return
                     setSelectedReply({ ...m })
                     setComposerChannel(m.channel, m.channel === 'email' ? m.emailAccountId : undefined)
@@ -338,12 +339,12 @@ export function ConversationSurface({
         </div>
       </div>
 
-      {!browserChatSelected && replyTarget && (
+      {!readOnly && !browserChatSelected && replyTarget && (
         <div className="px-4 pt-2">
           <ReplyPreview message={replyTarget} onCancel={() => setSelectedReply(null)} />
         </div>
       )}
-      {activeThread?.browserChatEnabled && (
+      {!readOnly && activeThread?.browserChatEnabled && (
         <div className={browserChatSelected ? 'contents' : 'hidden'}>
           <BrowserChatComposer key={activeThread.leadId} thread={activeThread} transport={composerChannel}
             visible={browserChatSelected} transportChoices={inviteTransports} senderAccountId={senderAccountId}
@@ -352,7 +353,7 @@ export function ConversationSurface({
               onChange={channel => { if (channel !== 'webchat') setComposerChannel(channel) }} />} />
         </div>
       )}
-      <div className={browserChatSelected ? 'hidden' : 'contents'}>
+      {!readOnly && <div className={browserChatSelected ? 'hidden' : 'contents'}>
       <ComposerBar
         key={`${activeThread?.leadId ?? 'none'}:${composerChannel}:${senderAccountId ?? 'default'}`}
         channel={composerChannel}
@@ -406,8 +407,8 @@ export function ConversationSurface({
         sendDisabled={sendDisabled}
         disabled={replyPending || replyDisabledReason?.startsWith('Read-only')}
       />
-      </div>
-      {!browserChatSelected && (replyError || replyDisabledReason) && (
+      </div>}
+      {!browserChatSelected && (replyError || (activeThread && replyDisabledReason)) && (
         <div
           className={cn(
             'mx-4 mb-3 flex items-center gap-2 rounded-lg p-2.5 text-xs animate-slide-up sm:mx-5',

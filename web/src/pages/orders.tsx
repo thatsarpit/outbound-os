@@ -37,6 +37,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { SkeletonTable } from '@/components/ui/skeleton'
 import { EmptyState } from '@/components/ui/empty-state'
+import { useAuthStore } from '@/stores/auth-store'
 import { toast } from '@/stores/toast-store'
 import { formatDate } from '@/lib/format-date'
 import { cn } from '@/lib/utils'
@@ -102,6 +103,7 @@ function Field({ label: l, children }: { label: string; children: React.ReactNod
 
 export default function OrdersPage() {
   const queryClient = useQueryClient()
+  const readOnly = useAuthStore(state => state.user?.role === 'viewer')
   const [statusFilter, setStatusFilter] = useState('')
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(1)
@@ -116,6 +118,7 @@ export default function OrdersPage() {
   const { data: originSuppliers } = useQuery({
     queryKey: ['suppliers'],
     queryFn: () => salesApi.listSuppliers(),
+    enabled: !readOnly,
   })
   const openOrderId = searchParams.get('order') ? Number(searchParams.get('order')) : null
   const setOpenOrderId = (id: number | null) => {
@@ -172,7 +175,7 @@ export default function OrdersPage() {
       <PageHeader
         title="Orders"
         description="Confirmed deals, their invoices, and where the package is."
-        actions={
+        actions={!readOnly && (
           <Button
             size="sm"
             leftIcon={<Plus className="h-3.5 w-3.5" />}
@@ -180,7 +183,7 @@ export default function OrdersPage() {
           >
             New order
           </Button>
-        }
+        )}
       />
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -291,7 +294,7 @@ export default function OrdersPage() {
             description={
               hasFilters
                 ? 'Try a different search, status or lead supplier.'
-                : 'Record an order to track its invoice and shipment.'
+                : readOnly ? 'Orders linked to your leads will appear here.' : 'Record an order to track its invoice and shipment.'
             }
             action={
               hasFilters ? (
@@ -311,7 +314,7 @@ export default function OrdersPage() {
                 >
                   Clear filters
                 </Button>
-              ) : (
+              ) : !readOnly && (
                 <Button size="sm" onClick={() => setCreating(true)}>
                   Create the first order
                 </Button>
@@ -442,7 +445,7 @@ export default function OrdersPage() {
         )}
       </SectionCard>
 
-      {(creating || fromLeadId !== null) && (
+      {!readOnly && (creating || fromLeadId !== null) && (
         <NewOrderDrawer
           fromLeadId={fromLeadId}
           onClose={() => {
@@ -471,6 +474,7 @@ export default function OrdersPage() {
           orderId={openOrderId}
           onClose={() => setOpenOrderId(null)}
           onChanged={invalidate}
+          readOnly={readOnly}
         />
       )}
     </div>
@@ -872,10 +876,12 @@ function OrderDrawer({
   orderId,
   onClose,
   onChanged,
+  readOnly,
 }: {
   orderId: number
   onClose: () => void
   onChanged: () => void
+  readOnly: boolean
 }) {
   const queryClient = useQueryClient()
   const { data: order, isLoading } = useQuery({
@@ -977,7 +983,7 @@ function OrderDrawer({
               <Badge variant={STATUS_VARIANT[order.status] ?? 'neutral'}>
                 {label(order.status)}
               </Badge>
-              <select
+              {!readOnly && <select
                 className={cn(inputClass, 'h-8 max-w-[190px]')}
                 value={order.status}
                 onChange={(e) => setStatus.mutate(e.target.value as OrderStatus)}
@@ -988,7 +994,7 @@ function OrderDrawer({
                     {label(s)}
                   </option>
                 ))}
-              </select>
+              </select>}
             </div>
 
             <SectionCard title="Items">
@@ -1036,12 +1042,12 @@ function OrderDrawer({
               </dl>
             </SectionCard>
 
-            <SettlementPanel order={order} />
+            {!readOnly && <SettlementPanel order={order} />}
 
             <SectionCard
               title="Invoices"
               description={order.invoices.length ? undefined : 'None raised yet.'}
-              action={
+              action={!readOnly && (
                 <Button
                   size="sm"
                   variant="secondary"
@@ -1051,7 +1057,7 @@ function OrderDrawer({
                 >
                   Raise invoice
                 </Button>
-              }
+              )}
             >
               {order.invoices.map((inv) => (
                 <div
@@ -1110,7 +1116,7 @@ function OrderDrawer({
                           Tracking refresh failed: {s.lastError}
                         </div>
                       )}
-                      {!s.trackingNumber && (
+                      {!readOnly && !s.trackingNumber && (
                         <div className="mt-2 flex items-center gap-1.5">
                           <input
                             className={cn(inputClass, 'h-7 max-w-[190px]')}
@@ -1138,7 +1144,7 @@ function OrderDrawer({
                         </div>
                       )}
                     </div>
-                    <select
+                    {!readOnly && <select
                       className={cn(inputClass, 'h-8 max-w-[150px]')}
                       value={s.status}
                       onChange={(e) =>
@@ -1161,12 +1167,12 @@ function OrderDrawer({
                           {label(v)}
                         </option>
                       ))}
-                    </select>
+                    </select>}
                   </div>
                 </div>
               ))}
 
-              <div className="mt-3 grid grid-cols-[110px_1fr_130px_auto] gap-2">
+              {!readOnly && <div className="mt-3 grid grid-cols-[110px_1fr_130px_auto] gap-2">
                 <select
                   className={inputClass}
                   value={ship.carrier}
@@ -1201,10 +1207,10 @@ function OrderDrawer({
                 >
                   Add
                 </Button>
-              </div>
+              </div>}
             </SectionCard>
 
-            <NotificationLog orderId={orderId} />
+            {!readOnly && <NotificationLog orderId={orderId} />}
 
             <SectionCard title="Details">
               {/* The order snapshots its customer details, so these links are

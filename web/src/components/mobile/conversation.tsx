@@ -242,7 +242,7 @@ export function MobileConversation({
         >
           <Search className="h-5 w-5" />
         </button>
-        {leadPhoneHref(thread?.leadMobile) ? (
+        {user?.role !== 'viewer' && leadPhoneHref(thread?.leadMobile) ? (
           <LeadCallLink phone={thread?.leadMobile} iconOnly />
         ) : (
           <button
@@ -255,14 +255,14 @@ export function MobileConversation({
             <Info className="h-5 w-5" aria-hidden="true" />
           </button>
         )}
-        <button
+        {user?.role !== 'viewer' && <button
           type="button"
           className="min-h-11 shrink-0 rounded-md px-2 text-xs text-text-secondary disabled:opacity-40"
-          disabled={!thread || resolve.isPending || user?.role === 'viewer'}
+          disabled={!thread || resolve.isPending}
           onClick={() => resolve.mutate()}
         >
           {thread?.threadState === 'resolved' ? 'Reopen' : 'Resolve'}
-        </button>
+        </button>}
       </header>
       {searchOpen && (
         <div className="shrink-0 border-b border-border bg-surface p-3">
@@ -398,7 +398,7 @@ export function MobileConversation({
           Latest messages
         </button>
       )}
-      {thread?.browserChatEnabled && (
+      {user?.role !== 'viewer' && thread?.browserChatEnabled && (
         <div className={browserChatSelected ? 'contents' : 'hidden'}>
           <BrowserChatComposer thread={thread} transport={channel} transportChoices={availableChannels}
             senderAccountId={emailContext.accountId} visible={browserChatSelected} stale={result.isRefetchError}
@@ -407,7 +407,7 @@ export function MobileConversation({
               onChange={next => { if (next !== 'webchat') changeChannel(next) }} />} />
         </div>
       )}
-      {!!thread && (
+      {user?.role !== 'viewer' && !!thread && (
         <div className={browserChatSelected ? 'hidden' : 'contents'}>
         <MobileReplyComposer
           key={`${channel}:${channel === 'email' ? emailContext.accountId : 'default'}`}
@@ -442,7 +442,7 @@ export function MobileConversation({
             <DialogClose className={mobileButton}>Done</DialogClose>
           </div>
           <div className="space-y-3 overflow-y-auto p-3">
-            {thread?.browserChatEnabled && (
+            {user?.role !== 'viewer' && thread?.browserChatEnabled && (
               <Button size="sm" variant="secondary" className="min-h-11 text-webchat"
                 onClick={() => { setDetails(false); openBrowserChat() }}>Browser chat</Button>
             )}

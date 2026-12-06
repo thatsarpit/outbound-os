@@ -6,6 +6,13 @@ include breaking changes, and they are called out here.
 
 ## [Unreleased]
 
+## [0.6.10] — 6 December 2026
+
+- Open the only available workspace after sign-in and offer a different-account
+  action when the selected account has no workspace access.
+- Give lead-source partners read-only access to their own leads, conversations,
+  orders and shipments, with a distinct role in Team.
+
 ## [0.6.9] — 5 December 2026
 
 - Make approved WhatsApp template previews explicit and distinguish them from

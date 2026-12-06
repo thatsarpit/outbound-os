@@ -35,6 +35,7 @@ export function ClerkAuthBridge({ pinOrganization = false }: { pinOrganization?:
       orgId: orgId ?? null,
       orgName: organization?.name ?? null,
       orgRole: orgRole ?? null,
+      partnerViewer: Boolean(orgId && user.publicMetadata.outboundosPartnerViewerOrg === orgId),
       signOut: () => {
         void signOut()
       },

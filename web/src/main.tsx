@@ -1,4 +1,5 @@
 import { ClerkFailed, ClerkProvider } from '@clerk/react'
+import { WorkspaceSignIn, workspaceSignInPath } from './components/auth/workspace-sign-in'
 import { ClerkAuthBridge } from './components/auth/clerk-auth-bridge'
 import { ClerkWorkspaceBoundary, UnavailableWorkspace } from './components/auth/workspace-boundary'
 import { isWorkspacePath, workspaceBase, workspaceId } from './lib/workspace-path'
@@ -161,17 +162,22 @@ async function startApp(root: ReturnType<typeof createRoot>) {
     if (!authConfig.clerkPublishableKey) {
       console.error('Clerk sign-in is enabled but no publishable key is configured.')
     }
+    const signInWorkspaces = authConfig.signInWorkspaces
+    const taskPage = signInWorkspaces && window.location.pathname === workspaceSignInPath
     root.render(
       <StrictMode>
         <RootBoundary>
-          <ClerkProvider publishableKey={authConfig.clerkPublishableKey ?? ''} afterSignOutUrl="/">
+          <ClerkProvider publishableKey={authConfig.clerkPublishableKey ?? ''} afterSignOutUrl="/"
+            taskUrls={signInWorkspaces ? { 'choose-organization': workspaceSignInPath } : undefined}>
             <ClerkFailed>
               <StartupError error={new Error('Sign-in could not load. Check your connection and reload.')} />
             </ClerkFailed>
-            <ClerkAuthBridge pinOrganization={authConfig.workspacesEnabled} />
-            <Suspense fallback={null}>
-              {authConfig.workspacesEnabled ? <ClerkWorkspaceBoundary><App /></ClerkWorkspaceBoundary> : <App />}
-            </Suspense>
+            {taskPage ? <WorkspaceSignIn workspaces={signInWorkspaces} /> : <>
+              <ClerkAuthBridge pinOrganization={authConfig.workspacesEnabled} />
+              <Suspense fallback={null}>
+                {authConfig.workspacesEnabled ? <ClerkWorkspaceBoundary><App /></ClerkWorkspaceBoundary> : <App />}
+              </Suspense>
+            </>}
           </ClerkProvider>
         </RootBoundary>
       </StrictMode>,

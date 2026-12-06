@@ -53,6 +53,7 @@ type ClerkSyncPayload =
       orgId: string | null
       orgName: string | null
       orgRole: string | null
+      partnerViewer?: boolean
       signOut: () => void
       getToken: () => Promise<string | null>
     }
@@ -233,7 +234,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       return
     }
 
-    const role = normalizeAppRole(mappedRole)
+    const role = payload.partnerViewer ? 'viewer' : normalizeAppRole(mappedRole)
     const user: User = {
       id: 0, // Clerk's id is a string (payload.clerkUserId); numeric callers should not rely on this.
       name: payload.name,
@@ -247,7 +248,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     set({
       user,
       dashboardScope: `clerk:${payload.orgId}:${payload.clerkUserId}`,
-      capabilities: resolveCapabilities(role, get().privateSalesAgents),
+      capabilities: payload.partnerViewer
+        ? { 'page.inbox': true, 'page.leads': true, 'page.orders': true, 'page.account': true }
+        : resolveCapabilities(role, get().privateSalesAgents),
       isAuthenticated: true,
       isLoading: false,
       unrecognizedRole: false,

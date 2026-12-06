@@ -122,12 +122,16 @@ async function nextNumber(tx, model, field, prefix) {
   return `${prefix}-${String(seq + 1).padStart(4, '0')}`;
 }
 
+const requireOrderRead = (req, res, next) => req.goodwillOrderScope
+  ? next()
+  : requireRole('agent')(req, res, next);
+
 // ── Orders ───────────────────────────────────────────────────────────────────
 
-router.get('/orders', requireRole('agent'), async (req, res) => {
+router.get('/orders', requireOrderRead, async (req, res) => {
   try {
     const { status, search, originSupplierId, page = 1, limit = 25, sortBy = 'createdAt', sortOrder = 'desc' } = req.query;
-    const and = [];
+    const and = req.goodwillOrderScope ? [req.goodwillOrderScope] : [];
     if (originSupplierId) {
       const id = Number(originSupplierId);
       if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({ error: 'Invalid lead supplier.' });
@@ -171,11 +175,11 @@ router.get('/orders', requireRole('agent'), async (req, res) => {
   }
 });
 
-router.get('/orders/stats', requireRole('agent'), async (_req, res) => {
+router.get('/orders/stats', requireOrderRead, async (req, res) => {
   try {
     const [orders, openShipments] = await Promise.all([
-      prisma.salesOrder.findMany({ select: { status: true, total: true, currency: true } }),
-      prisma.shipment.count({ where: { status: { notIn: ['delivered', 'returned'] } } }),
+      prisma.salesOrder.findMany({ where: req.goodwillOrderScope, select: { status: true, total: true, currency: true } }),
+      prisma.shipment.count({ where: { status: { notIn: ['delivered', 'returned'] }, ...(req.goodwillOrderScope ? { order: { is: req.goodwillOrderScope } } : {}) } }),
     ]);
     res.json({ ...orderStatsValues(orders), openShipments });
   } catch (e) {
@@ -183,10 +187,10 @@ router.get('/orders/stats', requireRole('agent'), async (_req, res) => {
   }
 });
 
-router.get('/orders/:id', requireRole('agent'), async (req, res) => {
+router.get('/orders/:id', requireOrderRead, async (req, res) => {
   try {
     const order = await prisma.salesOrder.findUnique({
-      where: { id: toInt(req.params.id) },
+      where: { id: toInt(req.params.id), ...req.goodwillOrderScope },
       include: {
         items: { orderBy: { sortOrder: 'asc' }, include: { product: { select: { id: true, name: true, strength: true } } } },
         invoices: { orderBy: { createdAt: 'desc' } },
@@ -617,10 +621,10 @@ router.patch('/shipments/:id', requireRole('agent'), async (req, res) => {
   }
 });
 
-router.get('/shipments', requireRole('agent'), async (req, res) => {
+router.get('/shipments', requireOrderRead, async (req, res) => {
   try {
     const { status } = req.query;
-    const where = status && status !== 'all' ? { status } : {};
+    const where = { ...(status && status !== 'all' ? { status } : {}), ...(req.goodwillOrderScope ? { order: { is: req.goodwillOrderScope } } : {}) };
     const shipments = await prisma.shipment.findMany({
       where,
       orderBy: { createdAt: 'desc' },
