@@ -241,8 +241,8 @@ const configurationRoutes = () => (
       <Route path="website-chat" element={<PrimaryChannel><WebsiteChatIntegrationPage /></PrimaryChannel>} />
       <Route path="webhooks" element={<WebhooksIntegrationPage />} />
       <Route path="sheets" element={<SheetsIntegrationPage />} />
-      <Route path="mcp" element={<PrimaryChannel><McpIntegrationPage /></PrimaryChannel>} />
-      <Route path="mcp/authorize" element={<PrimaryChannel><McpAuthorizePage /></PrimaryChannel>} />
+      <Route path="mcp" element={<McpIntegrationPage />} />
+      <Route path="mcp/authorize" element={<McpAuthorizePage />} />
     </Route>
     <Route path="channels" element={<Navigate to="/integrations" replace />} />
     <Route path="settings" element={<SettingsLayout />}>

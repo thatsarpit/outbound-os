@@ -1,10 +1,14 @@
 import { randomBytes } from 'node:crypto';
 
-import { MCP_SCOPES, mcpToolAllowed } from '../../shared/mcpOperations.js';
-export const personalReadToolAllowed = name => mcpToolAllowed(name, 'mcp:read');
+import { MCP_READ_SCOPE, MCP_SCOPES, mcpToolAllowed, mcpWorkspaceRuntime, mcpConsentPath } from '../../shared/mcpOperations.js';
+export const personalReadToolAllowed = name => mcpToolAllowed(name, MCP_READ_SCOPE);
 export const personalToolAllowed = mcpToolAllowed;
 
 export function personalOAuthConfig(env = process.env) {
+  const runtimeWorkspace = mcpWorkspaceRuntime(env);
+  if (runtimeWorkspace && (env.MCP_AUTH_MODE !== 'personal' || env.MCP_LEGACY_COMPAT === 'true')) {
+    throw new Error('Secondary workspace MCP servers require personal OAuth with legacy compatibility disabled.');
+  }
   if (env.MCP_AUTH_MODE !== 'personal') return null;
   const resource = new URL(env.MCP_PUBLIC_URL || '');
   const dashboard = new URL(env.MCP_DASHBOARD_ORIGIN || '');
@@ -15,14 +19,18 @@ export function personalOAuthConfig(env = process.env) {
   }
   return { resource: resource.href, issuer: resource.origin, dashboard: dashboard.origin,
     backend: env.BACKEND_URL || 'http://localhost:3001', secret: env.MCP_CONTROL_SECRET,
+    runtimeWorkspace, backendHeaders: runtimeWorkspace ? { 'x-outboundos-workspace': runtimeWorkspace } : {},
     legacyCompat: env.MCP_LEGACY_COMPAT === 'true' };
 }
+
+export const personalOAuthScopes = config => config.runtimeWorkspace ? [MCP_READ_SCOPE] : MCP_SCOPES;
 
 export async function personalControl(operation, body, config = personalOAuthConfig()) {
   if (!config) throw new Error('Personal MCP authorization is disabled.');
   const response = await fetch(new URL(`/api/mcp-control/${operation}`, config.backend), {
     method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10_000),
-    headers: { Authorization: `Bearer ${config.secret}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    headers: { ...config.backendHeaders, Authorization: `Bearer ${config.secret}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
   });
   const payload = await response.json();
   if (!response.ok) throw Object.assign(new Error(payload.error || 'Authorization service unavailable.'),
@@ -39,6 +47,7 @@ function scalarParameters(input) {
 }
 
 export function mountPersonalOAuth(app, config, control = (operation, body) => personalControl(operation, body, config)) {
+  const scopes = personalOAuthScopes(config);
   const headers = (_req, res, next) => {
     res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY',
       'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'" });
@@ -61,10 +70,10 @@ export function mountPersonalOAuth(app, config, control = (operation, body) => p
     token_endpoint: `${config.issuer}/oauth/token`, registration_endpoint: `${config.issuer}/oauth/register`,
     response_types_supported: ['code'], grant_types_supported: ['authorization_code', 'refresh_token'],
     code_challenge_methods_supported: ['S256'], token_endpoint_auth_methods_supported: ['none'],
-    scopes_supported: MCP_SCOPES, authorization_response_iss_parameter_supported: true,
+    scopes_supported: scopes, authorization_response_iss_parameter_supported: true,
   };
   app.get('/.well-known/oauth-protected-resource', headers, handle(async (_req, res) => {
-    res.json({ resource: config.resource, authorization_servers: [config.issuer], scopes_supported: MCP_SCOPES });
+    res.json({ resource: config.resource, authorization_servers: [config.issuer], scopes_supported: scopes });
   }));
   for (const path of ['/.well-known/oauth-authorization-server', '/.well-known/oauth-authorization-server/mcp']) {
     app.get(path, headers, handle(async (_req, res) => res.json(metadata)));
@@ -73,7 +82,9 @@ export function mountPersonalOAuth(app, config, control = (operation, body) => p
   app.get('/oauth/authorize', headers, handle(async (req, res) => {
     const browserNonce = randomBytes(32).toString('base64url');
     const request = await control('request', { parameters: scalarParameters(req.query), browserNonce });
-    if (!/^[\w-]{43}$/.test(request.id) || new URL(request.consentUrl).origin !== config.dashboard) throw new Error('Invalid consent destination.');
+    const consent = new URL(request.consentUrl);
+    if (!/^[\w-]{43}$/.test(request.id) || consent.origin !== config.dashboard ||
+        consent.pathname !== mcpConsentPath(config.runtimeWorkspace)) throw new Error('Invalid consent destination.');
     res.cookie(`__Host-mcp-${request.id}`, browserNonce, { httpOnly: true, secure: true,
       sameSite: 'lax', path: '/', maxAge: 5 * 60_000 });
     res.redirect(303, request.consentUrl);

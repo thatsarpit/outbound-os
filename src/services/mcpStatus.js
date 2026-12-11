@@ -5,11 +5,13 @@ export async function mcpConnectionStatus(env = process.env, fetcher = fetch) {
     server = new URL(env.MCP_PUBLIC_URL || '');
     if (server.protocol !== 'https:' || server.username || server.password || server.search || server.hash || !server.pathname.endsWith('/mcp')) server = null;
   } catch { server = null; }
+  const readOnly = env.MCP_AUTH_MODE === 'personal' && Boolean(env.OUTBOUNDOS_WORKSPACE_ID);
   const result = {
     serverUrl: server?.href || null,
     backendConfigured: Boolean(String(env.MCP_AUTH_MODE === 'personal' ? env.MCP_CONTROL_SECRET || '' : env.MCP_SERVICE_TOKEN || '').trim()),
     transport: 'streamable-http',
-    authentication: ['oauth', 'bearer'],
+    authentication: readOnly ? ['oauth'] : ['oauth', 'bearer'],
+    ...(readOnly ? { readOnly } : {}),
     authorizationMode: env.MCP_AUTH_MODE === 'personal' ? 'personal' : 'legacy',
     legacyCompatibility: env.MCP_AUTH_MODE === 'personal' && env.MCP_LEGACY_COMPAT === 'true',
     health: { status: 'not_configured', checkedAt: null, message: 'Set MCP_PUBLIC_URL to the public HTTPS /mcp address on this API deployment.' },

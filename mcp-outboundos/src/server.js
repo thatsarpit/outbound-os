@@ -7,8 +7,9 @@ import log from './logger.js';
 import { registerAllTools } from './registerTools.js';
 import { mountOAuth, verifyOAuthToken } from './oauth.js';
 import { requestOrigin } from './requestOrigin.js';
-import { mountPersonalOAuth, personalControl, personalOAuthConfig, personalToolAllowed } from './personalOAuth.js';
+import { mountPersonalOAuth, personalControl, personalOAuthConfig, personalOAuthScopes, personalToolAllowed } from './personalOAuth.js';
 import { mcpRequestContext } from './client.js';
+import { MCP_READ_SCOPE } from '../../shared/mcpOperations.js';
 
 // ── Config ──
 const PORT = parseInt(process.env.PORT) || 3002;
@@ -70,7 +71,7 @@ if (PERSONAL) {
 function unauthorized(req, res, message) {
   res.set(
     'WWW-Authenticate',
-    `Bearer resource_metadata="${PERSONAL?.issuer || requestOrigin(req)}/.well-known/oauth-protected-resource"${PERSONAL ? ', scope="mcp:read mcp:write"' : ''}`
+    `Bearer resource_metadata="${PERSONAL?.issuer || requestOrigin(req)}/.well-known/oauth-protected-resource"${PERSONAL ? `, scope="${personalOAuthScopes(PERSONAL).join(' ')}"` : ''}`
   );
   return res.status(401).json({ error: message });
 }
@@ -84,6 +85,9 @@ async function requireBearer(req, res, next) {
   if (PERSONAL && token.startsWith('mcp_personal_')) {
     try {
       const inspected = await personalControl('inspect', { token }, PERSONAL);
+      if (PERSONAL.runtimeWorkspace && (inspected.resource !== PERSONAL.resource || inspected.scope !== MCP_READ_SCOPE)) {
+        return unauthorized(req, res, 'Connection is not valid for this workspace.');
+      }
       req.personalMcpScope = inspected.scope;
       req.personalMcpToken = token;
       return next();

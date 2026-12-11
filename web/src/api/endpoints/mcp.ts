@@ -7,6 +7,7 @@ export interface McpConnectionInfo {
   authentication: Array<'oauth' | 'bearer'>
   authorizationMode?: 'legacy' | 'personal'
   legacyCompatibility?: boolean
+  readOnly?: boolean
   health: {
     status: 'reachable' | 'unreachable' | 'not_configured'
     checkedAt: string | null
