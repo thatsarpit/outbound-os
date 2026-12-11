@@ -1,3 +1,5 @@
+import { mcpWorkspaceReadOnly } from '../../shared/mcpOperations.js';
+
 /** Public connection details only. Credentials never leave the backend. */
 export async function mcpConnectionStatus(env = process.env, fetcher = fetch) {
   let server;
@@ -5,15 +7,16 @@ export async function mcpConnectionStatus(env = process.env, fetcher = fetch) {
     server = new URL(env.MCP_PUBLIC_URL || '');
     if (server.protocol !== 'https:' || server.username || server.password || server.search || server.hash || !server.pathname.endsWith('/mcp')) server = null;
   } catch { server = null; }
-  const readOnly = env.MCP_AUTH_MODE === 'personal' && Boolean(env.OUTBOUNDOS_WORKSPACE_ID);
+  const secondary = Boolean(env.OUTBOUNDOS_WORKSPACE_ID);
+  const personal = env.MCP_AUTH_MODE === 'personal';
   const result = {
     serverUrl: server?.href || null,
     backendConfigured: Boolean(String(env.MCP_AUTH_MODE === 'personal' ? env.MCP_CONTROL_SECRET || '' : env.MCP_SERVICE_TOKEN || '').trim()),
     transport: 'streamable-http',
-    authentication: readOnly ? ['oauth'] : ['oauth', 'bearer'],
-    ...(readOnly ? { readOnly } : {}),
-    authorizationMode: env.MCP_AUTH_MODE === 'personal' ? 'personal' : 'legacy',
-    legacyCompatibility: env.MCP_AUTH_MODE === 'personal' && env.MCP_LEGACY_COMPAT === 'true',
+    authentication: secondary ? ['oauth'] : ['oauth', 'bearer'],
+    ...(secondary && personal ? { readOnly: mcpWorkspaceReadOnly(env) } : {}),
+    authorizationMode: personal ? 'personal' : 'legacy',
+    legacyCompatibility: personal && !secondary && env.MCP_LEGACY_COMPAT === 'true',
     health: { status: 'not_configured', checkedAt: null, message: 'Set MCP_PUBLIC_URL to the public HTTPS /mcp address on this API deployment.' },
     oauth: { available: false },
   };

@@ -2,6 +2,16 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mcpConnectionStatus } from '../src/services/mcpStatus.js';
 
+test('secondary MCP setup stays OAuth-only whether workspace write access is enabled or not', async () => {
+  const env = { MCP_AUTH_MODE: 'personal', OUTBOUNDOS_WORKSPACE_ID: 'voyd', MCP_LEGACY_COMPAT: 'true' };
+  for (const [flag, readOnly] of [[undefined, true], ['false', true], ['TRUE', true], ['true', false]]) {
+    const result = await mcpConnectionStatus({ ...env, MCP_WORKSPACE_WRITE_ENABLED: flag });
+    assert.deepEqual(result.authentication, ['oauth']);
+    assert.equal(result.readOnly, readOnly);
+    assert.equal(result.legacyCompatibility, false);
+  }
+});
+
 test('MCP setup rejects unsafe URLs without network requests or secret exposure', async () => {
   for (const url of ['', 'http://localhost:3010/mcp', 'https://user:password@example.test/mcp', 'https://example.test/mcp?token=private', 'https://example.test/mcp#private', 'https://example.test/other']) {
     const result = await mcpConnectionStatus({ MCP_PUBLIC_URL: url, MCP_SERVICE_TOKEN: 'private' }, () => { throw new Error('Must not fetch'); });

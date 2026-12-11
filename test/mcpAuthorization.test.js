@@ -90,6 +90,34 @@ test('secondary workspace OAuth pins dashboard consent and keeps every grant rea
   await assert.rejects(f.service.verifyDelegation(assertion, read.method, read.path), /expired or revoked/i);
 });
 
+test('a secondary workspace can opt into explicit write grants without widening existing read grants or foreign grants', async () => {
+  const config = personalMcpConfig({ MCP_AUTH_MODE: 'personal', MCP_PUBLIC_URL: 'https://voyd-mcp.example.test/mcp',
+    MCP_DASHBOARD_ORIGIN: 'https://app.example.test', MCP_WORKSPACE_ID: 'voyd',
+    MCP_CONTROL_SECRET: 'voyd-control-fixture-'.repeat(2), OUTBOUNDOS_WORKSPACE_ID: 'voyd',
+    MCP_WORKSPACE_WRITE_ENABLED: 'true' });
+  const f = fixture('mcp:read mcp:write', config);
+  const { pending, parameters } = await f.request();
+  const details = await f.service.details(pending.id, f.owner);
+  assert.equal(new URL(pending.consentUrl).pathname, '/w/voyd/integrations/mcp/authorize');
+  assert.equal(details.scope, 'mcp:read mcp:write');
+  assert.throws(() => f.service.createRequest({ ...parameters, resource: 'https://pharma-mcp.example.test/mcp' }, f.browserNonce), /resource is not supported/i);
+
+  const { scope: _scope, ...unspecified } = parameters;
+  const defaultRequest = await f.service.createRequest(unspecified, f.browserNonce);
+  assert.equal((await f.service.details(defaultRequest.id, f.owner)).scope, 'mcp:read');
+  const readOnly = fixture('mcp:read', config);
+  const readToken = await readOnly.service.exchange(readOnly.tokenInput(await readOnly.authorizedCode()));
+  const write = { tool: 'create_lead', method: 'POST', path: '/api/leads' };
+  await assert.rejects(readOnly.service.delegate({ token: readToken.access_token, ...write }), /granted permissions/i);
+
+  const writeCode = await f.authorizedCode();
+  const token = await f.service.exchange(f.tokenInput(writeCode));
+  const { assertion } = await f.service.delegate({ token: token.access_token, ...write });
+  assert.equal((await f.service.verifyDelegation(assertion, write.method, write.path)).workspace, 'voyd');
+  await assert.rejects(f.service.verifyDelegation(assertion, 'POST', '/api/campaigns'), /not permitted/i);
+  assert.equal((await f.service.inventory(f.owner)).readOnly, false);
+});
+
 test('strict OAuth parser rejects arrays, unsupported response, resource, permissions and malformed PKCE', async () => {
   const f = fixture();
   const { parameters } = await f.request();
