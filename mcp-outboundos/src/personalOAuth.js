@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 
-import { MCP_READ_SCOPE, MCP_SCOPES, mcpToolAllowed, mcpWorkspaceRuntime, mcpConsentPath } from '../../shared/mcpOperations.js';
+import { MCP_READ_SCOPE, MCP_SCOPES, mcpToolAllowed, mcpWorkspaceRuntime, mcpWorkspaceReadOnly, mcpConsentPath } from '../../shared/mcpOperations.js';
 export const personalReadToolAllowed = name => mcpToolAllowed(name, MCP_READ_SCOPE);
 export const personalToolAllowed = mcpToolAllowed;
 
@@ -19,11 +19,12 @@ export function personalOAuthConfig(env = process.env) {
   }
   return { resource: resource.href, issuer: resource.origin, dashboard: dashboard.origin,
     backend: env.BACKEND_URL || 'http://localhost:3001', secret: env.MCP_CONTROL_SECRET,
-    runtimeWorkspace, backendHeaders: runtimeWorkspace ? { 'x-outboundos-workspace': runtimeWorkspace } : {},
+    runtimeWorkspace, readOnly: mcpWorkspaceReadOnly(env),
+    backendHeaders: runtimeWorkspace ? { 'x-outboundos-workspace': runtimeWorkspace } : {},
     legacyCompat: env.MCP_LEGACY_COMPAT === 'true' };
 }
 
-export const personalOAuthScopes = config => config.runtimeWorkspace ? [MCP_READ_SCOPE] : MCP_SCOPES;
+export const personalOAuthScopes = config => config.readOnly ? [MCP_READ_SCOPE] : MCP_SCOPES;
 
 export async function personalControl(operation, body, config = personalOAuthConfig()) {
   if (!config) throw new Error('Personal MCP authorization is disabled.');

@@ -121,7 +121,8 @@ test('personal MCP filters writes and isolates concurrent clients through operat
   }
 });
 
-test('the Voyd sidecar pins both backend requests to Voyd and rejects broader or foreign grants', { timeout: 12000 }, async t => {
+for (const writeEnabled of [false, true]) {
+test(`the Voyd sidecar pins backend requests and enforces ${writeEnabled ? 'opted-in write grants' : 'read-only defaults'}`, { timeout: 12000 }, async t => {
   const resource = 'https://mcp-voyd.example.test/mcp';
   const controlSecret = 'fixture-voyd-control-'.repeat(3);
   const calls = [];
@@ -135,12 +136,16 @@ test('the Voyd sidecar pins both backend requests to Voyd and rejects broader or
   backend.post('/api/mcp-control/inspect', (req, res) => {
     const token = req.body.token;
     res.json({
-      scope: token.endsWith('wide') ? 'mcp:read mcp:write' : 'mcp:read',
+      scope: /wide|foreign$/.test(token) ? 'mcp:read mcp:write' : 'mcp:read',
       resource: token.endsWith('foreign') ? 'https://mcp-pharma.example.test/mcp' : resource,
     });
   });
-  backend.post('/api/mcp-control/delegate', (_req, res) => res.json({ assertion: 'fixture-voyd-read' }));
+  backend.post('/api/mcp-control/delegate', (req, res) => res.json({ assertion: `fixture-voyd-${req.body.method === 'POST' ? 'write' : 'read'}` }));
   backend.get('/api/system/status', (_req, res) => res.json({ workspace: 'voyd' }));
+  backend.post('/api/campaigns', (req, res) => {
+    assert.equal(req.get('authorization'), 'Bearer fixture-voyd-write');
+    res.json({ id: 1, name: req.body.name, status: 'draft' });
+  });
   const apiServer = backend.listen(0, '127.0.0.1');
   await once(apiServer, 'listening');
   t.after(() => new Promise(resolve => apiServer.close(resolve)));
@@ -155,6 +160,7 @@ test('the Voyd sidecar pins both backend requests to Voyd and rejects broader or
       MCP_AUTH_MODE: 'personal', MCP_PUBLIC_URL: resource, MCP_DASHBOARD_ORIGIN: 'https://app.example.test',
       MCP_CONTROL_SECRET: controlSecret, MCP_WORKSPACE_ID: 'voyd', OUTBOUNDOS_WORKSPACE_ID: 'voyd',
       MCP_BEARER_TOKEN: 'fixture-legacy-must-not-work', MCP_LEGACY_COMPAT: 'false',
+      MCP_WORKSPACE_WRITE_ENABLED: writeEnabled ? 'true' : 'false',
       BACKEND_URL: `http://127.0.0.1:${apiServer.address().port}`,
     },
     stdio: 'ignore',
@@ -183,16 +189,33 @@ test('the Voyd sidecar pins both backend requests to Voyd and rejects broader or
   assert.ok(calls.every(([, , workspace]) => workspace === 'voyd'));
   assert.ok(calls.some(([, path, , auth]) => path === '/api/mcp-control/delegate' && auth === `Bearer ${controlSecret}`));
   assert.ok(calls.some(([, path, , auth]) => path === '/api/system/status' && auth === 'Bearer fixture-voyd-read'));
+  assert.ok(!(await client.listTools()).tools.some(tool => tool.name === 'create_campaign'));
+  if (writeEnabled) {
+    const writer = new Client({ name: 'fixture-voyd-writer', version: '1.0.0' });
+    t.after(() => writer.close());
+    await writer.connect(new StreamableHTTPClientTransport(new URL(`${origin}/mcp`), {
+      requestInit: { headers: { Authorization: 'Bearer mcp_personal_wide', 'X-Outboundos-Workspace': 'pharma' } },
+    }));
+    assert.ok((await writer.listTools()).tools.some(tool => tool.name === 'create_campaign'));
+    const campaign = await writer.callTool({ name: 'create_campaign', arguments: { name: 'Synthetic fixture', messageTemplate: 'Synthetic message' } });
+    assert.equal(JSON.parse(campaign.content[0].text).created, true);
+    assert.equal(calls.filter(([, path]) => path === '/api/campaigns').length, 1);
+    assert.ok(calls.every(([, , workspace]) => workspace === 'voyd'));
+  }
   const CRMCallCount = calls.filter(([, path]) => path === '/api/system/status').length;
 
-  for (const token of ['mcp_personal_wide', 'mcp_personal_foreign', 'fixture-legacy-must-not-work']) {
+  const deniedTokens = ['mcp_personal_foreign', 'fixture-legacy-must-not-work'];
+  if (!writeEnabled) deniedTokens.push('mcp_personal_wide');
+  for (const token of deniedTokens) {
     const denied = await fetch(`${origin}/mcp`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       body: '{}',
     });
     assert.equal(denied.status, 401);
-    assert.match(denied.headers.get('www-authenticate'), /scope="mcp:read"/);
+    assert.ok(denied.headers.get('www-authenticate').includes(`scope="${writeEnabled ? 'mcp:read mcp:write' : 'mcp:read'}"`));
   }
   assert.equal(calls.filter(([, path]) => path === '/api/system/status').length, CRMCallCount);
+  assert.equal(calls.filter(([, path]) => path === '/api/campaigns').length, writeEnabled ? 1 : 0);
 });
+}
