@@ -17,7 +17,8 @@ export function mcpError(message, status = 400, code = 'invalid_request') {
   return Object.assign(new Error(message), { status, code });
 }
 
-import { MCP_READ_OPERATIONS, MCP_FULL_SCOPE, validMcpScope, mcpOperationAllowed } from '../../shared/mcpOperations.js';
+import { MCP_READ_OPERATIONS, MCP_READ_SCOPE, MCP_FULL_SCOPE, validMcpScope, mcpOperationAllowed,
+  mcpWorkspaceRuntime, mcpConsentPath } from '../../shared/mcpOperations.js';
 export { MCP_READ_OPERATIONS, mcpReadOperationAllowed } from '../../shared/mcpOperations.js';
 
 export function personalMcpConfig(env = process.env) {
@@ -38,8 +39,9 @@ export function personalMcpConfig(env = process.env) {
   }
   const workspace = String(env.MCP_WORKSPACE_ID || '').trim();
   if (!workspace || workspace.length > 200) throw mcpError('MCP_WORKSPACE_ID must identify this installation.', 503);
+  const runtimeWorkspace = mcpWorkspaceRuntime(env);
   return { issuer: resource.origin, resource: resource.href, dashboard: dashboard.origin,
-    workspace, secret: env.MCP_CONTROL_SECRET };
+    workspace, runtimeWorkspace, secret: env.MCP_CONTROL_SECRET };
 }
 
 export function acceptableMcpRedirect(value) {
@@ -59,7 +61,11 @@ function fields(input, allowed) {
   }
 }
 
-export function parseMcpAuthorization(input, resource) {
+function scopeAllowed(scope, readOnly) {
+  return readOnly ? scope === MCP_READ_SCOPE : validMcpScope(scope);
+}
+
+export function parseMcpAuthorization(input, resource, readOnly = false) {
   fields(input, ['response_type', 'client_id', 'redirect_uri', 'code_challenge', 'code_challenge_method', 'state', 'scope', 'resource', 'ui_locales']);
   // Clients can suggest display languages. The dashboard chooses its own
   // language, so the hint does not enter the saved authorization request.
@@ -68,8 +74,8 @@ export function parseMcpAuthorization(input, resource) {
     throw mcpError('A registered callback, code response and S256 PKCE challenge are required.');
   }
   if (input.resource !== resource) throw mcpError('The requested MCP resource is not supported.', 400, 'invalid_target');
-  const scope = input.scope || MCP_FULL_SCOPE;
-  if (!validMcpScope(scope)) throw mcpError('Unsupported MCP permissions.', 400, 'invalid_scope');
+  const scope = input.scope || (readOnly ? MCP_READ_SCOPE : MCP_FULL_SCOPE);
+  if (!scopeAllowed(scope, readOnly)) throw mcpError('Unsupported MCP permissions.', 400, 'invalid_scope');
   return { clientId: input.client_id, redirectUri: input.redirect_uri, challenge: input.code_challenge,
     state: input.state ?? null, resource, scope };
 }
@@ -111,6 +117,7 @@ export class McpAuthorization {
     this.repository = repository;
     this.resolvePerson = resolvePerson;
     this.config = config;
+    this.readOnly = Boolean(config.runtimeWorkspace);
     this.now = now;
   }
 
@@ -164,7 +171,7 @@ export class McpAuthorization {
   }
 
   createRequest(input, browserNonce) {
-    const parsed = parseMcpAuthorization(input, this.config.resource);
+    const parsed = parseMcpAuthorization(input, this.config.resource, this.readOnly);
     if (typeof browserNonce !== 'string' || !/^[\w-]{43}$/.test(browserNonce)) throw mcpError('Invalid browser transaction.');
     return this.update((state, now) => {
       const client = Object.hasOwn(state.clients, parsed.clientId) ? state.clients[parsed.clientId] : null;
@@ -174,7 +181,7 @@ export class McpAuthorization {
       state.requests[requestKey(id)] = { ...parsed, clientName: client.name, status: 'pending',
         browserHash: mcpHash(browserNonce), expires: now + REQUEST_TTL };
       return { id, expiresAt: now + REQUEST_TTL,
-        consentUrl: `${this.config.dashboard}/integrations/mcp/authorize?request_id=${id}` };
+        consentUrl: `${this.config.dashboard}${mcpConsentPath(this.config.runtimeWorkspace)}?request_id=${id}` };
     });
   }
 
@@ -249,7 +256,7 @@ export class McpAuthorization {
   async exchange(input) {
     fields(input, ['grant_type', 'code', 'code_verifier', 'redirect_uri', 'client_id', 'resource', 'refresh_token', 'scope']);
     if (input.resource !== this.config.resource) throw mcpError('Incorrect resource.', 400, 'invalid_target');
-    if (input.scope && !validMcpScope(input.scope)) throw mcpError('Unsupported scope.', 400, 'invalid_scope');
+    if (input.scope && !scopeAllowed(input.scope, this.readOnly)) throw mcpError('Unsupported scope.', 400, 'invalid_scope');
     const isCode = input.grant_type === 'authorization_code';
     if (!isCode && input.grant_type !== 'refresh_token') throw mcpError('Unsupported grant type.', 400, 'unsupported_grant_type');
     const hash = mcpHash(isCode ? input.code || '' : input.refresh_token || '');
@@ -258,6 +265,7 @@ export class McpAuthorization {
       return entry ? structuredClone(isCode ? entry : state.grants[entry.grantId]) : null;
     });
     if (!snapshot) throw mcpError('The credential is expired or invalid.', 400, 'invalid_grant');
+    if (!scopeAllowed(snapshot.scope, this.readOnly)) throw mcpError('Reconnect to change permissions.', 400, 'invalid_scope');
     if (input.scope && input.scope !== snapshot.scope) throw mcpError('Reconnect to change permissions.', 400, 'invalid_scope');
     await this.person(snapshot.owner);
     const result = await this.update((state, now) => {
@@ -303,13 +311,13 @@ export class McpAuthorization {
       const grant = access && state.grants[access.grantId];
       return grant && grant.revokedAt === null ? structuredClone(grant) : null;
     });
-    if (!grant || grant.resource !== this.config.resource || !validMcpScope(grant.scope)) throw mcpError('Connection expired or revoked.', 401, 'invalid_token');
+    if (!grant || grant.resource !== this.config.resource || !scopeAllowed(grant.scope, this.readOnly)) throw mcpError('Connection expired or revoked.', 401, 'invalid_token');
     return { grant, person: await this.person(grant.owner) };
   }
 
   async inventory(owner) {
     const person = await this.person(owner);
-    return this.update(state => ({ mode: 'personal', readOnly: false,
+    return this.update(state => ({ mode: 'personal', readOnly: this.readOnly,
       grants: Object.values(state.grants).filter(grant => grant.owner.id === String(person.id)
         && grant.owner.provider === person.provider && grant.owner.orgId === person.orgId)
         .map(({ id, clientName, callbackHost, scope, createdAt, expires, revokedAt, lastToolAt }) =>
@@ -353,7 +361,7 @@ export class McpAuthorization {
       const access = state.access[parsed.accessHash];
       const grant = access && state.grants[access.grantId];
       if (!grant || grant.id !== parsed.grantId || grant.revokedAt !== null || grant.resource !== this.config.resource
-        || !validMcpScope(grant.scope)) return null;
+        || !scopeAllowed(grant.scope, this.readOnly)) return null;
       return structuredClone(grant);
     });
     if (!grant) throw mcpError('Connection expired or revoked.', 401);

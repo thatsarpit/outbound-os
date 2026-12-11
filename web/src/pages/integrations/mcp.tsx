@@ -83,7 +83,7 @@ export default function McpIntegrationPage() {
   const dashboardScope = useAuthStore((state) => state.dashboardScope)
   const queryClient = useQueryClient()
   const connection = useQuery({
-    queryKey: ['mcp-connection'],
+    queryKey: ['mcp-connection', dashboardScope],
     queryFn: mcpApi.connection,
     staleTime: 60_000,
     retry: false,
@@ -159,9 +159,11 @@ export default function McpIntegrationPage() {
         </div>
         <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
           <p className="max-w-2xl text-xs leading-5 text-text-secondary">
-            {personal
-              ? 'New connections use your dashboard sign-in and an explicit permission approval. Read/write connections can run sales operations.'
-              : 'This server currently uses legacy shared integration authorization.'}{' '}
+            {data?.readOnly
+              ? 'New connections use your dashboard sign-in and can only read this workspace.'
+              : personal
+                ? 'New connections use your dashboard sign-in and an explicit permission approval. Read/write connections can run sales operations.'
+                : 'This server currently uses legacy shared integration authorization.'}{' '}
             Server reachability does not prove that an AI client is authorized.
           </p>
           <Button

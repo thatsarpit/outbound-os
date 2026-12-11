@@ -50,8 +50,22 @@ export const MCP_WRITE_OPERATIONS = Object.freeze({
   system_pause_resume: ['POST', /^\/api\/system\/(?:pause|resume)$/],
 });
 
-export const MCP_SCOPES = Object.freeze(['mcp:read', 'mcp:write']);
+export const MCP_READ_SCOPE = 'mcp:read';
+export const MCP_SCOPES = Object.freeze([MCP_READ_SCOPE, 'mcp:write']);
 export const MCP_FULL_SCOPE = MCP_SCOPES.join(' ');
+
+export function mcpWorkspaceRuntime(env) {
+  const id = env.OUTBOUNDOS_WORKSPACE_ID || '';
+  if (id && (!/^[a-z][a-z0-9-]{0,39}$/.test(id) || id === 'primary' || env.MCP_WORKSPACE_ID !== id)) {
+    throw new Error('MCP_WORKSPACE_ID must match the configured secondary workspace ID.');
+  }
+  return id;
+}
+
+export function mcpConsentPath(runtimeWorkspace) {
+  return `${runtimeWorkspace ? `/w/${runtimeWorkspace}` : ''}/integrations/mcp/authorize`;
+}
+
 export function validMcpScope(scope) {
   return typeof scope === 'string' && scope.length > 0
     && scope.split(' ').every(item => MCP_SCOPES.includes(item))

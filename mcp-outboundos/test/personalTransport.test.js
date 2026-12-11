@@ -120,3 +120,79 @@ test('personal MCP filters writes and isolates concurrent clients through operat
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test('the Voyd sidecar pins both backend requests to Voyd and rejects broader or foreign grants', { timeout: 12000 }, async t => {
+  const resource = 'https://mcp-voyd.example.test/mcp';
+  const controlSecret = 'fixture-voyd-control-'.repeat(3);
+  const calls = [];
+  const backend = express();
+  backend.use(express.json());
+  backend.use((req, res, next) => {
+    calls.push([req.method, req.path, req.get('x-outboundos-workspace'), req.get('authorization')]);
+    if (req.get('x-outboundos-workspace') !== 'voyd') return res.sendStatus(404);
+    next();
+  });
+  backend.post('/api/mcp-control/inspect', (req, res) => {
+    const token = req.body.token;
+    res.json({
+      scope: token.endsWith('wide') ? 'mcp:read mcp:write' : 'mcp:read',
+      resource: token.endsWith('foreign') ? 'https://mcp-pharma.example.test/mcp' : resource,
+    });
+  });
+  backend.post('/api/mcp-control/delegate', (_req, res) => res.json({ assertion: 'fixture-voyd-read' }));
+  backend.get('/api/system/status', (_req, res) => res.json({ workspace: 'voyd' }));
+  const apiServer = backend.listen(0, '127.0.0.1');
+  await once(apiServer, 'listening');
+  t.after(() => new Promise(resolve => apiServer.close(resolve)));
+
+  const probe = net.createServer().listen(0, '127.0.0.1');
+  await once(probe, 'listening');
+  const port = probe.address().port;
+  await new Promise(resolve => probe.close(resolve));
+  const child = spawn(process.execPath, [serverPath], {
+    env: {
+      PATH: process.env.PATH, NODE_ENV: 'test', PORT: String(port),
+      MCP_AUTH_MODE: 'personal', MCP_PUBLIC_URL: resource, MCP_DASHBOARD_ORIGIN: 'https://app.example.test',
+      MCP_CONTROL_SECRET: controlSecret, MCP_WORKSPACE_ID: 'voyd', OUTBOUNDOS_WORKSPACE_ID: 'voyd',
+      MCP_BEARER_TOKEN: 'fixture-legacy-must-not-work', MCP_LEGACY_COMPAT: 'false',
+      BACKEND_URL: `http://127.0.0.1:${apiServer.address().port}`,
+    },
+    stdio: 'ignore',
+  });
+  t.after(async () => {
+    if (child.exitCode !== null || child.signalCode !== null) return;
+    const exited = once(child, 'exit');
+    child.kill('SIGTERM');
+    await exited;
+  });
+  const origin = `http://127.0.0.1:${port}`;
+  let ready = false;
+  for (let attempt = 0; attempt < 50 && !ready; attempt++) {
+    try { ready = (await fetch(`${origin}/healthz`)).ok; } catch { /* Listener starts asynchronously. */ }
+    if (!ready) await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  assert.ok(ready);
+
+  const client = new Client({ name: 'fixture-voyd', version: '1.0.0' });
+  t.after(() => client.close());
+  await client.connect(new StreamableHTTPClientTransport(new URL(`${origin}/mcp`), {
+    requestInit: { headers: { Authorization: 'Bearer mcp_personal_good', 'X-Outboundos-Workspace': 'pharma' } },
+  }));
+  const tool = await client.callTool({ name: 'system_status', arguments: {} });
+  assert.equal(JSON.parse(tool.content[0].text).workspace, 'voyd');
+  assert.ok(calls.every(([, , workspace]) => workspace === 'voyd'));
+  assert.ok(calls.some(([, path, , auth]) => path === '/api/mcp-control/delegate' && auth === `Bearer ${controlSecret}`));
+  assert.ok(calls.some(([, path, , auth]) => path === '/api/system/status' && auth === 'Bearer fixture-voyd-read'));
+  const CRMCallCount = calls.filter(([, path]) => path === '/api/system/status').length;
+
+  for (const token of ['mcp_personal_wide', 'mcp_personal_foreign', 'fixture-legacy-must-not-work']) {
+    const denied = await fetch(`${origin}/mcp`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    assert.equal(denied.status, 401);
+    assert.match(denied.headers.get('www-authenticate'), /scope="mcp:read"/);
+  }
+  assert.equal(calls.filter(([, path]) => path === '/api/system/status').length, CRMCallCount);
+});

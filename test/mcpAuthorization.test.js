@@ -3,13 +3,13 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { McpAuthorization, emptyMcpLedger, mcpHash, parseMcpAuthorization, mcpReadOperationAllowed, personalMcpConfig } from '../src/services/mcpAuthorization.js';
 
-function fixture(scope = 'mcp:read') {
+function fixture(scope = 'mcp:read', workspace = {}) {
   let now = 1_000_000;
   let role = 'admin';
   let exists = true;
   let failPersistence = false;
   let state = emptyMcpLedger();
-  const config = { issuer: 'https://mcp.example.test', resource: 'https://mcp.example.test/mcp', dashboard: 'https://app.example.test', workspace: 'installation-fixture', secret: 'fixture-control-secret-'.repeat(3) };
+  const config = { issuer: 'https://mcp.example.test', resource: 'https://mcp.example.test/mcp', dashboard: 'https://app.example.test', workspace: 'installation-fixture', secret: 'fixture-control-secret-'.repeat(3), ...workspace };
   const owner = { id: '1', provider: 'local', orgId: 'local', workspace: config.workspace };
   const repository = { async mutate(fn) {
     const next = structuredClone(state);
@@ -55,6 +55,39 @@ test('personal configuration is opt-in and requires pinned HTTPS origins, instal
   for (const patch of [{ MCP_PUBLIC_URL: 'https://mcp.example.test/elsewhere' }, { MCP_DASHBOARD_ORIGIN: 'http://app.example.test' }, { MCP_WORKSPACE_ID: '' }, { MCP_CONTROL_SECRET: 'short' }]) {
     assert.throws(() => personalMcpConfig({ ...env, ...patch }));
   }
+});
+
+test('secondary workspace OAuth pins dashboard consent and keeps every grant read-only', async () => {
+  const env = { MCP_AUTH_MODE: 'personal', MCP_PUBLIC_URL: 'https://voyd-mcp.example.test/mcp',
+    MCP_DASHBOARD_ORIGIN: 'https://app.example.test', MCP_WORKSPACE_ID: 'voyd',
+    MCP_CONTROL_SECRET: 'voyd-control-fixture-'.repeat(2), OUTBOUNDOS_WORKSPACE_ID: 'voyd' };
+  const config = personalMcpConfig(env);
+  const f = fixture('', config);
+  const primary = fixture('');
+  const primaryRequest = await primary.request();
+  assert.equal(new URL(primaryRequest.pending.consentUrl).pathname, '/integrations/mcp/authorize');
+  assert.equal((await primary.service.details(primaryRequest.pending.id, primary.owner)).scope, 'mcp:read mcp:write');
+
+  const { pending, parameters } = await f.request();
+  assert.equal(new URL(pending.consentUrl).pathname, '/w/voyd/integrations/mcp/authorize');
+  assert.equal((await f.service.details(pending.id, f.owner)).scope, 'mcp:read');
+  assert.throws(() => f.service.createRequest({ ...parameters, scope: 'mcp:read mcp:write' }, f.browserNonce), /permissions/i);
+  await assert.rejects(f.service.details(pending.id, { ...f.owner, workspace: 'primary' }), /personal workspace administrator/);
+  assert.throws(() => personalMcpConfig({ ...env, MCP_WORKSPACE_ID: 'primary' }), /workspace/i);
+  assert.throws(() => personalMcpConfig({ ...env, OUTBOUNDOS_WORKSPACE_ID: '../primary' }), /workspace/i);
+
+  const token = await f.service.exchange(f.tokenInput(await f.authorizedCode()));
+  assert.equal(token.scope, 'mcp:read');
+  const read = { token: token.access_token, tool: 'stats_overview', method: 'GET', path: '/api/stats/overview' };
+  const { assertion } = await f.service.delegate(read);
+  assert.equal((await f.service.verifyDelegation(assertion, read.method, read.path)).workspace, 'voyd');
+  await assert.rejects(primary.service.verifyDelegation(assertion, read.method, read.path), /invalid delegated credential/i);
+  await assert.rejects(f.service.delegate({ token: token.access_token, tool: 'create_lead', method: 'POST', path: '/api/leads' }), /granted permissions/i);
+
+  // An old or imported write grant cannot be exchanged or used on this endpoint.
+  Object.values(f.state().grants)[0].scope = 'mcp:read mcp:write';
+  await assert.rejects(f.service.access(token.access_token), /expired or revoked/i);
+  await assert.rejects(f.service.verifyDelegation(assertion, read.method, read.path), /expired or revoked/i);
 });
 
 test('strict OAuth parser rejects arrays, unsupported response, resource, permissions and malformed PKCE', async () => {
