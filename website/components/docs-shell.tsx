@@ -40,6 +40,14 @@ function DocsNavLinks({ current }: { current?: string }) {
           </ul>
         </div>
       ))}
+      <div className="docs-nav__group">
+        <h2>Project</h2>
+        <ul>
+          <li>
+            <a href={site.githubUrl}>Star on GitHub</a>
+          </li>
+        </ul>
+      </div>
     </>
   )
 }

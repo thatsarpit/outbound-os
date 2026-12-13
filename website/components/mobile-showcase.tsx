@@ -7,7 +7,7 @@ export function MobileShowcase() {
     <div className="mobile-proof">
       <div className="mobile-proof__copy" data-reveal>
         <p className="eyebrow"><Smartphone size={14} aria-hidden="true" /> The same workspace. In your pocket.</p>
-        <h2>Step away from your desk.<br /><span>Stay in the conversation.</span></h2>
+        <h2>Step away from your desk. <br /><span>Stay in the conversation.</span></h2>
         <p>A focused sales workspace for the work that can&rsquo;t wait. Read a reply, check the customer&rsquo;s context and move the conversation forward.</p>
         <ul>
           <li><Inbox size={18} /><span><strong>Start with what needs you.</strong> WhatsApp and email replies in one queue.</span></li>
