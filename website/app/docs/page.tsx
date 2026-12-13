@@ -7,8 +7,8 @@ import { integrations } from '@/lib/integrations'
 import { site } from '@/lib/site-content'
 
 export const metadata = buildMetadata(
-  'Documentation — install, WhatsApp setup, webhooks, MCP',
-  'Outbound OS documentation: install with Docker, connect the WhatsApp Cloud API, send leads from forms and webhooks, set up the MCP server, back up and upgrade.',
+  'Docs: Docker Install, WhatsApp API & MCP',
+  'Outbound OS docs: install with Docker, connect WhatsApp Cloud API, send leads from forms and webhooks, set up the MCP server, back up and upgrade.',
   '/docs',
 )
 

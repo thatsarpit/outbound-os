@@ -1,12 +1,14 @@
 import Link from 'next/link'
 import { ArrowRight } from 'lucide-react'
 import { Breadcrumbs, Code, Faq, InstallBand, Related } from '@/components/content'
+import { JsonLd } from '@/components/json-ld'
 import { buildMetadata } from '@/lib/metadata'
 import { LogoPair } from '@/components/logo-pair'
+import { graph, softwareLd, sourceCodeLd } from '@/lib/structured-data'
 
 export const metadata = buildMetadata(
-  'Open-source form backend that replies on WhatsApp',
-  'Connect website forms to your self-hosted CRM. Capture leads and consent, merge repeat submissions, and queue eligible first-contact messages on configured channels.',
+  'Open-Source Form Backend With WhatsApp',
+  'Send HTML, Webflow or WordPress form leads to your self-hosted CRM. Deduplicate contacts and queue instant WhatsApp replies.',
   '/form-backend',
 )
 
@@ -51,6 +53,7 @@ const faq = [
 export default function FormBackendPage() {
   return (
     <>
+      <JsonLd data={graph(softwareLd(), sourceCodeLd())} />
       <section className="section section--lead hero-ground">
         <div className="page landing-hero">
           <Breadcrumbs trail={[{ name: 'Form backend', path: '/form-backend' }]} />
