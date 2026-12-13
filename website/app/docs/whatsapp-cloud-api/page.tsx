@@ -146,7 +146,10 @@ export default function WhatsAppCloudApiDoc() {
         <a href="https://developers.facebook.com/docs/whatsapp/pricing">
           Meta&rsquo;s current pricing
         </a>{' '}
-        for current rates, free-message rules and payment requirements.
+        for current rates, free-message rules and payment requirements, or read our{' '}
+        <Link href="/docs/whatsapp-cloud-api-pricing">
+          WhatsApp Cloud API pricing breakdown
+        </Link>.
       </p>
 
       <h2 id="troubleshooting">Troubleshooting</h2>

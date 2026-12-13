@@ -41,6 +41,14 @@ export const docs: Doc[] = [
     section: 'Connect',
   },
   {
+    slug: 'whatsapp-cloud-api-pricing',
+    label: 'WhatsApp Cloud API pricing',
+    title: 'WhatsApp Cloud API pricing explained',
+    description:
+      'How Meta Cloud API per-message pricing works across categories and windows, and what you save by self-hosting without BSP markups.',
+    section: 'Connect',
+  },
+  {
     slug: 'website-forms',
     label: 'Website forms and webhooks',
     title: 'Website forms and lead webhooks',
@@ -54,6 +62,14 @@ export const docs: Doc[] = [
     title: 'Set up the MCP server',
     description:
       'Run the Outbound OS MCP server and connect Claude Code or claude.ai to your CRM: tokens, the Docker profile, HTTPS, OAuth and tool approvals.',
+    section: 'Connect',
+  },
+  {
+    slug: 'whatsapp-crm-mcp-claude',
+    label: 'MCP server for Claude',
+    title: 'WhatsApp CRM MCP server for Claude',
+    description:
+      'Connect Claude Code or claude.ai to your self-hosted WhatsApp CRM over MCP: Docker setup, Bearer/OAuth tokens, 45 CRM tools, and approvals.',
     section: 'Connect',
   },
   {

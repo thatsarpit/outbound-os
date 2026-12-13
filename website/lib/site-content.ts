@@ -172,6 +172,21 @@ export const navGroups = [
             description: 'Open-source self-hosted CRM vs Interakt.',
           },
           {
+            label: 'Chatwoot alternative',
+            href: '/alternatives/chatwoot',
+            description: 'Sales pipeline CRM vs support desk.',
+          },
+          {
+            label: 'Respond.io alternative',
+            href: '/alternatives/respond-io',
+            description: 'Direct Meta Cloud API vs hosted BSP.',
+          },
+          {
+            label: 'Formspree alternative',
+            href: '/alternatives/formspree',
+            description: 'Self-hosted forms with WhatsApp replies.',
+          },
+          {
             label: 'All comparisons',
             href: '/alternatives',
             description: 'How Outbound OS differs, fairly stated.',

@@ -18,8 +18,10 @@ Key facts:
 - [Install with Docker](https://outboundos.space/docs/install): requirements, first admin, setup wizard, HTTPS
 - [Configuration reference](https://outboundos.space/docs/configuration): every .env setting
 - [Connect the WhatsApp Cloud API](https://outboundos.space/docs/whatsapp-cloud-api): Meta app, permanent token, webhook, first-contact template
+- [WhatsApp Cloud API pricing](https://outboundos.space/docs/whatsapp-cloud-api-pricing): Meta per-message billing, 24-hour customer service windows, zero BSP markup
 - [Website forms and lead webhooks](https://outboundos.space/docs/website-forms): addresses, keys, field names, test mode
 - [Set up the MCP server](https://outboundos.space/docs/mcp): tokens, Claude Code, claude.ai connector
+- [WhatsApp CRM MCP server for Claude](https://outboundos.space/docs/whatsapp-crm-mcp-claude): Docker setup, 45 tools, OAuth/Bearer auth, read-first safety
 - [Backups, restores and upgrades](https://outboundos.space/docs/backups-and-upgrades)
 
 ## Product
@@ -51,6 +53,9 @@ The software is free to self-host under AGPL-3.0. Optional paid services include
 
 - [Outbound OS vs Wati](https://outboundos.space/alternatives/wati)
 - [Outbound OS vs Interakt](https://outboundos.space/alternatives/interakt)
+- [Outbound OS vs Chatwoot](https://outboundos.space/alternatives/chatwoot)
+- [Outbound OS vs Respond.io](https://outboundos.space/alternatives/respond-io)
+- [Outbound OS vs Formspree](https://outboundos.space/alternatives/formspree)
 
 ## Optional
 

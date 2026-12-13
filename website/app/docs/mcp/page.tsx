@@ -13,7 +13,8 @@ export default function McpDoc() {
         clients use your CRM through a fixed set of tools — listing leads,
         importing lists, building campaigns, reading analytics. It runs as a
         second container next to the app and is off until you start it.{' '}
-        <Link href="/mcp">See every tool</Link>.
+        <Link href="/mcp">See every tool</Link> or read the{' '}
+        <Link href="/docs/whatsapp-crm-mcp-claude">Claude quickstart</Link>.
       </p>
 
       <h2 id="tokens">1. Add two tokens</h2>
