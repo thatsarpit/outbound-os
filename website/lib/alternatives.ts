@@ -33,9 +33,9 @@ export const alternatives: Alternative[] = [
   {
     slug: 'wati',
     name: 'Wati',
-    title: 'Open-source Wati alternative — self-hosted WhatsApp CRM',
+    title: 'Open-Source Wati Alternative (Self-Hosted)',
     description:
-      'Outbound OS vs Wati: a free, open-source WhatsApp CRM you host yourself, compared fairly with Wati’s hosted platform — including when Wati is the better choice.',
+      'Outbound OS vs Wati: a free, open-source WhatsApp CRM you host yourself, compared fairly with Wati’s hosted platform and where each fits best.',
     h1: 'An open-source alternative to Wati.',
     intro:
       'Wati is a hosted WhatsApp Business platform with a team inbox, campaigns and a no-code chatbot builder. Outbound OS is open-source software you run on your own server, built around capturing eligible leads, shared conversations and configured follow-up that stops on reply. They overlap on the inbox and campaigns and differ on almost everything else.',
@@ -78,9 +78,9 @@ export const alternatives: Alternative[] = [
   {
     slug: 'interakt',
     name: 'Interakt',
-    title: 'Interakt alternative — open-source WhatsApp CRM',
+    title: 'Open-Source Interakt Alternative',
     description:
-      'Outbound OS vs Interakt: a free, open-source WhatsApp CRM you host yourself, compared fairly with Interakt’s hosted platform, including where Interakt fits better.',
+      'Compare Outbound OS vs Interakt: free AGPL-3.0 self-hosted WhatsApp CRM with direct Meta Cloud API vs Interakt’s hosted SaaS.',
     h1: 'An open-source alternative to Interakt.',
     intro:
       'Interakt is a hosted WhatsApp and Instagram platform with marketing, support and a WhatsApp-first sales CRM, plus chatbots and WhatsApp commerce. Outbound OS is open-source software you host, focused on shared conversations, lead ownership and configured follow-up that stops on reply.',

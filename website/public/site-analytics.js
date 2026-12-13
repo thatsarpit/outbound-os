@@ -140,4 +140,37 @@
   window.addEventListener('storage', event => {
     if (event.key === key) setConsent(event.newValue === 'granted' ? 'granted' : 'denied');
   });
+  document.addEventListener('click', event => {
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target) return;
+    const copyBtn = target.closest('.copy-btn');
+    if (copyBtn) {
+      if (
+        copyBtn.closest('.terminal') ||
+        copyBtn.dataset.analyticsEvent === 'install_copy' ||
+        (copyBtn.closest('.code')?.textContent || '').includes('setup/install.sh')
+      ) {
+        track('install_copy');
+      }
+      return;
+    }
+    const link = target.closest('a[href]');
+    if (!link) return;
+    let url;
+    try { url = new URL(link.getAttribute('href'), location.href); } catch { return; }
+    if (url.hostname === 'github.com' && url.pathname.startsWith('/thatsarpit/outbound-os')) {
+      track('github_click');
+    } else if (
+      (url.origin === location.origin || url.hostname === 'demo.outboundos.space') &&
+      (url.pathname === '/demo' || url.pathname.startsWith('/demo/'))
+    ) {
+      track('demo_click');
+    }
+  });
+  document.addEventListener('submit', event => {
+    const form = event.target instanceof HTMLFormElement ? event.target : null;
+    if (!form) return;
+    const action = form.getAttribute('action') || '';
+    if (action.includes('/api/public/request-access')) track('hosting_inquiry');
+  });
 })();

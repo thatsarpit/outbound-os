@@ -9,14 +9,14 @@ export const siteUrl = 'https://outboundos.space'
 
 /** When the site's product copy was last checked against the code. Shown on
     docs pages and used as dateModified in structured data. */
-export const contentUpdated = '2026-10-24'
+export const contentUpdated = '2026-12-09'
 
 export const site = {
   name: 'Outbound OS',
   /* What the product is, in one sentence. Used in metadata and anywhere the
      site has to introduce itself cold. */
   description:
-    'Outbound OS is an open-source WhatsApp CRM for leads, campaigns and customer conversations. Self-host for free, or get expert setup, managed hosting and ongoing support.',
+    'Open-source, self-hosted WhatsApp CRM on Meta’s Cloud API. Shared inbox, auto follow-ups, MCP server. Free with Docker or managed setup.',
   shortDescription: 'Open-source WhatsApp CRM. Self-host or get expert setup and hosting.',
   tagline: 'Your leads, conversations and sales workflow, in one place.',
   githubUrl: 'https://github.com/thatsarpit/outbound-os',
@@ -25,7 +25,7 @@ export const site = {
   discussionsUrl: 'https://github.com/thatsarpit/outbound-os/discussions',
   license: 'AGPL-3.0',
   licenseUrl: 'https://github.com/thatsarpit/outbound-os/blob/main/LICENSE',
-  version: '0.3.0',
+  version: '0.6.11',
   /**
    * The live demo: the real dashboard on sample data, no sign-in. A redirect
    * in public/_redirects, so where the demo is hosted can change without
@@ -165,6 +165,11 @@ export const navGroups = [
             label: 'Wati alternative',
             href: '/alternatives/wati',
             description: 'Hosted WhatsApp platform vs your own.',
+          },
+          {
+            label: 'Interakt alternative',
+            href: '/alternatives/interakt',
+            description: 'Open-source self-hosted CRM vs Interakt.',
           },
           {
             label: 'All comparisons',
