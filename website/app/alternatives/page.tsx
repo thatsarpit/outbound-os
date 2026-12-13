@@ -4,8 +4,8 @@ import { buildMetadata } from '@/lib/metadata'
 import { alternatives } from '@/lib/alternatives'
 
 export const metadata = buildMetadata(
-  'Wati, Interakt & Formspree Alternatives',
-  'How Outbound OS, an open-source self-hosted WhatsApp CRM, compares fairly with Wati, Interakt and Formspree, including when each is the better fit.',
+  'Wati, Chatwoot & Formspree Alternatives',
+  'How Outbound OS, an open-source self-hosted WhatsApp CRM, compares fairly with Wati, Interakt, Chatwoot, Respond.io and Formspree.',
   '/alternatives',
 )
 
@@ -35,11 +35,6 @@ export default function AlternativesIndex() {
                 <p>{alt.intro.split('. ')[0]}.</p>
               </Link>
             ))}
-            <Link href="/form-backend" className="dir-card">
-              <span className="dir-card__kind">Hosted form backend</span>
-              <h2 className="alt-card__title">Outbound OS vs Formspree</h2>
-              <p>A form backend that turns each submission into a lead and replies on WhatsApp.</p>
-            </Link>
           </div>
         </div>
       </section>

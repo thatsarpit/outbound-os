@@ -28,16 +28,16 @@ export default async function AlternativePage({ params }: { params: Promise<Para
   const path = `/alternatives/${alt.slug}`
   const rows: [string, string, string][] = [
     ['What it is', 'Open-source software you run yourself', alt.theyAre],
-    ['Where your data lives', 'Your own server and database', 'The vendor’s cloud'],
+    ['Where your data lives', 'Your own server and database', alt.whereDataLives ?? 'The vendor’s cloud'],
     ['Paying for it', 'Open-source software; infrastructure, optional services and provider usage are separate', 'Check the vendor’s current plan, provider charges and support terms'],
-    ['Source code', 'Open, AGPL-3.0', 'Closed'],
+    ['Source code', 'Open, AGPL-3.0', alt.sourceLicense ?? 'Closed'],
     ['Lead capture', 'Source-key webhooks with presets for forms and external providers; CSV import is separate', 'Through their integrations'],
     ['First contact', 'Configured outreach for eligible live-source leads; imports do not send', 'Through their automation features'],
     ['Follow-ups', 'Configured WhatsApp and email sequences that stop on reply, opt-out, pause or close', 'Through their campaigns and automation'],
     ['Other channels', 'Email, Telegram and iMessage on the same lead', alt.theirChannels],
-    ['Chatbot builder', 'Not included', 'Included'],
+    ['Chatbot builder', 'Not included', alt.chatbotBuilder ?? 'Included'],
     ['AI agent access', 'MCP server for compatible AI clients', 'Their own AI features'],
-    ['Hosting and support', 'You, the community — or managed hosting', 'The vendor'],
+    ['Hosting and support', 'You, the community — or managed hosting', alt.hostingAndSupport ?? 'The vendor'],
     ...(alt.extraRows ?? []),
   ]
 
@@ -95,8 +95,8 @@ export default async function AlternativePage({ params }: { params: Promise<Para
             </table>
           </div>
           <p className="landing-note">
-            {alt.name} details are taken from {alt.name}&rsquo;s own website in
-            September 2026 and may have changed. {alt.name} is a trademark of its
+            {alt.name} details are taken from {alt.name}&rsquo;s own website in{' '}
+            {alt.checkedDate ?? 'September 2026'} and may have changed. {alt.name} is a trademark of its
             owner; Outbound OS is not affiliated with it.
           </p>
         </div>
@@ -135,8 +135,8 @@ export default async function AlternativePage({ params }: { params: Promise<Para
             </div>
             <div>
               <p className="lede">{alt.together}</p>
-              <Link href={`/integrations/${alt.slug}`} className="cta-link alt-together__link">
-                {alt.name} integration
+              <Link href={alt.togetherHref ?? `/integrations/${alt.slug}`} className="cta-link alt-together__link">
+                {alt.togetherLabel ?? `${alt.name} integration`}
                 <ArrowRight size={15} aria-hidden="true" />
               </Link>
             </div>
