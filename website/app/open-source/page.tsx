@@ -3,7 +3,9 @@ import { ArrowRight } from 'lucide-react'
 import { Breadcrumbs, Code, Faq, InstallBand, Related } from '@/components/content'
 import { buildMetadata } from '@/lib/metadata'
 import { LogoPair } from '@/components/logo-pair'
+import { JsonLd } from '@/components/json-ld'
 import { site } from '@/lib/site-content'
+import { graph, softwareLd, sourceCodeLd } from '@/lib/structured-data'
 
 export const metadata = buildMetadata(
   'Open source — AGPL-3.0 WhatsApp CRM on GitHub',
@@ -33,6 +35,7 @@ const faq = [
 export default function OpenSourcePage() {
   return (
     <>
+      <JsonLd data={graph(softwareLd(), sourceCodeLd())} />
       <section className="section section--lead hero-ground">
         <div className="page landing-hero">
           <Breadcrumbs trail={[{ name: 'Open source', path: '/open-source' }]} />

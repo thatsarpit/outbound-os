@@ -1,11 +1,13 @@
 import Link from 'next/link'
 import { Breadcrumbs, InstallBand } from '@/components/content'
+import { JsonLd } from '@/components/json-ld'
 import { buildMetadata } from '@/lib/metadata'
 import { PipelineBoard } from '@/components/visuals/pipeline-board'
+import { graph, softwareLd, sourceCodeLd } from '@/lib/structured-data'
 
 export const metadata = buildMetadata(
-  'Features — WhatsApp CRM, campaigns, follow-ups, orders',
-  'Every Outbound OS feature: lead capture, WhatsApp and email inbox, lead scoring, campaigns, follow-ups that stop on reply, orders and invoices, MCP, reporting and roles.',
+  'Features: WhatsApp Inbox, Campaigns & MCP',
+  'All Outbound OS features: lead capture, shared WhatsApp and email inbox, campaigns, auto-stop follow-ups, orders, reporting and MCP.',
   '/capabilities',
 )
 
@@ -14,6 +16,7 @@ export const metadata = buildMetadata(
 export default function CapabilitiesPage() {
   return (
     <>
+      <JsonLd data={graph(softwareLd(), sourceCodeLd())} />
       <section className="section section--lead hero-ground">
         <div className="page">
           <div className="section-head capabilities-lead">
@@ -67,7 +70,7 @@ export default function CapabilitiesPage() {
             <article>
               <h3>Connected intake</h3>
               <p>
-                Website forms, Facebook Lead Ads, marketplace, TradeIndia, JustDial, Zapier and any
+                Website forms, <Link className="link" href="/integrations/facebook-lead-ads">Facebook Lead Ads</Link>, marketplace, TradeIndia, JustDial, Zapier and any
                 other webhook, plus the conversations arriving on WhatsApp or email. Duplicates
                 merge into the existing lead.
               </p>
@@ -117,15 +120,14 @@ export default function CapabilitiesPage() {
             <article>
               <h3>Telegram and iMessage</h3>
               <p>
-                Message leads from your own Telegram account, or on iMessage through a Mac running
+                Message leads from your own <Link className="link" href="/integrations/telegram">Telegram</Link> account, or on <Link className="link" href="/integrations/imessage">iMessage</Link> through a Mac running
                 BlueBubbles, in the same inbox.
               </p>
             </article>
             <article>
               <h3>Customer-owned email</h3>
               <p>
-                Send through SMTP and receive through IMAP using the business&rsquo;s own mailboxes,
-                including replies within an existing thread.
+                Send through <Link className="link" href="/integrations/email">SMTP and IMAP</Link> using the business&rsquo;s own mailboxes, or <Link className="link" href="/integrations/brevo">Brevo</Link> for consent-tracked email batches.
               </p>
             </article>
             <article>
