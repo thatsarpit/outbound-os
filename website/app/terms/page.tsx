@@ -3,7 +3,7 @@ import { buildMetadata } from '@/lib/metadata'
 import { contentUpdated, site } from '@/lib/site-content'
 
 export const metadata = buildMetadata(
-  'Terms',
+  'Terms of Use & AGPL-3.0 Software License',
   'The terms that apply to Outbound OS: the AGPL-3.0 license for the software, how the website may be used, and how managed hosting is agreed.',
   '/terms',
 )

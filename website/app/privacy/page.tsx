@@ -3,8 +3,8 @@ import { buildMetadata } from '@/lib/metadata'
 import { contentUpdated, site } from '@/lib/site-content'
 
 export const metadata = buildMetadata(
-  'Privacy',
-  'What personal data this website and the Outbound OS project handle: optional website Analytics, no telemetry in the software, and what happens to form messages.',
+  'Privacy Policy & Self-Hosted Data Handling',
+  'What personal data this website and Outbound OS handle: optional analytics, zero software telemetry, and how enquiry forms are processed.',
   '/privacy',
 )
 

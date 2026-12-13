@@ -15,7 +15,9 @@ import { MobileShowcase } from '@/components/mobile-showcase'
 import { CaptureVisual, FollowVisual, ReplyVisual } from '@/components/visuals/story-visuals'
 import { IntegrationHub } from '@/components/visuals/integration-hub'
 import { AgentExchange } from '@/components/visuals/agent-exchange'
+import { JsonLd } from '@/components/json-ld'
 import { site } from '@/lib/site-content'
+import { graph, softwareLd, sourceCodeLd } from '@/lib/structured-data'
 
 const questions = [
   {
@@ -43,6 +45,7 @@ const questions = [
 export default function HomePage() {
   return (
     <>
+      <JsonLd data={graph(softwareLd(), sourceCodeLd())} />
       <section className="os-hero" aria-labelledby="home-heading">
         <div className="page">
           <div className="os-hero__intro">
@@ -51,9 +54,9 @@ export default function HomePage() {
                 Outbound OS / The open-source WhatsApp CRM
               </p>
               <h1 id="home-heading">
-                Every conversation,
+                Open-source WhatsApp CRM{' '}
                 <br />
-                <span>one place to act.</span>
+                <span>for leads and follow-ups.</span>
               </h1>
             </div>
             <div className="os-hero__right">
@@ -73,7 +76,7 @@ export default function HomePage() {
                 </Link>
               </div>
               <a className="os-source-link" href={site.githubUrl}>
-                <GitBranch size={14} /> Open source · Free to self-host
+                <GitBranch size={14} /> Star on GitHub · Free to self-host
                 <ArrowUpRight size={13} />
               </a>
             </div>
@@ -116,7 +119,7 @@ export default function HomePage() {
       <section className="section os-product-story" aria-labelledby="story-heading">
         <div className="page">
           <div className="os-section-heading" data-reveal>
-            <div><p className="eyebrow">From first enquiry to the next reply</p><h2 id="story-heading">A workflow that keeps<br />the conversation moving.</h2></div>
+            <div><p className="eyebrow">From first enquiry to the next reply</p><h2 id="story-heading">A workflow that keeps <br />the conversation moving.</h2></div>
             <p>Bring in the lead, follow up with control, and hand the conversation to a person when the customer answers.</p>
           </div>
           <WorkflowStory steps={[
@@ -134,7 +137,7 @@ export default function HomePage() {
             <div>
               <p className="eyebrow">Look inside</p>
               <h2 id="product-heading">
-                Your working day.
+                Your working day.{' '}
                 <br />
                 In full view.
               </h2>
@@ -154,7 +157,7 @@ export default function HomePage() {
 
       <section className="section section--ruled os-connections-section" aria-labelledby="connections-heading">
         <div className="page">
-          <div className="os-section-heading" data-reveal><div><p className="eyebrow">Your tools. One working system.</p><h2 id="connections-heading">Connected around<br />the customer.</h2></div><p>Use your own business accounts. Bring enquiries into the workspace and connect the channels your team already uses.</p></div>
+          <div className="os-section-heading" data-reveal><div><p className="eyebrow">Your tools. One working system.</p><h2 id="connections-heading">Connected around <br />the customer.</h2></div><p>Use your own business accounts. Bring enquiries from <Link className="link" href="/integrations/facebook-lead-ads">Facebook Lead Ads</Link> and forms into the workspace, and connect <Link className="link" href="/integrations/whatsapp-cloud-api">WhatsApp</Link>, <Link className="link" href="/integrations/brevo">Brevo</Link>, <Link className="link" href="/integrations/telegram">Telegram</Link> and <Link className="link" href="/integrations/imessage">iMessage</Link>.</p></div>
           <IntegrationHub />
           <div className="os-section-link"><Link className="cta-link" href="/integrations">Explore every integration <ArrowRight size={15} /></Link></div>
         </div>
@@ -162,7 +165,7 @@ export default function HomePage() {
 
       <section className="section section--ruled" aria-labelledby="agent-heading">
         <div className="page split os-agent">
-          <div className="section-head" data-reveal><p className="eyebrow">An open workspace for your AI tools</p><h2 id="agent-heading">Ask your CRM.<br />Then choose the next move.</h2><p>Connect an MCP client to inspect leads, read conversations and work with campaigns through the product&rsquo;s tools. Your assistant gets the context. You decide what to do with it.</p><Link className="cta-link" href="/mcp">Meet the MCP server <ArrowRight size={15} /></Link><p className="os-visual-note">Example exchange with sample records.</p></div>
+          <div className="section-head" data-reveal><p className="eyebrow">An open workspace for your AI tools</p><h2 id="agent-heading">Ask your CRM. <br />Then choose the next move.</h2><p>Connect an MCP client to inspect leads, read conversations and work with campaigns through the product&rsquo;s tools. Your assistant gets the context. You decide what to do with it.</p><Link className="cta-link" href="/mcp">Meet the MCP server <ArrowRight size={15} /></Link><p className="os-visual-note">Example exchange with sample records.</p></div>
           <div data-reveal><AgentExchange /></div>
         </div>
       </section>
@@ -175,7 +178,7 @@ export default function HomePage() {
           <div>
             <p className="eyebrow">Open source, all the way through</p>
             <h2 id="ownership-heading">
-              The software is yours.
+              The software is yours.{' '}
               <br />
               The help is your choice.
             </h2>
@@ -219,14 +222,14 @@ export default function HomePage() {
         </div>
       </section>
       <section className="section os-setup-strip" aria-labelledby="setup-heading">
-        <div className="page"><div className="setup-strip"><div><p className="eyebrow">A little help getting started</p><h2 id="setup-heading">Your business. Your instance.<br />We can handle the setup.</h2><p>Installation, channel connections, contact imports and a team walkthrough. Hosting and ongoing support are optional, with a scope and quote agreed first.</p></div><Link href="/managed-hosting" className="btn btn--primary btn--lg">Plan your setup <ArrowUpRight size={16} /></Link></div></div>
+        <div className="page"><div className="setup-strip"><div><p className="eyebrow">A little help getting started</p><h2 id="setup-heading">Your business. Your instance. <br />We can handle the setup.</h2><p>Installation, channel connections, contact imports and a team walkthrough. Hosting and ongoing support are optional, with a scope and quote agreed first.</p></div><Link href="/managed-hosting" className="btn btn--primary btn--lg">Plan your setup <ArrowUpRight size={16} /></Link></div></div>
       </section>
       <Faq items={questions} heading="Before you get started." />
       <section className="os-final">
         <div className="page">
           <p className="eyebrow">Make it your workspace</p>
           <h2>
-            Take a look around.
+            Take a look around.{' '}
             <br />
             We can help with the rest.
           </h2>
