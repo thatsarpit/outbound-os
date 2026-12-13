@@ -1,12 +1,14 @@
 import Link from 'next/link'
 import { ArrowRight, Check, Code2, Server, Wrench } from 'lucide-react'
 import { Breadcrumbs, Faq } from '@/components/content'
+import { JsonLd } from '@/components/json-ld'
 import { buildMetadata } from '@/lib/metadata'
 import { site } from '@/lib/site-content'
+import { graph, managedServiceLd, softwareLd, sourceCodeLd } from '@/lib/structured-data'
 
 export const metadata = buildMetadata(
   'Pricing: free software, optional expert help',
-  'Self-host the complete Outbound OS CRM for free. Get a quote for installation, Meta WhatsApp setup, managed hosting or ongoing support. Provider fees are separate.',
+  'Self-host Outbound OS free under AGPL-3.0, or get a quote for Docker setup, Meta WhatsApp connection, managed hosting and support.',
   '/pricing',
 )
 const services = [
@@ -56,12 +58,13 @@ const questions = [
 export default function PricingPage() {
   return (
     <>
+      <JsonLd data={graph(softwareLd(), sourceCodeLd(), managedServiceLd())} />
       <section className="section section--lead os-service-hero">
         <div className="page">
           <Breadcrumbs trail={[{ name: 'Pricing', path: '/pricing' }]} />
           <p className="eyebrow">Choose how you want to run it</p>
           <h1>
-            Free software.
+            Free software.{' '}
             <br />
             Expert help when you need it.
           </h1>
@@ -111,7 +114,7 @@ export default function PricingPage() {
           <div className="section-head">
             <p className="eyebrow">Clear costs, up front</p>
             <h2>
-              Your proposal should
+              Your proposal should{' '}
               <br />
               make the costs clear.
             </h2>

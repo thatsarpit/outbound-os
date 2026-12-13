@@ -8,7 +8,7 @@ import { JsonLd } from '@/components/json-ld'
 import { RevealRoot } from '@/components/reveal'
 import { buildMetadata } from '@/lib/metadata'
 import { site } from '@/lib/site-content'
-import { graph, organizationLd, softwareLd, sourceCodeLd, websiteLd } from '@/lib/structured-data'
+import { graph, organizationLd, websiteLd } from '@/lib/structured-data'
 
 /** Keep the local typeface consistent across every marketing page. */
 const inter = localFont({
@@ -18,7 +18,7 @@ const inter = localFont({
   variable: '--font-inter',
 })
 
-const HOME_TITLE = 'Outbound OS — Open-source WhatsApp CRM & expert setup'
+const HOME_TITLE = 'Outbound OS: Open-Source WhatsApp CRM (Self-Hosted)'
 
 export const metadata: Metadata = {
   ...buildMetadata(HOME_TITLE, site.description, '/', { absoluteTitle: true }),
@@ -41,9 +41,9 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en" className={inter.variable}>
       <body>
-        {/* Who publishes the site and what the software is, once per page.
-            Pages add their own nodes (FAQ, breadcrumbs, articles) beside it. */}
-        <JsonLd data={graph(organizationLd(), websiteLd(), softwareLd(), sourceCodeLd())} />
+        {/* Who publishes the site, once per page. Product schemas live on product
+            pages, and pages add their own nodes (FAQ, breadcrumbs, articles). */}
+        <JsonLd data={graph(organizationLd(), websiteLd())} />
         <MarketingLayout>{children}</MarketingLayout>
         <RevealRoot />
         <Script

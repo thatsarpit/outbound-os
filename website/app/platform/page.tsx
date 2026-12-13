@@ -1,11 +1,13 @@
 import Link from 'next/link'
 import { Breadcrumbs, InstallBand, Screenshot } from '@/components/content'
+import { JsonLd } from '@/components/json-ld'
 import { buildMetadata } from '@/lib/metadata'
 import { ChannelFlow } from '@/components/visuals/channel-flow'
+import { graph, softwareLd, sourceCodeLd } from '@/lib/structured-data'
 
 export const metadata = buildMetadata(
   'CRM platform — inbox, follow-ups & pipeline',
-  'How Outbound OS works end to end: lead capture from any source, instant first contact, a shared WhatsApp and email inbox, follow-ups that stop on reply, and a pipeline.',
+  'From lead capture and instant WhatsApp first contact to shared inbox, follow-ups that stop on reply, and sales pipeline.',
   '/platform',
 )
 
@@ -17,6 +19,7 @@ export const metadata = buildMetadata(
 export default function PlatformPage() {
   return (
     <>
+      <JsonLd data={graph(softwareLd(), sourceCodeLd())} />
       <section className="section section--lead hero-ground">
         <div className="page split platform-lead">
           <div className="section-head">

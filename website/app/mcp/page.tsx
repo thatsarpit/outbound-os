@@ -10,12 +10,14 @@ import {
   Terminal,
 } from 'lucide-react'
 import { Breadcrumbs, Code, Faq, Related } from '@/components/content'
+import { JsonLd } from '@/components/json-ld'
 import { Logo } from '@/components/brand-logo'
 import { buildMetadata } from '@/lib/metadata'
 import { mcpToolCount, mcpToolGroups } from '@/lib/mcp-tools'
+import { graph, softwareLd, sourceCodeLd } from '@/lib/structured-data'
 
 export const metadata = buildMetadata(
-  'CRM MCP server — connect your AI client to Outbound OS',
+  'CRM MCP Server for Claude & AI Agents',
   'Connect an MCP-compatible AI client to Outbound OS. Search leads, read conversations, prepare campaigns and inspect CRM data with explicit tools.',
   '/mcp',
 )
@@ -49,6 +51,7 @@ const readPrompt =
 export default function McpPage() {
   return (
     <>
+      <JsonLd data={graph(softwareLd(), sourceCodeLd())} />
       <section className="section section--lead hero-ground">
         <div className="page">
           <Breadcrumbs trail={[{ name: 'MCP server', path: '/mcp' }]} />
@@ -60,9 +63,9 @@ export default function McpPage() {
               </div>
               <p className="eyebrow">Your CRM, in your AI workflow</p>
               <h1>
-                Ask your CRM.
+                WhatsApp CRM MCP Server{' '}
                 <br />
-                Work from the answer.
+                <span>for AI agents.</span>
               </h1>
               <p className="lede">
                 Find a lead, read the conversation, prepare the next step. Connect your AI client to{' '}

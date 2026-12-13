@@ -10,11 +10,13 @@ import {
 } from '@/components/content'
 import { buildMetadata } from '@/lib/metadata'
 import { LogoPair } from '@/components/logo-pair'
+import { JsonLd } from '@/components/json-ld'
 import { installCommands, site } from '@/lib/site-content'
+import { graph, softwareLd, sourceCodeLd } from '@/lib/structured-data'
 
 export const metadata = buildMetadata(
   'Self-hosted CRM with Docker — open source',
-  'Run Outbound OS on your own infrastructure with Docker Compose. An open-source CRM with a shared inbox, SQLite database, backups and optional MCP server. AGPL-3.0.',
+  'Run Outbound OS on your own server with Docker Compose. Open-source WhatsApp & email CRM with SQLite, backups and MCP server.',
   '/self-hosted-crm',
 )
 
@@ -48,6 +50,7 @@ const faq = [
 export default function SelfHostedCrmPage() {
   return (
     <>
+      <JsonLd data={graph(softwareLd(), sourceCodeLd())} />
       <section className="section section--lead hero-ground">
         <div className="page landing-hero">
           <Breadcrumbs
@@ -67,7 +70,7 @@ export default function SelfHostedCrmPage() {
               Read the install guide
             </Link>
             <a href={site.githubUrl} className="cta-link">
-              View on GitHub
+              Star on GitHub
               <ArrowRight size={15} aria-hidden="true" />
             </a>
           </div>
@@ -213,7 +216,9 @@ export default function SelfHostedCrmPage() {
           <p className="landing-note">
             Want the ownership without running the server?{' '}
             <Link href="/managed-hosting">Managed hosting</Link> sets up and
-            runs an instance for you.
+            runs an instance for you. Comparing with hosted SaaS? See{' '}
+            <Link href="/alternatives/wati">Wati</Link> or{' '}
+            <Link href="/alternatives/interakt">Interakt</Link>.
           </p>
         </div>
       </section>

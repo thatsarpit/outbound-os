@@ -111,7 +111,7 @@ export function InstallBand({
                 Read the install guide
               </Link>
               <a href={site.githubUrl} className="cta-link cta-link--inverse">
-                View on GitHub
+                Star on GitHub
                 <ArrowRight size={15} aria-hidden="true" />
               </a>
             </div>

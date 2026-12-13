@@ -18,6 +18,7 @@ export type Route = {
   headline: string
   priority: number
   changeFrequency: 'weekly' | 'monthly' | 'yearly'
+  lastModified?: string
   /** Logos on the share card; defaults to the main channels. */
   logos?: BrandName[]
 }

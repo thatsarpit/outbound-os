@@ -4,7 +4,7 @@ import { Breadcrumbs, InstallBand, Screenshot } from '@/components/content'
 import { buildMetadata } from '@/lib/metadata'
 
 export const metadata = buildMetadata(
-  'Use cases — exporters, distributors, agencies, services',
+  'WhatsApp CRM Use Cases for B2B & Agencies',
   'How exporters, distributors, manufacturers, agencies and service businesses use Outbound OS to manage conversations, ownership and quote follow-up.',
   '/use-cases',
 )

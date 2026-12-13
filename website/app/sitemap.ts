@@ -10,7 +10,7 @@ export const dynamic = 'force-static'
 export default function sitemap(): MetadataRoute.Sitemap {
   return routes.map((route) => ({
     url: `${siteUrl}${route.path === '/' ? '' : route.path}`,
-    lastModified: contentUpdated,
+    lastModified: route.lastModified ?? contentUpdated,
     changeFrequency: route.changeFrequency,
     priority: route.priority,
   }))

@@ -66,7 +66,7 @@ export default function IntegrationsPage() {
             <div className="integrations-hero">
               <p className="eyebrow">Connected around the customer</p>
               <h1>
-                Your channels.
+                Your channels.{' '}
                 <br />
                 One working system.
               </h1>

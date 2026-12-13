@@ -74,7 +74,7 @@ export default function ManagedHostingPage() {
           <Breadcrumbs trail={[{ name: 'Setup & hosting', path: '/managed-hosting' }]} />
           <p className="eyebrow">The product is open source. The work is what we do.</p>
           <h1>
-            Your workflow.
+            Your workflow.{' '}
             <br />
             Our help getting it live.
           </h1>
@@ -119,7 +119,7 @@ export default function ManagedHostingPage() {
           <aside>
             <p className="eyebrow">Start with a conversation</p>
             <h2>
-              What would make your
+              What would make your{' '}
               <br />
               sales day easier?
             </h2>

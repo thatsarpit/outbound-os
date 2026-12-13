@@ -5,7 +5,7 @@ import { buildMetadata } from '@/lib/metadata'
 import { site } from '@/lib/site-content'
 
 export const metadata = buildMetadata(
-  'Contact — help, bugs, security, managed hosting',
+  'Contact: Support, Bugs & Managed Setup',
   'Where to go for Outbound OS help: GitHub Discussions for questions, issues for bugs, private reporting for security, and email for managed hosting.',
   '/contact',
 )

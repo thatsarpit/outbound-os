@@ -132,28 +132,32 @@ export function SiteHeader() {
                   <ChevronDown size={13} aria-hidden="true" />
                 </button>
 
-                {expanded && (
-                  <div className="mega-menu" id={menuId}>
-                    {group.columns.map((column) => (
-                      <div className="mega-menu__column" key={column.heading}>
-                        <p className="mega-menu__heading">{column.heading}</p>
-                        {column.links.map((link) => (
-                          <Link
-                            key={link.href}
-                            href={link.href}
-                            className="mega-menu__link"
-                            aria-current={
-                              isCurrent(link.href) ? 'page' : undefined
-                            }
-                          >
-                            <span>{link.label}</span>
-                            <small>{link.description}</small>
-                          </Link>
-                        ))}
-                      </div>
-                    ))}
-                  </div>
-                )}
+                <div
+                  className="mega-menu"
+                  id={menuId}
+                  hidden={!expanded}
+                  aria-hidden={!expanded}
+                >
+                  {group.columns.map((column) => (
+                    <div className="mega-menu__column" key={column.heading}>
+                      <p className="mega-menu__heading">{column.heading}</p>
+                      {column.links.map((link) => (
+                        <Link
+                          key={link.href}
+                          href={link.href}
+                          className="mega-menu__link"
+                          tabIndex={expanded ? undefined : -1}
+                          aria-current={
+                            isCurrent(link.href) ? 'page' : undefined
+                          }
+                        >
+                          <span>{link.label}</span>
+                          <small>{link.description}</small>
+                        </Link>
+                      ))}
+                    </div>
+                  ))}
+                </div>
               </div>
             )
           })}
@@ -174,9 +178,10 @@ export function SiteHeader() {
           <a
             className="header__github"
             href={site.githubUrl}
-            aria-label="Outbound OS on GitHub"
+            aria-label="Star Outbound OS on GitHub"
           >
             <GitHubMark />
+            <span>Star on GitHub</span>
           </a>
           <a className="header__demo" href={site.demoUrl}>
             Live demo <span aria-hidden="true">↗</span>
@@ -240,6 +245,10 @@ export function SiteHeader() {
               </Link>
             ))}
             <div className="header__menu-actions">
+              <a className="btn btn--secondary" href={site.githubUrl}>
+                <GitHubMark />
+                Star on GitHub
+              </a>
               <a className="btn btn--secondary" href={`${site.appUrl}/login`}>Sign in</a>
               <Link className="btn btn--primary" href="/managed-hosting">
                 Get setup help
