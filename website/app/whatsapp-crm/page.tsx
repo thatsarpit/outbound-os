@@ -9,7 +9,9 @@ import {
 } from '@/components/content'
 import { buildMetadata } from '@/lib/metadata'
 import { MobileShowcase } from '@/components/mobile-showcase'
+import { JsonLd } from '@/components/json-ld'
 import { site } from '@/lib/site-content'
+import { graph, softwareLd, sourceCodeLd } from '@/lib/structured-data'
 
 export const metadata = buildMetadata(
   'Open-source WhatsApp CRM',
@@ -51,6 +53,7 @@ const faq = [
 export default function WhatsAppCrmPage() {
   return (
     <>
+      <JsonLd data={graph(softwareLd(), sourceCodeLd())} />
       <section className="section section--lead crm-hero">
         <div className="page">
           <Breadcrumbs trail={[{ name: 'WhatsApp CRM', path: '/whatsapp-crm' }]} />
@@ -145,7 +148,10 @@ export default function WhatsAppCrmPage() {
             <div>
               <h3>Email, Telegram and iMessage too</h3>
               <p>
-                When a buyer prefers another channel, the conversation stays on
+                When a buyer prefers <Link className="link" href="/integrations/email">email</Link>,{' '}
+                <Link className="link" href="/integrations/brevo">Brevo</Link>,{' '}
+                <Link className="link" href="/integrations/telegram">Telegram</Link> or{' '}
+                <Link className="link" href="/integrations/imessage">iMessage</Link>, the conversation stays on
                 the same lead.
               </p>
             </div>
