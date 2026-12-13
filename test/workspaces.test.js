@@ -9,7 +9,9 @@ import rateLimit from 'express-rate-limit';
 import jwt from 'jsonwebtoken';
 import { workspaceHome } from '../web/src/lib/workspace-path.ts';
 import { clerkWorkspaceIdentity } from '../src/auth/clerkIdentity.js';
+import createSystemVersionRoutes from '../src/routes/systemVersion.js';
 import { createWorkspaceRouter, primaryInboundAliases, workspaceChatRoutes, workspaceConfig, workspaceRuntime } from '../src/routes/workspaces.js';
+import { readBuildInfo } from '../shared/buildInfo.js';
 
 const primary = { AUTH_PROVIDER: 'clerk', CLERK_ORGANIZATION_ID: 'org_pharma', OUTBOUNDOS_PRIMARY_WORKSPACE_NAME: 'Pharma Sales' };
 const member = { id: 'voyd', name: 'Voyd Media', organizationId: 'org_voyd', origin: 'http://workspace-voyd:3001' };
@@ -131,7 +133,7 @@ test('signed Clerk sessions and source keys isolate reads, writes and lead intak
   const pharmaToken = sign('org_pharma');
   const strangerToken = sign('org_other');
 
-  function crm(env, label, sourceKey) {
+  function crm(env, label, sourceKey, workspacesEnabled = false) {
     const db = new DatabaseSync(':memory:');
     t.after(() => db.close());
     db.exec('CREATE TABLE lead (id INTEGER PRIMARY KEY, name TEXT NOT NULL)');
@@ -146,6 +148,8 @@ test('signed Clerk sessions and source keys isolate reads, writes and lead intak
       next();
     }
     app.use(express.json());
+    app.get('/api/system/version', guard);
+    app.use('/api', createSystemVersionRoutes({ authProvider: env.AUTH_PROVIDER, workspacesEnabled }));
     app.get('/api/leads', guard, (_req, res) => res.json(db.prepare('SELECT name FROM lead ORDER BY id').all()));
     app.post('/api/leads', guard, (req, res) => {
       insert.run(req.body.name);
@@ -161,13 +165,14 @@ test('signed Clerk sessions and source keys isolate reads, writes and lead intak
 
   const voyd = crm({ ...primary, CLERK_ORGANIZATION_ID: 'org_voyd', OUTBOUNDOS_WORKSPACE_ID: 'voyd' }, 'Studio Lead', 'agency-fixture-key');
   const voydOrigin = await listen(t, voyd);
-  const crmPrimary = crm(primary, 'Pharma Lead', 'pharma-fixture-key');
+  const workspaces = registry([{ ...member, origin: voydOrigin }]);
+  const crmPrimary = crm(primary, 'Pharma Lead', 'pharma-fixture-key', workspaces.length > 0);
   const gateway = express();
   let membershipLookups = 0;
   gateway.use('/api', workspaceRuntime(primary));
   gateway.use(clerk());
   gateway.use('/api/workspaces', createWorkspaceRouter({
-    workspaces: registry([{ ...member, origin: voydOrigin }]),
+    workspaces,
     getSession: authenticate,
     getMemberships: async ({ userId, offset }) => {
       membershipLookups++;
@@ -214,6 +219,19 @@ test('signed Clerk sessions and source keys isolate reads, writes and lead intak
     ['id', 'name', 'organizationId'], ['id', 'name', 'organizationId'],
   ]);
   assert.equal(membershipLookups, 3);
+  const version = '/api/system/version';
+  const discovery = '/system/version?capabilities=1';
+  assert.equal((await get(scoped + discovery)).status, 401);
+  assert.equal((await get(scoped + discovery, pharmaToken)).status, 403);
+  const childVersion = await get(scoped + discovery, voydToken);
+  assert.equal(childVersion.status, 200);
+  assert.equal(childVersion.headers.get('cache-control'), 'private, no-store');
+  const build = readBuildInfo();
+  const capabilities = ['auth.clerk.v1', 'orders.v1', 'invoices.v1', 'shipments.v1'];
+  assert.deepEqual(await childVersion.json(), { ...build, capabilities });
+  const primaryVersion = await get(version + '?capabilities=1', pharmaToken);
+  assert.equal(primaryVersion.status, 200);
+  assert.deepEqual(await primaryVersion.json(), { ...build, capabilities: [...capabilities, 'workspaces.v1'] });
   assert.equal((await get(scoped + '/leads')).status, 401);
   assert.equal((await get(scoped + '/leads', strangerToken)).status, 403);
   assert.equal((await get(scoped + '/leads', pharmaToken)).status, 403);

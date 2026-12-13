@@ -14,10 +14,12 @@ import { onboardingStatusQuery } from '@/api/endpoints/onboarding'
 const loadMobileInbox = () => import('@/pages/mobile/inbox')
 const loadMobileLeads = () => import('@/pages/mobile/leads')
 const loadMobileTasks = () => import('@/pages/mobile/tasks')
+const loadMobileOrders = () => import('@/pages/mobile/orders')
 const loadAccount = () => import('@/pages/account')
 const MobileInboxPage = lazy(loadMobileInbox)
 const MobileLeadsPage = lazy(loadMobileLeads)
 const MobileTasksPage = lazy(loadMobileTasks)
+const MobileOrdersPage = lazy(loadMobileOrders)
 const MobileInstallPage = lazy(() => import('@/pages/mobile/install'))
 const AppShell = lazy(() => import('@/components/layout/app-shell'))
 
@@ -100,6 +102,7 @@ const loadEntry = {
   '/m/inbox': loadMobileInbox,
   '/m/tasks': loadMobileTasks,
   '/m/leads': loadMobileLeads,
+  '/m/orders': loadMobileOrders,
   '/m/account': loadAccount,
 }[entry]
 if (loadEntry) void loadEntry().catch(() => {})
@@ -139,7 +142,7 @@ function DashboardEntry() {
 }
 
 /* ── Auth guard ── */
-function RequireAuth({ children }: { children: React.ReactNode }) {
+function RequireAuth({ children, capability }: { children: React.ReactNode; capability?: string }) {
   const { isAuthenticated, isLoading, hasCapability, user, dashboardScope } = useAuthStore()
   const location = useLocation()
 
@@ -147,7 +150,7 @@ function RequireAuth({ children }: { children: React.ReactNode }) {
   if (!isAuthenticated) {
     return <Navigate to="/login" state={{ from: location }} replace />
   }
-  const requiredCapability = resolveCapabilityForPath(location.pathname)
+  const requiredCapability = capability ?? resolveCapabilityForPath(location.pathname)
   if (requiredCapability && !hasCapability(requiredCapability)) {
     return <Navigate to={getFirstAccessibleRoute(user?.role, hasCapability)} replace />
   }
@@ -297,6 +300,9 @@ export default function App() {
                   <Route path="delivery" element={<DeliveryReviewPage />} />
                   <Route path="tasks" element={<MobileTasksPage />} />
                   <Route path="leads" element={<MobileLeadsPage />} />
+                  <Route path="orders/:orderId?" element={
+                    <RequireAuth capability="page.orders"><MobileOrdersPage /></RequireAuth>
+                  } />
                   <Route path="install" element={<MobileInstallPage />} />
                   <Route path="account" element={<AccountPage />} />
                   <Route path="*" element={<NotFoundPage />} />
