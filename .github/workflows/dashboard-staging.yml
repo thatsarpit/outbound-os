@@ -1,0 +1,168 @@
+name: Dashboard staging
+
+on:
+  workflow_run:
+    workflows: [CI]
+    branches: [main]
+    types: [completed]
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    if: >-
+      github.repository == 'thatsarpit/outbound-os' &&
+      vars.DASHBOARD_STAGING_ENABLED == 'true' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.path == '.github/workflows/ci.yml'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: dashboard-staging
+      cancel-in-progress: false
+    environment:
+      name: staging
+    env:
+      REVISION: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      # This job uses source from the successful main push and takes no artifacts or caches from CI.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Validate the staging inputs and check the backend
+        env:
+          PAGES_PROJECT: ${{ vars.STAGING_PAGES_PROJECT }}
+          API_ORIGIN: ${{ vars.STAGING_API_ORIGIN }}
+          CLERK_KEY: ${{ vars.STAGING_CLERK_PUBLISHABLE_KEY }}
+        run: |
+          [[ "$REVISION" =~ ^[0-9a-f]{40}$ && "$(git rev-parse HEAD)" = "$REVISION" ]]
+          [[ "$PAGES_PROJECT" =~ ^outboundos-staging(-[a-z0-9]+)*$ && ${#PAGES_PROJECT} -le 63 ]]
+          [[ "$CLERK_KEY" =~ ^pk_test_[A-Za-z0-9_+=/-]+$ ]]
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          const origin = process.env.API_ORIGIN;
+          const url = new URL(origin);
+          assert(url.origin === origin && url.protocol === 'https:' && !url.port &&
+            /^[a-z0-9.-]+\.[a-z]{2,}$/.test(url.hostname) &&
+            !/(^|\.)outboundos\.space$|(^|\.)pages\.dev$/.test(url.hostname),
+          'Set STAGING_API_ORIGIN to a separate HTTPS backend origin without a trailing slash.');
+          async function json(path) {
+            const res = await fetch(origin + path, {
+              redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(10000),
+            });
+            assert(res.status === 200 && res.headers.get('content-type')?.includes('application/json'),
+              `Staging backend did not return JSON for ${path}`);
+            return res.json();
+          }
+          const health = await json('/healthz');
+          assert(health.status === 'ok' && health.instance === 'outboundos-staging',
+            'Expected the healthy outboundos-staging instance.');
+          const auth = await json('/api/auth/config');
+          assert(auth.provider === 'clerk' && auth.clerkPublishableKey === process.env.CLERK_KEY &&
+            auth.workspacesEnabled === true && Array.isArray(auth.signInWorkspaces) &&
+            auth.signInWorkspaces.length === 2 &&
+            auth.signInWorkspaces.every(w => w.id && /^org_[a-zA-Z0-9]+$/.test(w.organizationId)) &&
+            new Set(auth.signInWorkspaces.map(w => w.id)).size === 2 &&
+            new Set(auth.signInWorkspaces.map(w => w.organizationId)).size === 2,
+          'Expected the staging Clerk key and two distinct test workspaces.');
+          JS
+          {
+            printf 'PAGES_PROJECT=%s\n' "$PAGES_PROJECT"
+            printf 'DASHBOARD_ORIGIN=https://%s.pages.dev\n' "$PAGES_PROJECT"
+            printf 'API_ORIGIN=%s\n' "$API_ORIGIN"
+            printf 'CLERK_KEY=%s\n' "$CLERK_KEY"
+          } >> "$GITHUB_ENV"
+      - name: Build the staging dashboard
+        run: |
+          npm ci --prefix web
+          VITE_CLERK_PUBLISHABLE_KEY="$CLERK_KEY" npm run build --prefix web
+          node scripts/verify-web-assets.mjs web/dist
+          jq -e --arg sha "$REVISION" --arg version "$(cat VERSION)" \
+            '. == {revision:$sha,version:$version,channel:"development"}' web/dist/outboundos-build.json >/dev/null
+          npm install --prefix "$RUNNER_TEMP/dashboard-wrangler" --no-audit --no-fund wrangler@4.151.0
+          echo "$RUNNER_TEMP/dashboard-wrangler/node_modules/.bin" >> "$GITHUB_PATH"
+      - name: Confirm this CI run still matches main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          head_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          test "$head_sha" = "$REVISION" || { echo "main advanced. Use the CI run for its current revision."; exit 1; }
+      - name: Verify the Pages target and deploy
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.STAGING_CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.STAGING_CLOUDFLARE_API_TOKEN }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          set -o pipefail
+          [[ "$CLOUDFLARE_ACCOUNT_ID" =~ ^[a-f0-9]{32}$ && -n "$CLOUDFLARE_API_TOKEN" ]]
+          project_api="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/$PAGES_PROJECT"
+          if ! curl --fail --silent --show-error --max-time 20 \
+            --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$project_api" |
+            jq -e --arg api "$API_ORIGIN" --arg project "$PAGES_PROJECT" '
+              .success == true and (.result |
+                .name == $project and .subdomain == ($project + ".pages.dev") and
+                .source == null and .production_branch == "staging" and
+                ((.domains // []) | all(. == ($project + ".pages.dev"))) and
+                .deployment_configs.production.env_vars.API_ORIGIN == {type:"plain_text",value:$api})
+            ' >/dev/null; then
+            echo "Pages target or API_ORIGIN does not match the approved staging setup."
+            exit 1
+          fi
+          npm run deploy:pages --prefix web -- --project-name "$PAGES_PROJECT" \
+            --branch staging --commit-hash "$REVISION" --verify-url "$DASHBOARD_ORIGIN"
+      - name: Smoke-check the published staging revision
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import { readFileSync } from 'node:fs';
+          import { setTimeout as delay } from 'node:timers/promises';
+          const { REVISION, DASHBOARD_ORIGIN, CLERK_KEY } = process.env;
+          const expectedBuild = JSON.parse(readFileSync('web/dist/outboundos-build.json', 'utf8'));
+          function get(path) {
+            return fetch(`${DASHBOARD_ORIGIN}${path}?smoke=${REVISION}-${Date.now()}`, {
+              redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(10000),
+            });
+          }
+          function check(res, status, type, message) {
+            assert(status.includes(res.status) && res.headers.get('content-type')?.includes(type), message);
+          }
+          async function smoke() {
+            const shell = await get('/m');
+            check(shell, [200], 'text/html', 'Expected the dashboard HTML on the mobile entry route.');
+            assert(shell.headers.get('x-robots-tag')?.includes('noindex'), 'Expected noindex on staging.');
+            assert((await shell.text()).includes('id="root"'), 'Expected the dashboard root element.');
+            const build = await get('/outboundos-build.json');
+            check(build, [200], 'application/json', 'Expected dashboard build metadata.');
+            assert.deepEqual(await build.json(), expectedBuild, 'Pages does not serve the tested build.');
+            const auth = await get('/api/auth/config');
+            check(auth, [200], 'application/json', 'Expected JSON from the Pages API proxy.');
+            const config = await auth.json();
+            assert(config.provider === 'clerk' && config.clerkPublishableKey === CLERK_KEY &&
+              config.workspacesEnabled === true && config.signInWorkspaces?.length === 2,
+            'Pages did not reach the staging sign-in configuration.');
+            const guard = await get('/api/stats/overview');
+            check(guard, [401, 403], 'application/json', 'Expected the protected API to reject a request without a session.');
+            await guard.json();
+          }
+          // Allow edge propagation by retrying reads only.
+          for (let attempt = 1; ; attempt++) {
+            try {
+              await smoke();
+              break;
+            } catch (error) {
+              if (attempt === 4) throw error;
+              console.log(`Smoke attempt ${attempt} failed. Retrying reads in 5 seconds.`);
+              await delay(5000);
+            }
+          }
+          JS
+          printf 'Staging dashboard verified at %s for %s.\n' "$DASHBOARD_ORIGIN" "$REVISION" >> "$GITHUB_STEP_SUMMARY"
