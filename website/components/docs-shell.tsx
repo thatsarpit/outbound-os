@@ -99,7 +99,7 @@ export function DocsShell({
                 timeZone: 'UTC',
               },
             )}{' '}
-            · For version {site.version} ·{' '}
+            · <a className="link" href={site.releasesUrl}>Published releases</a> ·{' '}
             <a
               href={`${site.githubUrl}/blob/main/website/app/docs/${slug}/page.tsx`}
             >

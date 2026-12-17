@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import { Code } from '@/components/content'
 import { DocsShell, docMetadata } from '@/components/docs-shell'
-import { installCommands } from '@/lib/site-content'
+import { installCommands, site } from '@/lib/site-content'
 import { nginxExample } from '@/lib/setup-examples'
 
 export const metadata = docMetadata('install')
@@ -48,6 +48,20 @@ export default function InstallDoc() {
         Set the first password in the private terminal prompt and open the
         sign-in address printed by the installer. If Docker runs on a remote
         server, use an SSH port forward or set up the HTTPS proxy below.
+      </p>
+
+      <h3 id="hosted-workspaces">Hosted Outbound OS workspaces</h3>
+      <p>
+        If your team already has a hosted workspace,{' '}
+        <a href={`${site.appUrl}/login`}>sign in to Outbound OS</a> with your invited account.
+        If your account has access to several workspaces, choose the one you want to open.
+      </p>
+      <h3 id="paired-installs">Hosted sign-in for a self-hosted install</h3>
+      <p>
+        An operator-managed pilot pairs an existing installation with a hosted workspace over a private connection.
+        Your team signs in through the hosted dashboard and your CRM records stay on your server.
+        <Link href="/managed-hosting"> Ask about the pairing pilot</Link> if you want that setup.
+        The standard Docker install uses built-in sign-in by default.
       </p>
 
       <h2 id="render">Hosted alternative: Render Blueprint</h2>

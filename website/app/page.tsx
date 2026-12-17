@@ -78,6 +78,10 @@ export default function HomePage() {
               </a>
             </div>
           </div>
+          <p className="landing-note">
+            Already have access? <a className="link" href={`${site.appUrl}/login`}>Sign in to your hosted workspace</a>.
+            Running your own server? <Link className="link" href="/docs/install#sign-in">See your installation sign-in options</Link>.
+          </p>
           <ProductHero />
           <div className="os-connections">
             <p>Connected to the tools you work with</p>

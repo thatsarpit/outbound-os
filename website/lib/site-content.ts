@@ -25,7 +25,6 @@ export const site = {
   discussionsUrl: 'https://github.com/thatsarpit/outbound-os/discussions',
   license: 'AGPL-3.0',
   licenseUrl: 'https://github.com/thatsarpit/outbound-os/blob/main/LICENSE',
-  version: '0.3.0',
   /**
    * The live demo: the real dashboard on sample data, no sign-in. A redirect
    * in public/_redirects, so where the demo is hosted can change without
