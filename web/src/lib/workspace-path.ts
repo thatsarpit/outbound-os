@@ -17,3 +17,17 @@ export function workspaceHome(id: string, mobile: boolean, currentPath = '') {
   const mobilePath = mobileWorkspaceTabs.has(currentPath) ? currentPath : '/m/inbox'
   return base + (mobile ? mobilePath : '/')
 }
+
+/** Resolve a workspace-bound return destination from a sanitized app-relative path. */
+export function workspaceReturnPath(id: string, mobile: boolean, returnPath?: string | null) {
+  const base = id === 'primary' ? '' : `/w/${id}`
+  if (
+    returnPath &&
+    returnPath.startsWith('/') &&
+    !returnPath.startsWith('//') &&
+    !/^\/w(?:\/|$)/.test(returnPath)
+  ) {
+    return base + returnPath
+  }
+  return workspaceHome(id, mobile)
+}

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { useClerk, useSession } from '@clerk/react'
 import { Button } from '@/components/ui/button'
 import { appRoleFromOrgRole } from '@/lib/clerk-role'
-import { workspaceHome } from '@/lib/workspace-path'
+import { workspaceHome, workspaceId } from '@/lib/workspace-path'
 import { type SignInWorkspace } from '@/lib/auth-config'
 
 export const workspaceSignInPath = '/session-tasks/choose-organization'
@@ -42,7 +42,8 @@ export function WorkspaceSignIn({ workspaces }: { workspaces: SignInWorkspace[] 
       return
     }
     if (currentSession.status === 'active') {
-      window.location.replace('/')
+      const mobile = window.matchMedia('(max-width: 1023px)').matches
+      window.location.replace(workspaceHome(workspaceId, mobile))
       return
     }
     if (!user || currentSession.currentTask?.key !== 'choose-organization') {

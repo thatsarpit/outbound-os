@@ -7,7 +7,7 @@ import { clerkMiddleware, getAuth } from '@clerk/express';
 import express from 'express';
 import rateLimit from 'express-rate-limit';
 import jwt from 'jsonwebtoken';
-import { workspaceHome } from '../web/src/lib/workspace-path.ts';
+import { workspaceHome, workspaceReturnPath } from '../web/src/lib/workspace-path.ts';
 import { clerkWorkspaceIdentity } from '../src/auth/clerkIdentity.js';
 import { createWorkspaceRouter, primaryInboundAliases, workspaceChatRoutes, workspaceConfig, workspaceRuntime } from '../src/routes/workspaces.js';
 
@@ -69,6 +69,15 @@ test('mobile workspace switches keep the top-level tab and discard record-specif
     assert.equal(workspaceHome('voyd', true, path), '/w/voyd/m/inbox');
   }
   assert.equal(workspaceHome('voyd', false, '/m/tasks'), '/w/voyd/');
+});
+
+test('hosted tenant A/B selection and self-hosted return paths stay bound to their workspace', () => {
+  assert.equal(workspaceReturnPath('primary', false, '/leads?tab=open'), '/leads?tab=open');
+  assert.equal(workspaceReturnPath('second-shop', false, '/leads?tab=open'), '/w/second-shop/leads?tab=open');
+  assert.equal(workspaceReturnPath('primary', true, null), '/m/inbox');
+  assert.equal(workspaceReturnPath('second-shop', true, null), '/w/second-shop/m/inbox');
+  assert.equal(workspaceReturnPath('second-shop', false, '/w/primary/leads'), '/w/second-shop/');
+  assert.equal(workspaceReturnPath('primary', false, '/w/second-shop/leads'), '/');
 });
 
 test('public chat widgets route only to their configured workspace and preserve embed headers', async t => {
