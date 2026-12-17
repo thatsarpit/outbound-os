@@ -23,8 +23,8 @@ export default function RoadmapPage() {
             <p className="eyebrow">Roadmap</p>
             <h1>What ships today. What is being built. What is a plan.</h1>
             <p className="lede">
-              Everything under &ldquo;available now&rdquo; is in the open-source release on GitHub,
-              version {site.version}. Nothing below it should be assumed until it ships.
+              Find the current self-hosted release on <a className="link" href={site.releasesUrl}>GitHub Releases</a>.
+              The hosted dashboard can ship on its own schedule.
             </p>
             <p className="roadmap-hero__note">
               No dates are promised. Want something moved up? Say so in{' '}
@@ -72,6 +72,10 @@ export default function RoadmapPage() {
                 phase: 'building',
                 items: [
                   {
+                    title: 'Hosted sign-in for self-hosted installs',
+                    detail: 'Operator-managed pairing connects a hosted workspace to an installation on a private route. Self-service pairing is planned.',
+                  },
+                  {
                     title: 'Alerts and notification routing',
                     detail: 'Clearer alerts, routed back to the affected conversation.',
                   },
@@ -86,8 +90,8 @@ export default function RoadmapPage() {
                     detail: 'Post-sale conversations with owner and status.',
                   },
                   {
-                    title: 'Multiple workspaces',
-                    detail: 'Separate teams or clients in one install.',
+                    title: 'Self-service workspace provisioning',
+                    detail: 'Create and pair installations from the hosted dashboard.',
                   },
                 ],
               },

@@ -20,7 +20,7 @@ const groups: { id: string; heading: string; intro?: string; rows: Row[] }[] = [
       [
         'AUTH_PROVIDER',
         'local',
-        'local for built-in email and password; clerk for Clerk-hosted sign-in.',
+        'Use local for built-in email and password. Use clerk when you configure a Clerk instance for this deployment.',
       ],
       ['CLERK_SECRET_KEY, CLERK_PUBLISHABLE_KEY', '—', 'Only with AUTH_PROVIDER=clerk.'],
       ['JWT_SECRET', 'generated', 'Signs sessions. Generated into instance-secrets.json if empty.'],

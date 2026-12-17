@@ -32,6 +32,10 @@ const faq = [
     a: 'SQLite, stored in a Docker volume, with no separate database server. The included backup script uses SQLite’s online backup API and checks the result. Keep the instance secrets and uploaded media with your recovery copies.',
   },
   {
+    q: 'How does my team sign in?',
+    a: 'The standard Docker install uses its own built-in sign-in. An operator-managed pilot can also pair a self-hosted installation with the hosted Outbound OS dashboard for account and workspace access. CRM records remain on the paired server.',
+  },
+  {
     q: 'How do I update it?',
     a: 'Create a complete backup first, review the release notes and follow the upgrade guide. Pull the chosen release and restart with Docker Compose. Database migrations run when the app starts.',
   },
@@ -64,7 +68,7 @@ export default function SelfHostedCrmPage() {
           </p>
           <div className="hero__actions">
             <Link href="/docs/install" className="btn btn--primary btn--lg">
-              Read the install guide
+              Install and sign in
             </Link>
             <a href={site.githubUrl} className="cta-link">
               View on GitHub

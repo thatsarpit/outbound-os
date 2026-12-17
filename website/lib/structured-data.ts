@@ -49,7 +49,6 @@ export function softwareLd(): Json {
     applicationCategory: 'BusinessApplication',
     applicationSubCategory: 'Customer relationship management',
     operatingSystem: 'Linux, macOS, Windows (Docker)',
-    softwareVersion: site.version,
     license: site.licenseUrl,
     isAccessibleForFree: true,
     offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },

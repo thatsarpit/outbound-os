@@ -22,6 +22,7 @@
 
 <p align="center">
   <a href="https://outboundos.space">Website</a> ·
+  <a href="https://app.outboundos.space/login">Hosted sign-in</a> ·
   <a href="https://outboundos.space/demo"><b>Live demo</b></a> ·
   <a href="https://outboundos.space/docs/install">Install with Docker</a> ·
   <a href="https://outboundos.space/docs">Docs</a> ·
@@ -38,6 +39,17 @@ Outbound OS keeps conversations and customer context together, supports configur
 first contact and scheduled follow-ups, and stops automation on a reply or opt-out.
 It runs on your own server. Connected providers receive the data needed to deliver
 messages; your CRM database and backups stay under your control.
+
+## Choose how to sign in
+
+| Setup | Where your team signs in |
+| --- | --- |
+| Hosted Outbound OS workspace | [Sign in to the hosted dashboard](https://app.outboundos.space/login) with an account that has workspace access. Choose a workspace if you belong to more than one. |
+| Standalone self-hosted install | Open the address printed by the [Docker installer](https://outboundos.space/docs/install) and use the built-in account. Operators can also configure their own Clerk instance. |
+| Self-hosted install paired with Outbound OS hosted sign-in | Operator-managed pilot. The hosted dashboard handles sign-in and workspace selection while CRM records stay on the paired installation. Contact [setup support](https://outboundos.space/managed-hosting) to discuss a pilot. |
+
+The hosted dashboard is running v0.6.12. Published self-hosted versions are
+listed in [GitHub Releases](https://github.com/thatsarpit/outbound-os/releases).
 
 **Why it exists.** It was built to run a real export sales desk: enquiries
 from external marketplaces and the web at all hours, buyers in dozens of time zones, and
@@ -226,7 +238,7 @@ list, with explanations, is in [`.env.example`](.env.example).
 | Setting | Default | What it does |
 |---|---|---|
 | `ADMIN_EMAIL` / `ADMIN_PASSWORD` | `admin@example.com` / blank | First admin sign-in. With a blank password, set it from the server terminal. |
-| `AUTH_PROVIDER` | `local` | `local` = email + password; `clerk` = Clerk-hosted sign-in |
+| `AUTH_PROVIDER` | `local` | `local` uses built-in email and password. `clerk` uses a configured Clerk instance. |
 | `BUSINESS_NAME`, `BUSINESS_WEBSITE`, … | — | Your identity in outgoing messages and emails |
 | `BUSINESS_TIMEZONE` | `UTC` | When "today" starts; daily limits and reports use it |
 | `DEFAULT_COUNTRY_CODE` | — | Calling code added to numbers typed without one (1, 44, 91…) |

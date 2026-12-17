@@ -21,7 +21,7 @@ export const docs: Doc[] = [
     label: 'Install with Docker',
     title: 'Install Outbound OS with Docker',
     description:
-      'Install Outbound OS, the open-source WhatsApp CRM, with Docker Compose: clone, set an admin email, start, then put it behind HTTPS. Includes HTTPS and channel setup guidance.',
+      'Install Outbound OS, the open-source WhatsApp CRM, with Docker Compose: clone, set an admin email, start, choose your sign-in path and put the server behind HTTPS.',
     section: 'Get started',
   },
   {
