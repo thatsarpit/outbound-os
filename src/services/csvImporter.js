@@ -83,9 +83,14 @@ export class CSVImporter {
     const mapping = {};
 
     for (const [field, aliases] of Object.entries(CSVImporter.COLUMN_MAP)) {
+      // Prefer recognized headers before trying partial matches like "name".
+      const exact = aliases.find(alias => headers.includes(alias));
+      if (exact) {
+        mapping[field] = exact;
+        continue;
+      }
       for (const alias of aliases) {
-        let match = headers.find(h => h === alias);
-        if (!match) match = headers.find(h => h.includes(alias));
+        const match = headers.find(header => header.includes(alias));
         if (match) {
           mapping[field] = match;
           break;
