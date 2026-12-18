@@ -39,6 +39,7 @@ import { createHash, randomUUID, randomBytes } from 'crypto';
 import prisma from './utils/prismaClient.js';
 import { partnerViewerAccess } from './auth/partnerViewerAccess.js';
 import { createClerkTeamRouter } from './routes/clerkTeam.js';
+import { createLocalUsersRouter } from './routes/localUsers.js';
 import { chatWidget, configuredChatWidgets } from './utils/chatWidgets.js';
 import { createBrowserChatRouters } from './routes/browserChat.js';
 import { browserChatFileFields } from './utils/browserChatFiles.js';
@@ -128,13 +129,10 @@ import {
   localDateKey,
   parseTimezoneOffset,
 } from './utils/reportingTime.js';
-// hashPassword is still used by POST/PATCH /api/users, which sets a local
-// passwordHash that nothing reads anymore now that Clerk owns sign-in — see
-// the note above those routes. requirePoolAccess/requireLeadAccess/
-// getAccessiblePoolIds/userCanAccessPool are already no-op stubs from
-// removing lead pools; kept only for call-site compatibility.
-import { localPasswordError } from '../shared/localPassword.js';
-import { hashPassword, requirePoolAccess, requireLeadAccess, getAccessiblePoolIds, userCanAccessPool } from './auth/rbac.js';
+// requirePoolAccess/requireLeadAccess/getAccessiblePoolIds/userCanAccessPool
+// are already no-op stubs from removing lead pools; kept only for call-site
+// compatibility.
+import { requirePoolAccess, requireLeadAccess, getAccessiblePoolIds, userCanAccessPool } from './auth/rbac.js';
 import {
   AUTH_PROVIDER, authMiddleware, requireRole, verifyStreamSession, clerkClient, clerkSession,
   localLogin, localChangePassword, publicAuthConfig,
@@ -1061,105 +1059,8 @@ app.use('/api', whatsappCampaignRoutes);
 // matching /api/leads/bulk and /api/leads/import-json.
 app.use('/api/leads/:id([0-9]+)', requireLeadAccess('id'));
 
-// ======================== USER MANAGEMENT (admin only) ========================
-app.get('/api/users', requireRole('admin'), async (req, res) => {
-  try {
-    const users = await prisma.user.findMany({
-      orderBy: { createdAt: 'asc' },
-      select: { id: true, name: true, email: true, role: true, phone: true, enabled: true, lastLoginAt: true, createdAt: true },
-    });
-    res.json(users);
-  } catch (e) { res.status(500).json({ error: e.message }); }
-});
-
-app.post('/api/users', requireRole('admin'), async (req, res) => {
-  if (clerkClient) return res.status(409).json({ error: 'This workspace uses Clerk. Manage members through Team invitations and the Clerk dashboard.' });
-  try {
-    const { name, email, password, role = 'agent', phone } = req.body;
-    if (!name || !email) return res.status(400).json({ error: 'Name and email are required.' });
-    const passwordError = localPasswordError(password);
-    if (passwordError) return res.status(400).json({ error: passwordError });
-    const VALID_ROLES = ['admin', 'manager', 'agent', 'viewer'];
-    if (!VALID_ROLES.includes(role)) return res.status(400).json({ error: `role must be one of: ${VALID_ROLES.join(', ')}` });
-
-    // Store bare digits so "+44 7700 900123" and "447700900123" are one number.
-    // Without this the login lookup would miss on formatting alone.
-    const normalizedPhone = phone ? phoneOtp.normalizePhone(phone) : null;
-    if (phone && !normalizedPhone) return res.status(400).json({ error: 'phone is not a valid number' });
-
-    const user = await prisma.user.create({
-      data: {
-        name,
-        email: email.toLowerCase(),
-        passwordHash: hashPassword(password),
-        role,
-        ...(normalizedPhone ? { phone: normalizedPhone } : {}),
-      },
-      select: { id: true, name: true, email: true, role: true, phone: true, enabled: true, createdAt: true },
-    });
-    res.json(user);
-  } catch (e) {
-    if (e.code === 'P2002') {
-      const field = e.meta?.target?.includes?.('phone') ? 'Phone number' : 'Email';
-      return res.status(409).json({ error: `${field} already in use` });
-    }
-    res.status(500).json({ error: e.message });
-  }
-});
-
-app.patch('/api/users/:id', requireRole('admin'), async (req, res) => {
-  if (clerkClient) return res.status(409).json({ error: 'This workspace uses Clerk. Manage members through Team invitations and the Clerk dashboard.' });
-  try {
-    const { name, role, enabled, password, phone } = req.body;
-    const data = {};
-    if (name !== undefined) data.name = name;
-    if (role !== undefined) data.role = role;
-    if (enabled !== undefined) data.enabled = Boolean(enabled);
-    if (password !== undefined && password !== '') {
-      const passwordError = localPasswordError(password);
-      if (passwordError) return res.status(400).json({ error: passwordError });
-      data.passwordHash = hashPassword(password);
-    }
-    if (phone !== undefined) {
-      // Empty string clears the number (disabling phone login for this user);
-      // anything else must normalize to real digits.
-      if (!phone) {
-        data.phone = null;
-      } else {
-        const normalizedPhone = phoneOtp.normalizePhone(phone);
-        if (!normalizedPhone) return res.status(400).json({ error: 'phone is not a valid number' });
-        data.phone = normalizedPhone;
-      }
-    }
-    const user = await prisma.user.update({
-      where: { id: parseInt(req.params.id) },
-      data,
-      select: { id: true, name: true, email: true, role: true, phone: true, enabled: true },
-    });
-    res.json(user);
-  } catch (e) {
-    if (e.code === 'P2025') return res.status(404).json({ error: 'User not found' });
-    // phone is unique now, so a clash here is a user error, not a server fault.
-    if (e.code === 'P2002') {
-      const field = e.meta?.target?.includes?.('phone') ? 'Phone number' : 'Email';
-      return res.status(409).json({ error: `${field} is already assigned to another user` });
-    }
-    res.status(500).json({ error: e.message });
-  }
-});
-
-app.delete('/api/users/:id', requireRole('admin'), async (req, res) => {
-  if (clerkClient) return res.status(409).json({ error: 'This workspace uses Clerk. Manage members through Team invitations and the Clerk dashboard.' });
-  try {
-    const id = parseInt(req.params.id);
-    if (req.user?.sub === id) return res.status(400).json({ error: 'Cannot delete your own account' });
-    await prisma.user.delete({ where: { id } });
-    res.json({ ok: true });
-  } catch (e) {
-    if (e.code === 'P2025') return res.status(404).json({ error: 'User not found' });
-    res.status(500).json({ error: e.message });
-  }
-});
+// ======================== USER MANAGEMENT (local auth, admin only) ========================
+app.use('/api/users', createLocalUsersRouter({ db: prisma, requireRole, authProvider: AUTH_PROVIDER }));
 
 // GET /api/auth/me — current user info
 app.get('/api/auth/me', requireRole('viewer'), (req, res) => {
@@ -2050,20 +1951,6 @@ app.post('/api/leads/:id/assign', requireRole('manager'), async (req, res) => {
   } catch (error) {
     if (error.code === 'P2025') return res.status(404).json({ error: 'Lead not found' });
     res.status(error.statusCode || 500).json({ error: error.message, ...(error.code ? { code: error.code } : {}) });
-  }
-});
-
-// GET /api/users — list all enabled team members (for assignment dropdowns)
-app.get('/api/users', requireRole('manager'), async (req, res) => {
-  try {
-    const users = await prisma.user.findMany({
-      where: { enabled: true },
-      select: { id: true, name: true, email: true, role: true },
-      orderBy: { name: 'asc' },
-    });
-    res.json({ users });
-  } catch (error) {
-    res.status(500).json({ error: error.message });
   }
 });
 
@@ -5824,7 +5711,7 @@ app.post('/api/team/members', requireRole('admin'), notImplemented('Invite team 
 app.patch('/api/team/members/:id', requireRole('admin'), notImplemented('Update team member'));
 app.delete('/api/team/members/:id', requireRole('admin'), notImplemented('Remove team member'));
 
-app.use('/api/team', createClerkTeamRouter({ client: clerkClient, requireRole }));
+app.use('/api/team', createClerkTeamRouter({ client: clerkClient, requireRole, authProvider: AUTH_PROVIDER }));
 
 // Lead sync profiles
 app.get('/api/lead-sync/stats', notImplemented('Lead sync stats'));
