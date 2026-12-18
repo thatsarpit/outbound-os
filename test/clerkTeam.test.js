@@ -5,10 +5,10 @@ import { createClerkTeamRouter } from '../src/routes/clerkTeam.js';
 
 const levels = { viewer: 0, agent: 1, manager: 2, admin: 3 };
 const fixtureInvite = (role = 'org:member') => ({ id: 'inv_fixture', emailAddress: 'sales@example.test', role, createdAt: 1792320000000, expiresAt: 1792924800000 });
-async function withServer(client, run) {
+async function withServer(client, run, { authProvider } = {}) {
   const app = express();
   app.use(express.json());
-  app.use(createClerkTeamRouter({ client, requireRole: minimum => (req, res, next) => {
+  app.use(createClerkTeamRouter({ client, authProvider, requireRole: minimum => (req, res, next) => {
     const role = req.headers['x-fixture-role'];
     if (!Object.hasOwn(levels, role)) return res.status(401).json({error: 'not signed in'});
     if (levels[role] < levels[minimum]) return res.status(403).json({error: 'forbidden'});
@@ -83,4 +83,23 @@ test('provider errors, revocations and local-auth behavior are explicit', async 
     assert.equal(failed.status, 429);
     assert.equal(failed.body.error, 'Fixture rate limit');
   });
+});
+
+test('clerk without backend client requires hosted control plane for team routes', async () => {
+  const expected = {
+    error: 'Manage team members and invitations from the hosted control plane.',
+    code: 'HOSTED_CONTROL_PLANE_REQUIRED',
+  };
+  await withServer(null, async request => {
+    for (const [path, method, body] of [
+      ['/members', 'GET'],
+      ['/invitations', 'GET'],
+      ['/invitations', 'POST', { email: 'sales@example.test' }],
+      ['/invitations/inv_fixture', 'DELETE'],
+    ]) {
+      const res = await request(path, { method, body });
+      assert.equal(res.status, 409);
+      assert.deepEqual(res.body, expected);
+    }
+  }, { authProvider: 'clerk' });
 });

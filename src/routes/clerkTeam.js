@@ -4,8 +4,10 @@ import { isPartnerViewer, workspaceRoleForMember } from '../auth/clerkIdentity.j
 
 // Dependencies are explicit so permission and provider payload tests never send
 // real invitations or require a Clerk account.
-export function createClerkTeamRouter({ client, requireRole }) {
+export function createClerkTeamRouter({ client, requireRole, authProvider = 'local' }) {
   const router = Router();
+  const hostedControlPlaneOnly = !client && authProvider === 'clerk';
+  const controlPlaneMessage = 'Manage team members and invitations from the hosted control plane.';
   const failure = (res, error) => res.status(error?.status >= 400 && error.status < 600 ? error.status : 500)
     .json({ error: error?.errors?.[0]?.longMessage || error.message });
   const invitationPayload = (inv) => ({
@@ -13,6 +15,7 @@ export function createClerkTeamRouter({ client, requireRole }) {
     createdAt: new Date(inv.createdAt).toISOString(), expiresAt: new Date(inv.expiresAt).toISOString(), expired: false,
   });
   router.get('/members', requireRole('admin'), async (req, res) => {
+    if (hostedControlPlaneOnly) return res.status(409).json({ error: controlPlaneMessage, code: 'HOSTED_CONTROL_PLANE_REQUIRED' });
     if (!client) return res.status(409).json({ error: 'Use local user management with built-in sign-in.' });
     try {
       const members = [];
@@ -33,6 +36,7 @@ export function createClerkTeamRouter({ client, requireRole }) {
     } catch (error) { failure(res, error); }
   });
   router.get('/invitations', requireRole('manager'), async (req, res) => {
+    if (hostedControlPlaneOnly) return res.status(409).json({ error: controlPlaneMessage, code: 'HOSTED_CONTROL_PLANE_REQUIRED' });
     if (!client) return res.json([]);
     try {
       const invitations = [];
@@ -47,6 +51,7 @@ export function createClerkTeamRouter({ client, requireRole }) {
     } catch (error) { failure(res, error); }
   });
   router.post('/invitations', requireRole('admin'), async (req, res) => {
+    if (hostedControlPlaneOnly) return res.status(409).json({ error: controlPlaneMessage, code: 'HOSTED_CONTROL_PLANE_REQUIRED' });
     if (!client) return res.status(409).json({ error: 'Email invitations need Clerk sign-in. Add the teammate under Team → Users instead.', code: 'INVITES_REQUIRE_CLERK' });
     const { email, role = 'agent' } = req.body || {};
     if (typeof email !== 'string' || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return res.status(400).json({ error: 'A valid email is required.' });
@@ -60,6 +65,7 @@ export function createClerkTeamRouter({ client, requireRole }) {
     } catch (error) { failure(res, error); }
   });
   router.delete('/invitations/:id', requireRole('admin'), async (req, res) => {
+    if (hostedControlPlaneOnly) return res.status(409).json({ error: controlPlaneMessage, code: 'HOSTED_CONTROL_PLANE_REQUIRED' });
     if (!client) return res.status(404).json({ error: 'Invitation not found' });
     try {
       await client.organizations.revokeOrganizationInvitation({ organizationId: req.user.orgId, invitationId: req.params.id, requestingUserId: req.user.id });

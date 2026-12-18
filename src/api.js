@@ -1063,6 +1063,7 @@ app.use('/api/leads/:id([0-9]+)', requireLeadAccess('id'));
 
 // ======================== USER MANAGEMENT (admin only) ========================
 app.get('/api/users', requireRole('admin'), async (req, res) => {
+  if (AUTH_PROVIDER === 'clerk') return res.status(409).json({ error: 'This workspace uses Clerk. Manage members through Team invitations and the Clerk dashboard.' });
   try {
     const users = await prisma.user.findMany({
       orderBy: { createdAt: 'asc' },
@@ -5824,7 +5825,7 @@ app.post('/api/team/members', requireRole('admin'), notImplemented('Invite team 
 app.patch('/api/team/members/:id', requireRole('admin'), notImplemented('Update team member'));
 app.delete('/api/team/members/:id', requireRole('admin'), notImplemented('Remove team member'));
 
-app.use('/api/team', createClerkTeamRouter({ client: clerkClient, requireRole }));
+app.use('/api/team', createClerkTeamRouter({ client: clerkClient, requireRole, authProvider: AUTH_PROVIDER }));
 
 // Lead sync profiles
 app.get('/api/lead-sync/stats', notImplemented('Lead sync stats'));
