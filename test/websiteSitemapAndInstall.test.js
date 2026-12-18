@@ -8,7 +8,10 @@ const notFoundPage = fs.readFileSync(path.resolve('website/app/not-found.tsx'), 
 const sitemapSource = fs.readFileSync(path.resolve('website/app/sitemap.ts'), 'utf8');
 
 test('install page uses first-party Render link without external CSP-blocked image', () => {
-  assert.doesNotMatch(installPage, /https:\/\/render\.com\/images\//);
+  assert.doesNotMatch(installPage, /deploy-to-render-button\.svg/);
+  for (const match of installPage.matchAll(/<img\b[^>]*\bsrc="([^"]+)"/gi)) {
+    assert.notEqual(new URL(match[1], 'https://outboundos.space').hostname, 'render.com');
+  }
   assert.match(installPage, /className="btn btn--secondary"/);
   assert.match(installPage, /href="https:\/\/render\.com\/deploy\?repo=https%3A%2F%2Fgithub\.com%2Fthatsarpit%2Foutbound-os"/);
   assert.match(installPage, /href=\{`\$\{site\.appUrl\}\/login`\}/);
@@ -46,7 +49,9 @@ if (fs.existsSync(path.join(outDir, 'sitemap.xml'))) {
     assert.doesNotMatch(notFoundHtml, /<link rel="canonical"/i);
 
     const installHtml = fs.readFileSync(path.join(outDir, 'docs/install.html'), 'utf8');
-    assert.doesNotMatch(installHtml, /https:\/\/render\.com\/images\//i);
-    assert.match(installHtml, /https:\/\/render\.com\/deploy\?repo=https%3A%2F%2Fgithub\.com%2Fthatsarpit%2Foutbound-os/);
+    for (const match of installHtml.matchAll(/<img\b[^>]*\bsrc="([^"]+)"/gi)) {
+      assert.notEqual(new URL(match[1], 'https://outboundos.space').hostname, 'render.com');
+    }
+    assert.match(installHtml, /href="https:\/\/render\.com\/deploy\?repo=https%3A%2F%2Fgithub\.com%2Fthatsarpit%2Foutbound-os"/);
   });
 }

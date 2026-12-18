@@ -85,8 +85,10 @@ const notFoundHtml = fs.readFileSync(path.join(root, '404.html'), 'utf8');
 assert(notFoundHtml.includes('noindex'), '404.html must remain noindex');
 assert(!/<link rel="canonical"/i.test(notFoundHtml), '404.html must not emit a canonical link');
 const installHtml = fs.readFileSync(path.join(root, 'docs/install.html'), 'utf8');
-assert(!/https:\/\/render\.com\/images\//i.test(installHtml), 'docs/install must not load external Render badge image');
-assert(installHtml.includes('https://render.com/deploy?repo=https%3A%2F%2Fgithub.com%2Fthatsarpit%2Foutbound-os'), 'docs/install must keep Deploy to Render link');
+for (const match of installHtml.matchAll(/<img\b[^>]*\bsrc="([^"]+)"/gi)) {
+  assert.notEqual(new URL(match[1], 'https://outboundos.space').hostname, 'render.com', 'docs/install must not load external Render badge image');
+}
+assert(installHtml.includes('href="https://render.com/deploy?repo=https%3A%2F%2Fgithub.com%2Fthatsarpit%2Foutbound-os"'), 'docs/install must keep Deploy to Render link');
 assert.equal(files.filter((file) => /\/og\/.*\.png$/.test(file)).length, pages.length, 'Share-card count differs');
 assert(!/aisensy|indiamart|engyne/i.test(sitemap), 'Retired routes remain in sitemap');
 for (const route of ['/integrations/aisensy', '/alternatives/aisensy', '/integrations/indiamart', '/integrations/engyne-cloud']) {
