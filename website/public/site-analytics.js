@@ -58,13 +58,11 @@
       forgetCookies();
     }
     const restoreFocus = panel.contains(document.activeElement);
-    panel.hidden = true;
-    settings.setAttribute('aria-expanded', 'false');
-    if (restoreFocus) settings.focus();
+    setPanelOpen(false, {focus: restoreFocus});
   };
   const styles = document.createElement('style');
   styles.textContent = `
-    .site-privacy { position:fixed;left:16px;bottom:calc(76px + env(safe-area-inset-bottom, 0px));z-index:1000;width:min(380px, calc(100vw - 32px));padding:22px;background:var(--surface, #141419);color:var(--text, #f7f7f9);border:1px solid var(--border-strong, #383842);border-radius:10px;font:14px/1.6 var(--font-sans, system-ui);box-sizing:border-box;box-shadow:0 16px 48px rgb(0 0 0 / .4); }
+    .site-privacy { position:fixed;left:16px;bottom:calc(16px + env(safe-area-inset-bottom, 0px));z-index:40;width:min(380px, calc(100vw - 32px));padding:22px;background:var(--surface, #141419);color:var(--text, #f7f7f9);border:1px solid var(--border-strong, #383842);border-radius:10px;font:14px/1.6 var(--font-sans, system-ui);box-sizing:border-box;box-shadow:0 16px 48px rgb(0 0 0 / .4); }
     .site-privacy__title { margin:0 0 8px;font-size:15px;font-weight:600;letter-spacing:-.015em; }
     .site-privacy__message { margin:0 0 18px;color:var(--text-secondary, #a0a0ac);font-size:13px; }
     .site-privacy__actions { display:flex;flex-wrap:wrap;gap:8px; }
@@ -72,8 +70,12 @@
     .site-privacy-button:hover { background:var(--surface-overlay, #22222a); }
     .site-privacy-button:focus-visible,.site-privacy a:focus-visible { outline:2px solid var(--focus, #8b99ff);outline-offset:3px; }
     .site-privacy__link { display:inline-flex;align-items:center;min-height:40px;color:var(--text-secondary, #a0a0ac);text-decoration:underline;text-underline-offset:4px;font-size:12px;margin-top:6px; }
-    .site-privacy__settings { position:fixed;left:16px;bottom:calc(16px + env(safe-area-inset-bottom, 0px));z-index:999;padding-inline:13px;border-radius:999px;box-shadow:0 2px 10px rgb(0 0 0 / .18);font-size:11px; }
-    @media(max-width:480px) { .site-privacy { padding:20px; } }
+    .site-privacy__settings { position:fixed;left:16px;bottom:calc(16px + env(safe-area-inset-bottom, 0px));z-index:40;padding-inline:13px;border-radius:999px;box-shadow:0 2px 10px rgb(0 0 0 / .18);font-size:11px; }
+    @media(max-width:480px) {
+      .site-privacy { padding:16px; }
+      .site-privacy__message { margin-bottom:12px; }
+      .site-privacy__link { margin-top:4px; }
+    }
   `;
   document.head.append(styles);
   const panel = document.createElement('section');
@@ -101,21 +103,22 @@
   privacy.href = script.dataset.gaPrivacy || '/privacy'; privacy.textContent = 'Privacy notice';
   privacy.className = 'site-privacy__link';
   panel.append(privacy);
-  panel.hidden = consent === 'granted' || consent === 'denied';
-  const settings = button('Analytics preferences', () => {
-    panel.hidden = !panel.hidden;
-    settings.setAttribute('aria-expanded', String(!panel.hidden));
-    if (!panel.hidden) actions.querySelector('button').focus();
-  });
-  settings.classList.add('site-privacy__settings');
-  settings.setAttribute('aria-controls', panel.id);
-  settings.setAttribute('aria-expanded', String(!panel.hidden));
-  panel.addEventListener('keydown', event => {
-    if (event.key === 'Escape') {
-      panel.hidden = true;
-      settings.setAttribute('aria-expanded', 'false');
+  const setPanelOpen = (open, {focus = false} = {}) => {
+    panel.hidden = !open;
+    settings.hidden = open;
+    settings.setAttribute('aria-expanded', String(open));
+    if (open) {
+      if (focus) actions.querySelector('button').focus();
+    } else if (focus) {
       settings.focus();
     }
+  };
+  const settings = button('Analytics preferences', () => setPanelOpen(true, {focus: true}));
+  settings.classList.add('site-privacy__settings');
+  settings.setAttribute('aria-controls', panel.id);
+  setPanelOpen(consent !== 'granted' && consent !== 'denied');
+  panel.addEventListener('keydown', event => {
+    if (event.key === 'Escape') setPanelOpen(false, {focus: true});
   });
   document.body.append(panel, settings);
   const track = (name, params = {}) => {
