@@ -2,7 +2,7 @@ import { useAuthStore } from '@/stores/auth-store'
 import { localPasswordError, MIN_PASSWORD_LENGTH } from '../../../shared/localPassword.js'
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { api } from '@/api/client'
+import { api, ApiClientError } from '@/api/client'
 import { workspaceMembersApi } from '@/api/endpoints/workspace-members'
 import { usersApi } from '@/api/endpoints/users'
 import { toast } from '@/stores/toast-store'
@@ -618,6 +618,9 @@ function ClerkTeamPanel() {
     onError: (error: Error) => toast.error(error.message),
   })
   const error = members.error || invitations.error
+  const controlPlaneManaged = [members.error, invitations.error].some(
+    (err) => err instanceof ApiClientError && err.code === 'HOSTED_CONTROL_PLANE_REQUIRED',
+  )
   return (
     <div className="space-y-5 animate-fade-in">
       <section className="rounded-lg border border-border bg-surface">
@@ -626,11 +629,17 @@ function ClerkTeamPanel() {
             <h1 className="text-xl font-semibold tracking-tight">Team</h1>
             <p className="mt-1 text-sm text-text-secondary">Members and access levels for this workspace.</p>
           </div>
-          <Button onClick={() => setShowInvite(true)} leftIcon={<Mail className="h-4 w-4" />}>Invite</Button>
+          {!controlPlaneManaged && (
+            <Button onClick={() => setShowInvite(true)} leftIcon={<Mail className="h-4 w-4" />}>Invite</Button>
+          )}
         </div>
         <div className="p-5 sm:p-6">
           <p className="mb-4 text-sm text-text-secondary">Sales agents work leads and conversations. Partner viewers can follow operations for their own lead source. Admins manage workspace settings and team access.</p>
-          {error ? (
+          {controlPlaneManaged ? (
+            <div role="status" className="rounded-md border border-border bg-surface-raised p-4 text-sm text-text-secondary">
+              Manage team members and invitations from the hosted control plane or your primary Clerk organization.
+            </div>
+          ) : error ? (
             <div role="alert" className="space-y-3 rounded-md border border-danger/20 bg-danger-muted p-4 text-sm">
               <p>{error instanceof Error ? error.message : 'Could not load your team.'}</p>
               <Button variant="secondary" onClick={() => { void members.refetch(); void invitations.refetch() }}>Try again</Button>
@@ -650,20 +659,22 @@ function ClerkTeamPanel() {
           )}
         </div>
       </section>
-      <section className="rounded-lg border border-border bg-surface p-5 sm:p-6">
-        <h2 className="font-semibold">Pending invitations</h2>
-        {invitations.isLoading ? <p role="status" className="mt-3 text-sm text-text-muted">Loading invitations…</p> : !invitations.error && (
-          <ul className="mt-3 divide-y divide-border">
-            {(invitations.data || []).map(invitation => (
-              <li key={invitation.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-                <div className="min-w-0"><p className="break-all text-sm">{invitation.email}</p><p className="mt-1 text-xs text-text-muted">{invitation.role === 'agent' ? 'Sales agent' : invitation.role || 'Unrecognized role'} · Expires {formatDate(invitation.expiresAt, 'long')}</p></div>
-                <Button variant="ghost" onClick={() => setRevoke(invitation)}>Revoke</Button>
-              </li>
-            ))}
-            {!invitations.data?.length && <li className="py-3 text-sm text-text-muted">No pending invitations.</li>}
-          </ul>
-        )}
-      </section>
+      {!controlPlaneManaged && (
+        <section className="rounded-lg border border-border bg-surface p-5 sm:p-6">
+          <h2 className="font-semibold">Pending invitations</h2>
+          {invitations.isLoading ? <p role="status" className="mt-3 text-sm text-text-muted">Loading invitations…</p> : !invitations.error && (
+            <ul className="mt-3 divide-y divide-border">
+              {(invitations.data || []).map(invitation => (
+                <li key={invitation.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                  <div className="min-w-0"><p className="break-all text-sm">{invitation.email}</p><p className="mt-1 text-xs text-text-muted">{invitation.role === 'agent' ? 'Sales agent' : invitation.role || 'Unrecognized role'} · Expires {formatDate(invitation.expiresAt, 'long')}</p></div>
+                  <Button variant="ghost" onClick={() => setRevoke(invitation)}>Revoke</Button>
+                </li>
+              ))}
+              {!invitations.data?.length && <li className="py-3 text-sm text-text-muted">No pending invitations.</li>}
+            </ul>
+          )}
+        </section>
+      )}
       {showInvite && <InviteUserModal onClose={() => setShowInvite(false)} />}
       <ConfirmDialog open={Boolean(revoke)} onOpenChange={(open) => { if (!open && !revokeMutation.isPending) setRevoke(null) }} onConfirm={() => { if (revoke) revokeMutation.mutate(revoke.id) }} title="Revoke invitation?" description={`The invitation for ${revoke?.email || 'this teammate'} will stop working.`} confirmLabel="Revoke" isLoading={revokeMutation.isPending} />
     </div>
