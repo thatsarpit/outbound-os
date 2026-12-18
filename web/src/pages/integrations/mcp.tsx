@@ -364,7 +364,9 @@ export default function McpIntegrationPage() {
               </h2>
               <p className="mt-3 text-xs leading-6 text-text-secondary">
                 {personal
-                  ? 'A personal workspace administrator signs in normally and explicitly approves each client. New personal connections can read CRM data; message sending and changes are not enabled in this first version. Revoke each client separately in Connected apps.'
+                  ? data?.readOnly
+                    ? 'A workspace administrator approves each read-only connection. Revoke individual grants in Connected apps.'
+                    : 'A workspace administrator approves each client and its requested access. Read/write grants can change CRM records, send messages, and start campaigns. Revoke individual grants in Connected apps.'
                   : 'Legacy connections use a separate integration password and shared administrator access. The server administrator must configure and validate personal authorization before new connections can use normal dashboard sign-in. Existing access stays unchanged until that rollout.'}
               </p>
             </section>

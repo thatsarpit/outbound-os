@@ -18,7 +18,7 @@ export function mcpError(message, status = 400, code = 'invalid_request') {
 }
 
 import { MCP_READ_OPERATIONS, MCP_READ_SCOPE, MCP_FULL_SCOPE, validMcpScope, mcpOperationAllowed,
-  mcpWorkspaceRuntime, mcpConsentPath } from '../../shared/mcpOperations.js';
+  mcpWorkspaceRuntime, mcpWorkspaceReadOnly, mcpConsentPath } from '../../shared/mcpOperations.js';
 export { MCP_READ_OPERATIONS, mcpReadOperationAllowed } from '../../shared/mcpOperations.js';
 
 export function personalMcpConfig(env = process.env) {
@@ -41,7 +41,7 @@ export function personalMcpConfig(env = process.env) {
   if (!workspace || workspace.length > 200) throw mcpError('MCP_WORKSPACE_ID must identify this installation.', 503);
   const runtimeWorkspace = mcpWorkspaceRuntime(env);
   return { issuer: resource.origin, resource: resource.href, dashboard: dashboard.origin,
-    workspace, runtimeWorkspace, secret: env.MCP_CONTROL_SECRET };
+    workspace, runtimeWorkspace, readOnly: mcpWorkspaceReadOnly(env), secret: env.MCP_CONTROL_SECRET };
 }
 
 export function acceptableMcpRedirect(value) {
@@ -65,7 +65,7 @@ function scopeAllowed(scope, readOnly) {
   return readOnly ? scope === MCP_READ_SCOPE : validMcpScope(scope);
 }
 
-export function parseMcpAuthorization(input, resource, readOnly = false) {
+export function parseMcpAuthorization(input, resource, { runtimeWorkspace, readOnly = Boolean(runtimeWorkspace) } = {}) {
   fields(input, ['response_type', 'client_id', 'redirect_uri', 'code_challenge', 'code_challenge_method', 'state', 'scope', 'resource', 'ui_locales']);
   // Clients can suggest display languages. The dashboard chooses its own
   // language, so the hint does not enter the saved authorization request.
@@ -74,7 +74,7 @@ export function parseMcpAuthorization(input, resource, readOnly = false) {
     throw mcpError('A registered callback, code response and S256 PKCE challenge are required.');
   }
   if (input.resource !== resource) throw mcpError('The requested MCP resource is not supported.', 400, 'invalid_target');
-  const scope = input.scope || (readOnly ? MCP_READ_SCOPE : MCP_FULL_SCOPE);
+  const scope = input.scope || (runtimeWorkspace || readOnly ? MCP_READ_SCOPE : MCP_FULL_SCOPE);
   if (!scopeAllowed(scope, readOnly)) throw mcpError('Unsupported MCP permissions.', 400, 'invalid_scope');
   return { clientId: input.client_id, redirectUri: input.redirect_uri, challenge: input.code_challenge,
     state: input.state ?? null, resource, scope };
@@ -117,7 +117,7 @@ export class McpAuthorization {
     this.repository = repository;
     this.resolvePerson = resolvePerson;
     this.config = config;
-    this.readOnly = Boolean(config.runtimeWorkspace);
+    this.readOnly = config.readOnly ?? Boolean(config.runtimeWorkspace);
     this.now = now;
   }
 
@@ -171,7 +171,7 @@ export class McpAuthorization {
   }
 
   createRequest(input, browserNonce) {
-    const parsed = parseMcpAuthorization(input, this.config.resource, this.readOnly);
+    const parsed = parseMcpAuthorization(input, this.config.resource, this.config);
     if (typeof browserNonce !== 'string' || !/^[\w-]{43}$/.test(browserNonce)) throw mcpError('Invalid browser transaction.');
     return this.update((state, now) => {
       const client = Object.hasOwn(state.clients, parsed.clientId) ? state.clients[parsed.clientId] : null;

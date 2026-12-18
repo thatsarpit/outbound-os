@@ -9,7 +9,7 @@ import { mountOAuth, verifyOAuthToken } from './oauth.js';
 import { requestOrigin } from './requestOrigin.js';
 import { mountPersonalOAuth, personalControl, personalOAuthConfig, personalOAuthScopes, personalToolAllowed } from './personalOAuth.js';
 import { mcpRequestContext } from './client.js';
-import { MCP_READ_SCOPE } from '../../shared/mcpOperations.js';
+import { MCP_READ_SCOPE, validMcpScope } from '../../shared/mcpOperations.js';
 
 // ── Config ──
 const PORT = parseInt(process.env.PORT) || 3002;
@@ -85,7 +85,8 @@ async function requireBearer(req, res, next) {
   if (PERSONAL && token.startsWith('mcp_personal_')) {
     try {
       const inspected = await personalControl('inspect', { token }, PERSONAL);
-      if (PERSONAL.runtimeWorkspace && (inspected.resource !== PERSONAL.resource || inspected.scope !== MCP_READ_SCOPE)) {
+      if (PERSONAL.runtimeWorkspace && (inspected.resource !== PERSONAL.resource || !validMcpScope(inspected.scope) ||
+        (PERSONAL.readOnly && inspected.scope !== MCP_READ_SCOPE))) {
         return unauthorized(req, res, 'Connection is not valid for this workspace.');
       }
       req.personalMcpScope = inspected.scope;

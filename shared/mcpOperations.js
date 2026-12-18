@@ -62,6 +62,10 @@ export function mcpWorkspaceRuntime(env) {
   return id;
 }
 
+export function mcpWorkspaceReadOnly(env) {
+  return Boolean(env.OUTBOUNDOS_WORKSPACE_ID) && env.MCP_WORKSPACE_WRITE_ENABLED !== 'true';
+}
+
 export function mcpConsentPath(runtimeWorkspace) {
   return `${runtimeWorkspace ? `/w/${runtimeWorkspace}` : ''}/integrations/mcp/authorize`;
 }
