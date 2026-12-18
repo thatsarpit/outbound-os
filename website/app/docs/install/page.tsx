@@ -66,8 +66,12 @@ export default function InstallDoc() {
 
       <h2 id="render">Hosted alternative: Render Blueprint</h2>
       <p>
-        <a href="https://render.com/deploy?repo=https%3A%2F%2Fgithub.com%2Fthatsarpit%2Foutbound-os">
-          <img src="https://render.com/images/deploy-to-render-button.svg" alt="Deploy to Render" width="147" height="32" />
+        <a
+          className="btn btn--secondary"
+          href="https://render.com/deploy?repo=https%3A%2F%2Fgithub.com%2Fthatsarpit%2Foutbound-os"
+          rel="noopener noreferrer"
+        >
+          Deploy to Render
         </a>
       </p>
       <ol>
