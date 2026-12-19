@@ -66,16 +66,19 @@ export function zoneOffsetMs(date, timeZone = workspaceTimezone()) {
 
 /**
  * The instant at which the wall clock in `timeZone` reads the given time.
+ * If a clock change skips that time, move it forward by the size of the gap.
  * Out-of-range fields roll over the way Date.UTC does (month -1 is last
  * December), which is what period arithmetic relies on.
  */
 export function zonedTimeToUtc(year, month, day, hours = 0, minutes = 0, timeZone = workspaceTimezone()) {
   const wall = Date.UTC(year, month, day, hours, minutes);
-  // One correction pass handles DST: the offset at the first guess can differ
-  // from the offset at the answer when a transition falls in between.
-  let guess = wall - zoneOffsetMs(new Date(wall), timeZone);
-  guess = wall - zoneOffsetMs(new Date(guess), timeZone);
-  return new Date(guess);
+  const first = wall - zoneOffsetMs(new Date(wall), timeZone);
+  const corrected = wall - zoneOffsetMs(new Date(first), timeZone);
+  if (first === corrected || corrected + zoneOffsetMs(new Date(corrected), timeZone) === wall) {
+    return new Date(corrected);
+  }
+  // The two offsets land on opposite sides of a skipped wall-clock time.
+  return new Date(Math.max(first, corrected));
 }
 
 /** YYYY-MM-DD of the instant in the zone. */

@@ -92,10 +92,13 @@ test('login cache discards previous account data and role permissions but surviv
   assert.equal(unsubscribed, true);
 });
 
-test('login resumes the selected conversation but rejects external redirect paths', async () => {
+test('login resumes the selected conversation and rejects external or cross-workspace redirect paths', async () => {
   const { loginReturnPath } = await import('../web/src/lib/login-return.ts');
   assert.equal(loginReturnPath({ pathname: '/m/inbox', search: '?leadId=12&channel=email' }), '/m/inbox?leadId=12&channel=email');
-  for (const pathname of ['//example.test', '/\\example.test', 'https://example.test', '/login', '/\t/example.test', '']) assert.equal(loginReturnPath({ pathname }), null);
+  assert.equal(loginReturnPath({ pathname: '/leads', search: '?tab=active' }), '/leads?tab=active');
+  for (const pathname of ['//example.test', '/\\example.test', 'https://example.test', '/login', '/w', '/w/second-shop/leads', '/session-tasks/choose-organization', '/\t/example.test', '']) {
+    assert.equal(loginReturnPath({ pathname }), null);
+  }
   assert.equal(loginReturnPath({ pathname: '/m/tasks', search: 'https://example.test' }), '/m/tasks');
 });
 
