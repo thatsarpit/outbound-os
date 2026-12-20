@@ -1,4 +1,4 @@
-/** Resume only internal dashboard paths; never turn login into an open redirect. */
+/** Resume only internal app-relative dashboard paths; never allow open redirects or cross-workspace jumps. */
 export function loginReturnPath(
   from: { pathname?: string; search?: string } | undefined,
 ): string | null {
@@ -8,7 +8,9 @@ export function loginReturnPath(
     !pathname.startsWith('/') ||
     pathname.startsWith('//') ||
     [...pathname].some((character) => character.charCodeAt(0) <= 32 || character === '\\') ||
-    pathname === '/login'
+    pathname === '/login' ||
+    /^\/w(?:\/|$)/.test(pathname) ||
+    /^\/session-tasks(?:\/|$)/.test(pathname)
   )
     return null
   return `${pathname}${from?.search?.startsWith('?') ? from.search : ''}`
