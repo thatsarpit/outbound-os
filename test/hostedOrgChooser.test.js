@@ -3,6 +3,7 @@ import { generateKeyPairSync } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import express from 'express';
+import rateLimit from 'express-rate-limit';
 import jwt from 'jsonwebtoken';
 import { clerkWorkspaceIdentity } from '../src/auth/clerkIdentity.js';
 import { createWorkspaceRouter, workspaceConfig, workspaceRuntime } from '../src/routes/workspaces.js';
@@ -153,6 +154,8 @@ test('selected organization, active Clerk session and gateway workspace routes s
     db.exec('CREATE TABLE lead (id INTEGER PRIMARY KEY, name TEXT NOT NULL)');
     db.prepare('INSERT INTO lead (name) VALUES (?)').run(initialLead);
     const app = express();
+    app.set('trust proxy', 'loopback');
+    app.use(rateLimit({ windowMs: 60_000, limit: 100 }));
     app.get('/api/leads', (req, res) => {
       const token = req.get('authorization')?.slice(7);
       if (!token) return res.status(401).json({ error: 'Authentication required' });
@@ -181,6 +184,7 @@ test('selected organization, active Clerk session and gateway workspace routes s
   );
 
   const gateway = express();
+  gateway.use(rateLimit({ windowMs: 60_000, limit: 100 }));
   gateway.use('/api', workspaceRuntime(primaryEnv));
   gateway.use((req, res, next) => {
     const token = req.get('authorization')?.slice(7);
