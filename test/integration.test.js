@@ -168,15 +168,46 @@ test('compiled assets, dashboard navigation and service endpoints keep separate 
   }
 });
 
-test('the signed-in version endpoint returns the running server build', async () => {
+test('the signed-in version endpoint preserves build metadata and supports opt-in capabilities', async () => {
   const endpoint = '/api/system/version';
+  const discovery = endpoint + '?capabilities=1';
   const ip = { 'X-Forwarded-For': '198.51.100.244' };
   assert.equal((await request('GET', endpoint, { headers: ip })).status, 401);
+  assert.equal((await request('GET', discovery, { headers: ip })).status, 401);
   const version = await request('GET', endpoint, { headers: { ...authHeader(), ...ip } });
   assert.equal(version.status, 200);
   assert.equal(version.headers['cache-control'], 'private, no-store');
   const { readBuildInfo } = await import('../shared/buildInfo.js');
-  assert.deepEqual(version.body, readBuildInfo());
+  const build = readBuildInfo();
+  assert.deepEqual(version.body, build);
+  const expected = {
+    ...build,
+    capabilities: ['auth.local.v1', 'orders.v1', 'invoices.v1', 'shipments.v1'],
+  };
+  const serviceVersion = await request('GET', discovery, { headers: { ...authHeader(), ...ip } });
+  assert.equal(serviceVersion.status, 200);
+  assert.equal(serviceVersion.headers['cache-control'], 'private, no-store');
+  assert.deepEqual(serviceVersion.body, expected);
+
+  const { default: db } = await import('../src/utils/prismaClient.js');
+  const { hashPassword } = await import('../src/auth/rbac.js');
+  const email = 'version-viewer@example.test';
+  const password = 'version viewer fixture password';
+  const user = await db.user.create({
+    data: { email, name: 'Version Viewer', role: 'viewer', passwordHash: hashPassword(password) },
+  });
+  try {
+    const login = await request('POST', '/api/auth/login', { headers: ip, body: { email, password } });
+    assert.equal(login.status, 200);
+    const viewerVersion = await request('GET', discovery, {
+      headers: { ...ip, Authorization: 'Bearer ' + login.body.token },
+    });
+    assert.equal(viewerVersion.status, 200);
+    assert.equal(viewerVersion.headers['cache-control'], 'private, no-store');
+    assert.deepEqual(viewerVersion.body, expected);
+  } finally {
+    await db.user.delete({ where: { id: user.id } });
+  }
 });
 
 test('delivery review is manager-only and separates queue state from delivery', async () => {

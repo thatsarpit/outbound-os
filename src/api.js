@@ -2,7 +2,7 @@ import websiteWhatsAppHandoff from './routes/whatsappWebsiteHandoff.js';
 import { handoffDestination } from './services/whatsappWebsiteHandoff.js';
 import { createWorkspaceRouter, primaryInboundAliases, workspaceChatRoutes, workspaceConfig, workspaceRuntime } from './routes/workspaces.js';
 import deliveryReviewRoutes from './routes/deliveryReview.js';
-import systemVersionRoutes from './routes/systemVersion.js';
+import createSystemVersionRoutes from './routes/systemVersion.js';
 import scheduledEmailRoutes from './routes/scheduledEmails.js';
 import outreachPauseRoutes from './routes/outreachPause.js';
 import { isOutreachPaused } from './services/outreachPause.js';
@@ -995,7 +995,7 @@ app.get('/api/events', async (req, res) => {
 app.use('/api', requireRole('viewer'));
 app.use('/api', partnerViewerAccess());
 app.use('/api', privateSalesAccess());
-app.use('/api', systemVersionRoutes);
+app.use('/api', createSystemVersionRoutes({ authProvider: AUTH_PROVIDER, workspacesEnabled: workspaces.length > 0 }));
 app.use('/api', outreachPauseRoutes);
 app.use('/api', connectorAdmin);
 app.use('/api', mcpSetup);

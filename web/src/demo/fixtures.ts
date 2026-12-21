@@ -1523,12 +1523,6 @@ const FIXTURE_RESPONSES: Array<[RegExp, FixtureValue]> = [
       openShipments: 1,
     },
   ],
-  [
-    /\/orders\/\d+$/,
-    (url: string) =>
-      FIXTURE_ORDERS.find((order) => order.id === Number(url.split('/').pop())) ||
-      FIXTURE_ORDERS[0],
-  ],
   [/\/orders/, { data: FIXTURE_ORDERS, total: 2, page: 1, pages: 1 }],
   [
     /\/customers\/stats/,
@@ -2530,12 +2524,13 @@ function samplePeriodData(url: string, value: unknown): unknown {
 
 function sampleListData(url: string, value: unknown): unknown {
   const path = new URL(url, location.origin)
+  const isOrders = /^\/api\/(?:workspaces\/[a-z][a-z0-9-]{0,39}\/)?orders$/.test(path.pathname)
   const fields: Record<string, string[]> = {
     '/api/customers': ['name', 'company', 'email'],
     '/api/products': ['name', 'strength', 'sku'],
-    '/api/orders': ['orderNumber', 'customerName', 'company'],
+    '/api/orders': ['orderNumber', 'customerName', 'customerCompany', 'customerEmail'],
   }
-  const keys = fields[path.pathname]
+  const keys = fields[isOrders ? '/api/orders' : path.pathname]
   if (
     !keys ||
     !value ||
@@ -2555,6 +2550,18 @@ function sampleListData(url: string, value: unknown): unknown {
       ) &&
       (!status || row.status === status),
   )
+  if (isOrders) {
+    const page = Math.max(1, Number.parseInt(path.searchParams.get('page') ?? '', 10) || 1)
+    const limit = Math.max(1, Math.min(100, Number.parseInt(path.searchParams.get('limit') ?? '', 10) || 25))
+    const start = (page - 1) * limit
+    data.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
+    return {
+      data: data.slice(start, start + limit),
+      total: data.length,
+      page,
+      pages: Math.ceil(data.length / limit) || 1,
+    }
+  }
   return { ...value, data, total: data.length }
 }
 
@@ -2663,6 +2670,11 @@ export function installFixtureFetch() {
 
     const method = (init?.method || 'GET').toUpperCase()
     const pathname = new URL(url, location.origin).pathname
+    const orderId = /^\/api\/(?:workspaces\/[a-z][a-z0-9-]{0,39}\/)?orders\/(\d+)$/.exec(pathname)?.[1]
+    if (orderId && (method === 'GET' || method === 'HEAD')) {
+      const order = FIXTURE_ORDERS.find((item) => item.id === Number(orderId))
+      return order ? Response.json(order) : Response.json({ error: 'Order not found' }, { status: 404 })
+    }
     if (method === 'GET' && pathname === '/api/export/csv') return sampleLeadsCsv(FIXTURE_LEADS)
     if (method === 'POST' && pathname === '/api/leads/export') {
       const { selection } = JSON.parse(String(init?.body)) as { selection: BulkLeadSelection }

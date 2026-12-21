@@ -10,10 +10,12 @@ export const isWorkspacePath = typeof window !== 'undefined' && /^\/w(?:\/|$)/.t
 export const workspaceApiPath = (path: string) =>
   workspaceBase ? `/api/workspaces/${workspaceId}${path}` : `/api${path}`
 
-const mobileWorkspaceTabs = new Set(['/m/inbox', '/m/tasks', '/m/leads', '/m/account'])
+const mobileWorkspaceTabs = new Set(['/m/inbox', '/m/tasks', '/m/leads', '/m/orders', '/m/account'])
 
 export function workspaceHome(id: string, mobile: boolean, currentPath = '') {
   const base = id === 'primary' ? '' : `/w/${id}`
-  const mobilePath = mobileWorkspaceTabs.has(currentPath) ? currentPath : '/m/inbox'
+  // An order ID belongs to the source workspace. Keep only its tab when switching.
+  const tab = /^\/m\/orders(?:\/[^/]+)?\/?$/i.test(currentPath) ? '/m/orders' : currentPath
+  const mobilePath = mobileWorkspaceTabs.has(tab) ? tab : '/m/inbox'
   return base + (mobile ? mobilePath : '/')
 }

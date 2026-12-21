@@ -1,6 +1,6 @@
 import { WorkspaceSwitcher } from '@/components/auth/workspace-boundary'
-import { Suspense, useEffect, useLayoutEffect } from 'react'
-import { Link, Outlet, useLocation } from 'react-router-dom'
+import { Suspense, useEffect, useLayoutEffect, useRef } from 'react'
+import { Link, Outlet, useLocation, useMatch } from 'react-router-dom'
 import {
   CheckSquare,
   Inbox,
@@ -8,6 +8,7 @@ import {
   LogOut,
   Monitor,
   Moon,
+  Package,
   Smartphone,
   Sun,
   Users,
@@ -38,6 +39,7 @@ const destinations = [
   { to: '/m/inbox', label: 'Inbox', icon: Inbox, capability: 'page.inbox' },
   { to: '/m/tasks', label: 'Tasks', icon: CheckSquare, capability: 'page.leads' },
   { to: '/m/leads', label: 'Leads', icon: Users, capability: 'page.leads' },
+  { to: '/m/orders', label: 'Orders', icon: Package, capability: 'page.orders' },
   { to: '/m/account', label: 'Account', icon: UserRound, capability: null },
 ]
 
@@ -50,9 +52,14 @@ export function MobileShell() {
   const conversationOpen =
     location.pathname === '/m/inbox' &&
     !!mobileLeadId(new URLSearchParams(location.search).get('leadId'))
-  const page = destinations.find((item) => location.pathname === item.to)
+  const ordersMatch = useMatch('/m/orders/:orderId?')
+  const ordersOpen = !!ordersMatch
+  const ordersSearch = ordersOpen ? location.search : ''
+  const currentTab = ordersOpen ? '/m/orders' : location.pathname
+  const page = destinations.find((item) => currentTab === item.to)
+  const heading = useRef<HTMLHeadingElement>(null)
   const reviewingDelivery = location.pathname === '/m/delivery'
-  const title = reviewingDelivery ? 'Delivery review' : page?.label ??
+  const title = ordersMatch?.params.orderId ? 'Order details' : reviewingDelivery ? 'Delivery review' : page?.label ??
     (location.pathname === '/m/install' ? 'Install app' : 'Sales workspace')
   // Inbox has a single editor on either layout. Keep its viewport state fresh
   // even when the phone opens the dedicated sales routes directly.
@@ -66,7 +73,11 @@ export function MobileShell() {
 
   useLayoutEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' })
-  }, [location.pathname])
+  }, [location.pathname, ordersSearch])
+
+  useLayoutEffect(() => {
+    if (ordersOpen) heading.current?.focus({ preventScroll: true })
+  }, [location.pathname, ordersOpen])
 
   return (
     <div className="mobile-sales min-h-dvh bg-background">
@@ -76,7 +87,11 @@ export function MobileShell() {
             <div className="flex min-w-0 items-center gap-2.5 py-2">
               <BrandMark className="size-7 shrink-0 text-accent" />
               <div className="min-w-0">
-                <h1 className="truncate text-xl font-semibold tracking-tight">
+                <h1
+                  ref={heading}
+                  tabIndex={ordersOpen ? -1 : undefined}
+                  className={cn('text-xl font-semibold tracking-tight', ordersOpen ? 'wrap-anywhere' : 'truncate')}
+                >
                   {title}
                 </h1>
                 {IS_DEMO && (

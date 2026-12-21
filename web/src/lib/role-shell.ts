@@ -7,6 +7,7 @@ export const ROUTE_CAPABILITIES = [
   { route: '/m/delivery', capability: 'page.campaigns' },
   { route: '/m/tasks', capability: 'page.leads' },
   { route: '/m/leads', capability: 'page.leads' },
+  { route: '/m/orders', capability: 'page.orders' },
   { route: '/m/install', capability: 'page.account' },
   { route: '/integrations/whatsapp/configure', capability: 'page.settings' },
   { route: '/integrations/email/defaults', capability: 'page.settings' },
