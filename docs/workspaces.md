@@ -96,6 +96,23 @@ then verify the credentials. Use Send test to my sign-in email to submit a
 real message to your verified login address. Check the inbox for receipt.
 Tests consume sending capacity. Brevo may require account approval.
 
+Sender discovery checks each new sender domain once. **Found** means a
+matching DNS record was visible during preview. **Unchecked** means the
+resolver could not confirm a result or the preview ran out of time. Retry
+discovery after DNS changes. The checks never modify your records.
+
+- MX looks for an incoming mail route. Test the actual reply mailbox separately.
+- SPF looks for a sender policy at the sender domain. Follow the provider's
+  instructions before making changes.
+- DKIM checks the two Brevo aliases at `brevo1._domainkey` and
+  `brevo2._domainkey`. A single alias shows as **1 of 2**. Other signing
+  arrangements may use different selectors.
+- DMARC looks for a policy directly at `_dmarc` on the sender domain.
+  It does not evaluate inherited policies.
+
+Confirm authentication in Brevo and use a test inbox to check delivery.
+These DNS checks cannot establish correct policy contents, alignment or inbox placement.
+
 Use only opted-in recipients. No MX means replies may bounce. Set up a
 mailbox or forwarding first, check replies manually and connect an inbox
 for automatic reply detection. Forwarding alone does not import replies.
