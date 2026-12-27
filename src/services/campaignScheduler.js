@@ -1,3 +1,4 @@
+import { enforcePreflight } from './campaignPreflight.js';
 import prisma from '../utils/prismaClient.js';
 import campaignEngine from './campaignEngine.js';
 import config from '../config.js';
@@ -45,6 +46,7 @@ export class CampaignScheduler {
       const campaign = await tx.campaign.findUnique({ where: { id } });
       if (!campaign) throw fail('Campaign not found.', 404);
       const staleReview = () => fail('The campaign or audience changed. Review the recipients and schedule again.', 409);
+      await enforcePreflight(tx, campaign);
       const approval = requireReview ? await requireCampaignLaunchReview(tx, campaign, input.reviewToken) : null;
       if (!requireReview && review && Date.parse(review.updatedAt) !== campaign.updatedAt.getTime()) throw staleReview();
       const missed = campaign.status === 'paused' && campaign.scheduleTimezone && campaign.scheduleError;
