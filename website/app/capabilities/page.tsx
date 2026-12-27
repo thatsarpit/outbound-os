@@ -348,6 +348,7 @@ export default function CapabilitiesPage() {
                   sends when recent bounce or complaint rates cross the warmup thresholds.
                   Admins can review suppressed contacts and record email opt-outs. Supported
                   authenticated SMTP reports can block matching addresses.
+                  Admins in these workspaces can pause automated outreach and set email and WhatsApp sender priority.
                 </p>
               </article>
             </div>

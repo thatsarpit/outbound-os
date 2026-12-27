@@ -90,7 +90,7 @@ export const integrations: Integration[] = [
       },
       {
         title: 'Point Meta’s webhook at your server',
-        body: 'Set META_APP_SECRET and META_WEBHOOK_VERIFY_TOKEN, then in Meta add https://your-host/webhook/meta and subscribe to messages. Every delivery is signature-checked.',
+        body: 'Set META_APP_SECRET and META_WEBHOOK_VERIFY_TOKEN, then subscribe to messages. Use https://your-host/webhook/meta for the primary installation. For a secondary workspace, enable callbacks and copy the workspace path from Integrations → WhatsApp → Delivery & credentials.',
       },
       {
         title: 'Choose a first-contact template',
@@ -158,6 +158,7 @@ export const integrations: Integration[] = [
     capabilities: [
       'Several mailboxes with per-sender daily limits and rotation',
       'Reply sync over IMAP, threaded on the lead',
+      'Integrations → Channel health shows the current email connection status and links to setup',
       'Follow-up sequences that stop on reply, opt-out or close',
       'List-Unsubscribe on every message; opt-outs are respected everywhere',
       'Credentials encrypted at rest',
@@ -200,7 +201,7 @@ export const integrations: Integration[] = [
       'Email sending and reviewed marketing batches with a saved template, selected senders and an explicit country audience.',
     intro: [
       'Outbound OS can send through Brevo instead of a plain mailbox. Administrators choose countries, a saved template and senders, preview the exact audience, then explicitly launch each marketing batch. Restarts do not select new marketing recipients.',
-      'Brevo’s webhook reports deliveries, bounces and unsubscribes back to the lead, so an unsubscribe in Brevo is an opt-out in the CRM.',
+      'A configured Brevo webhook reports deliveries, bounces and unsubscribes. Secondary workspaces with email setup enabled support outbound sending only. Check opt-outs manually and set up a reply mailbox before outreach.',
     ],
     connection: {
       method: 'Brevo API + webhook',

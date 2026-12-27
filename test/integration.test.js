@@ -6641,3 +6641,200 @@ test('email-only delivery routes bind the reviewer and submit the approved email
       await db.emailAccount.delete({where:{id:sender.id}});
     }
   }));
+
+
+test('sender center isolates admin controls, reports capacity and enforces current order and pause revisions', async () => {
+  const { default: db } = await import('../src/utils/prismaClient.js');
+  const { signToken } = await import('../src/auth/rbac.js');
+  const { senderPaused, senderOrder } = await import('../src/services/senderCenter.js');
+  const users = await Promise.all(['admin','manager'].map(role => db.user.create({ data: {
+    name: 'Sender fixture', role, passwordHash: 'fixture', email: 'sender-center-' + role + '@example.test',
+  } })));
+  const [admin, manager] = users.map((user,index) => ({
+    Authorization: 'Bearer ' + signToken(user), 'X-Forwarded-For': '198.51.100.' + (224 + index),
+  }));
+  const endpoint = '/api/email/sender-center';
+  const list = (headers = admin) => request('GET', endpoint, {headers});
+  const put = (suffix,body,headers = admin) => request('PUT',endpoint+'/'+suffix,{headers,body});
+  const original = process.env;
+  const prefix = 'sender-center-';
+  const stored = await db.systemConfig.findMany({where:{key:{in:['sender.order.email','sender.order.whatsapp']}}});
+  const emails = [];
+  const add = async () => {
+    const email = prefix + emails.length + '@example.test';
+    const sender = await db.emailAccount.create({ data:{
+      name: 'Sample sender', email, enabled:true, status:'verified', smtpHost:'smtp.example.test',
+      smtpUser:email, smtpPass:'fake-sender-password', dailyLimit:30, hourlyLimit:8,
+    }});
+    emails.push(sender.id);
+    return sender.id;
+  };
+  const whatsapp = await db.whatsAppAccount.create({data:{
+    name:'Sender fixture', enabled:true, cloudApiPhoneId:'1234567', cloudApiToken:'fake-sender-token',
+  }});
+  const lead = await db.lead.create({data:{name:'Fixture buyer',mobile:'no-phone:sender-center'}});
+  const keys = ['sender.order.email','sender.order.whatsapp'];
+  try {
+    const first = await add();
+    await add();
+    keys.push('sender.pause.email.'+first,'sender.pause.whatsapp.'+whatsapp.id,'email.warmup.'+first);
+    process.env = {...original, OUTBOUNDOS_REVENUE_TOOLS:'true', OUTBOUNDOS_WORKSPACE_ID:'primary'};
+    assert.deepEqual((await list()).body,{available:false});
+    assert.equal((await put('email/'+first,{paused:true,revision:'fake'})).status,404);
+    process.env.OUTBOUNDOS_WORKSPACE_ID = 'sales';
+    await db.systemConfig.create({data:{key:'email.warmup.'+first,value:JSON.stringify({
+      enabled:true,initial:4,increment:2,ceiling:10,startHour:0,endHour:24,restDays:[],startedAt:new Date().toISOString(),
+    })}});
+    const common = {leadId:lead.id,direction:'outbound',content:'Synthetic',status:'delivered',sentAt:new Date(Date.now()-10000)};
+    await db.message.create({data:{...common,channel:'email',emailAccountId:first}});
+    await db.message.create({data:{...common,channel:'whatsapp',waAccount:whatsapp.id,waMessageId:'sender-center-test'}});
+    assert.equal((await list(manager)).status,403);
+    const legacy = await request('GET', '/api/email/senders', {headers:manager});
+    assert.equal(legacy.status, 200);
+    assert.ok(Array.isArray(legacy.body), 'the campaign sender picker still returns an array');
+    const response = await list();
+    assert.equal(response.status,200);
+    assert.match(response.headers['cache-control'],/no-store/);
+    assert.doesNotMatch(JSON.stringify(response.body),/fake-sender-|smtpPass|cloudApiToken|ycloudApiKey|Fixture buyer/);
+    const find = (report,channel,id) => report.senders.find(row=>row.channel===channel && row.id===id);
+    const sender = find(response.body,'email',first);
+    const wa = find(response.body,'whatsapp',whatsapp.id);
+    assert.deepEqual([sender.warmup,sender.dailyLimit,sender.hourlyUsed,sender.accepted,sender.delivered],[true,4,1,1,1]);
+    assert.deepEqual([wa.accepted,wa.delivered],[1,1]);
+    const pause = {paused:true,revision:sender.revision};
+    assert.equal((await put('email/'+first,pause,manager)).status,403);
+    assert.equal((await put('email/'+first,{...pause,paused:'true'})).status,400);
+    assert.equal((await put('email/'+first,{...pause,revision:wa.revision})).status,409);
+    assert.equal((await put('email/'+first,pause)).status,200);
+    assert.equal(await senderPaused(db,'email',first),true);
+    assert.equal(await senderPaused(db,'whatsapp',whatsapp.id),false);
+    assert.equal((await put('email/'+first,pause)).status,409);
+    const paused = find((await list()).body,'email',first);
+    assert.equal(paused.ready,false);
+    assert.equal((await put('email/'+first,{paused:false,revision:paused.revision})).status,200);
+    assert.equal(await senderPaused(db,'email',first),false);
+    assert.equal((await put('email/'+first,pause)).status,409);
+    const ids = response.body.senders.filter(row=>row.channel==='email').map(row=>row.id).reverse();
+    const order = {ids, revision:response.body.orderRevisions.email};
+    assert.equal((await put('email/order',{...order,ids:[ids[1],...ids.slice(1)]})).status,400);
+    assert.equal((await put('email/order',order,manager)).status,403);
+    assert.equal((await put('email/order',order)).status,200);
+    assert.equal((await put('email/order',order)).status,409);
+    assert.deepEqual(await senderOrder(db,'email'),ids);
+    const latest = (await list()).body;
+    const added = await add();
+    assert.deepEqual(await senderOrder(db,'email'),[...ids,added]);
+    assert.equal((await put('email/order',{ids,revision:latest.orderRevisions.email})).status,409);
+    const audits = await db.activityLog.findMany({where:{type:{in:['sender_pause','sender_order']},meta:{contains:'"actorId":'+JSON.stringify(users[0].id)+','}}});
+    assert.equal(audits.length,3);
+    assert.doesNotMatch(JSON.stringify(audits),/example.test|fake-sender/);
+    process.env.OUTBOUNDOS_REVENUE_TOOLS='false';
+    assert.deepEqual(await senderOrder(db,'email'),[]);
+    assert.equal(await senderPaused(db,'email',first),false);
+  } finally {
+    process.env = original;
+    await db.systemConfig.deleteMany({where:{key:{in:keys}}});
+    if(stored.length) await db.systemConfig.createMany({data:stored});
+    await db.activityLog.deleteMany({where:{type:{in:['sender_pause','sender_order']},meta:{contains:'"actorId":'+JSON.stringify(users[0].id)+','}}});
+    await db.message.deleteMany({where:{leadId:lead.id}});
+    await db.lead.delete({where:{id:lead.id}});
+    await db.emailAccount.deleteMany({where:{id:{in:emails}}});
+    await db.whatsAppAccount.delete({where:{id:whatsapp.id}});
+    await db.user.deleteMany({where:{id:{in:users.map(user=>user.id)}}});
+  }
+});
+
+
+test('automatic email and WhatsApp selection obey pool membership, priority, pauses and last-minute sender checks', async t => {
+  const { default: db } = await import('../src/utils/prismaClient.js');
+  const { default: email } = await import('../src/services/emailService.js');
+  const { default: whatsapp } = await import('../src/services/whatsapp.js');
+  const { senderReport, updateSenderControl } = await import('../src/services/senderCenter.js');
+  const original = process.env;
+  const cursor = whatsapp._lastAccountIndex;
+  const pool = await db.leadPool.create({data:{name:'Selector fixture',slug:'sender-selector-fixture'}});
+  const buyer = await db.lead.create({data:{name:'Buyer fixture',mobile:'no-phone:selector',email:'buyer-selector@example.test'}});
+  const emails=[], numbers=[];
+  const keys=['sender.order.email','sender.order.whatsapp'];
+  const stored=await db.systemConfig.findMany({where:{key:{in:keys}}});
+  const actor='selector-fixture';
+  const change=(channel,target,input)=>db.$transaction(tx=>updateSenderControl(tx,actor,channel,String(target),input));
+  const pause=async (channel,id,paused)=>{
+    const sender=(await senderReport(db)).senders.find(row=>row.id===id&&row.channel===channel);
+    return change(channel,id,{paused,revision:sender.revision});
+  };
+  const nextEmail=()=>email._getNextEmailAccount({poolId:pool.id});
+  const nextWhatsApp=()=>whatsapp.getNextAccount({poolId:pool.id,forInitialOutreach:true});
+  try {
+    process.env={...original, OUTBOUNDOS_REVENUE_TOOLS:'true',OUTBOUNDOS_WORKSPACE_ID:'selector'};
+    for (let i=0;i<3;i++) {
+      const address='selector-'+i+'@example.test';
+      const mailbox=await db.emailAccount.create({data:{
+        name:'Selector '+i,email:address,status:'verified',enabled:true,smtpHost:'smtp.example.test',
+        smtpUser:address,smtpPass:'fixture',dailyLimit:4,hourlyLimit:2,
+      }});
+      const number=await db.whatsAppAccount.create({data:{
+        name:'Selector '+i,enabled:true,cloudApiToken:'fixture',cloudApiPhoneId:'1234'+i,
+      }});
+      emails.push(mailbox.id);
+      numbers.push(number.id);
+      keys.push('sender.pause.email.'+mailbox.id,'sender.pause.whatsapp.'+number.id);
+    }
+    // The highest-ranked sender in both channels belongs outside this pool.
+    await db.leadPoolEmail.createMany({data:emails.slice(0,2).map(emailAccountId=>({poolId:pool.id,emailAccountId}))});
+    await db.leadPoolWhatsApp.createMany({data:numbers.slice(0,2).map(whatsappAccountId=>({poolId:pool.id,whatsappAccountId}))});
+    const report=await senderReport(db);
+    for (const channel of ['email','whatsapp']) {
+      const ids=report.senders.filter(row=>row.channel===channel).map(row=>row.id).sort((a,b)=>b-a);
+      await change(channel,'order',{ids,revision:report.orderRevisions[channel]});
+    }
+    whatsapp._lastAccountIndex=0;
+    assert.equal(await nextEmail(),emails[1]);
+    assert.equal(await nextWhatsApp(),numbers[1]);
+    assert.equal(await nextWhatsApp(),numbers[0]);
+    const reserve=()=>email._reserveSendCapacity(emails[1],{automated:true});
+    assert.equal((await reserve()).ok,true);
+    assert.equal(await nextEmail(),emails[0],'less used eligible sender wins over priority');
+    await email._releaseSendCapacity(emails[1]);
+    await pause('email',emails[1],true);
+    await pause('whatsapp',numbers[1],true);
+    assert.equal(await nextEmail(),emails[0]);
+    assert.equal(await nextWhatsApp(),numbers[0]);
+    assert.equal((await reserve()).reason,'sender_paused');
+    const count=async()=> (await db.emailAccount.findUnique({where:{id:emails[1]}})).sentToday;
+    assert.equal(await count(),0);
+    assert.equal((await email._reserveSendCapacity(emails[1])).ok,true,'individual mail still available');
+    await email._releaseSendCapacity(emails[1]);
+    await pause('email',emails[0],true);
+    await pause('whatsapp',numbers[0],true);
+    assert.equal(await nextEmail(),null);
+    assert.equal(await nextWhatsApp(),null);
+    process.env.OUTBOUNDOS_WORKSPACE_ID='primary';
+    assert.ok(emails.slice(0,2).includes(await nextEmail()));
+    assert.ok(numbers.slice(0,2).includes(await nextWhatsApp()));
+    process.env.OUTBOUNDOS_WORKSPACE_ID='selector';
+    await pause('email',emails[1],false);
+    const originalReserve=email._reserveSendCapacity.bind(email);
+    t.mock.method(email,'_reserveSendCapacity', async (...args)=>{
+      const result=await originalReserve(...args);
+      if(result.ok) await pause('email',emails[1],true);
+      return result;
+    });
+    const provider=t.mock.method(email,'_getTransport',()=>{ throw new Error('No provider expected'); });
+    const result=await email.sendEmail({leadId:buyer.id,accountId:emails[1],subject:'Sample',body:'Fixture',automated:true});
+    assert.equal(result.reason,'sender_paused');
+    assert.equal(provider.mock.callCount(),0);
+    assert.equal(await count(),0,'a pause after reservation returns the unused capacity');
+  } finally {
+    process.env=original;
+    whatsapp._lastAccountIndex=cursor;
+    await db.systemConfig.deleteMany({where:{key:{in:keys}}});
+    if(stored.length) await db.systemConfig.createMany({data:stored});
+    await db.activityLog.deleteMany({where:{type:{in:['sender_pause','sender_order']},meta:{contains:actor}}});
+    await db.message.deleteMany({where:{leadId:buyer.id}});
+    await db.lead.delete({where:{id:buyer.id}});
+    await db.leadPool.delete({where:{id:pool.id}});
+    await db.whatsAppAccount.deleteMany({where:{id:{in:numbers}}});
+    await db.emailAccount.deleteMany({where:{id:{in:emails}}});
+  }
+});

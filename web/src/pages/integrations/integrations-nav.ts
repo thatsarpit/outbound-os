@@ -1,4 +1,5 @@
 import {
+  Activity,
   Bot,
   LayoutGrid,
   Mail,
@@ -19,6 +20,13 @@ export const INTEGRATION_TABS = [
     label: 'All integrations',
     description: 'Everything Outbound OS connects to: channels, lead sources and data exports.',
     icon: LayoutGrid,
+  },
+  {
+    id: 'health',
+    to: '/integrations/health',
+    label: 'Channel health',
+    description: 'Review sender configuration and reply connections. These checks do not send messages.',
+    icon: Activity,
   },
   {
     id: 'mcp',
