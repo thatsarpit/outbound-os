@@ -1,3 +1,4 @@
+import { workspaceBrevoEvents } from './workspaceBrevoEvents.js';
 import { recordReaction } from '../services/messageReactions.js';
 import { recordMetaReceipt } from '../services/whatsappDelivery.js';
 import { Router } from 'express';
@@ -13,6 +14,9 @@ import ycloudRoutes from './ycloud.js';
 
 const router = Router();
 router.use(ycloudRoutes);
+router.use(workspaceBrevoEvents({
+  reconcile: (body, scope) => brevoMarketingCampaigns.reconcileWebhook(body, scope),
+}));
 
 function parsePositiveInt(value) {
   const parsed = Number.parseInt(String(value), 10);

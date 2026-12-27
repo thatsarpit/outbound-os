@@ -1,3 +1,4 @@
+import { brevoReceiver } from './workspaceBrevoEvents.js';
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { resolveMx } from 'node:dns/promises';
@@ -25,7 +26,19 @@ export function workspaceEmail({ env, guard, service, db, userById, paused, mx =
     next();
   }, rateLimit({ windowMs: 60000, limit: 12, keyGenerator: req => req.user.id }));
 
-  router.get('/', (_req, res) => res.json({ enabled: true }));
+  router.get('/', async (_req, res) => {
+    const receiver = brevoReceiver(env);
+    if (!receiver) return res.json({ enabled: true });
+    try {
+      const latest = await db.emailDeliveryEvent.findFirst({
+        where: { provider: 'brevo', emailAccountId: receiver.accountId },
+        select: { receivedAt: true }, orderBy: { receivedAt: 'desc' },
+      });
+      res.json({ enabled: true, callback: { path: receiver.path, lastEvent: latest?.receivedAt ?? null } });
+    } catch {
+      res.status(503).json({ error: 'Unable to check delivery events.' });
+    }
+  });
 
   router.post('/brevo', async (req, res) => {
     const { key, selection } = req.body || {};

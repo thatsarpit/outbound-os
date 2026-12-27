@@ -99,8 +99,9 @@ Tests consume sending capacity. Brevo may require account approval.
 Use only opted-in recipients. No MX means replies may bounce. Set up a
 mailbox or forwarding first, check replies manually and connect an inbox
 for automatic reply detection. Forwarding alone does not import replies.
-Brevo delivery, bounce, complaint and unsubscribe callbacks are unavailable
-on this route. Reconcile suppressions before sending. Never reuse another
+For delivery, bounce, complaint and unsubscribe events, configure the
+[workspace webhook](email-delivery-events.md#secondary-workspaces).
+Reconcile suppressions before sending. Never reuse another
 workspace's callback URL. WhatsApp requires a separate operator connection.
 
 To roll back, disable the imported accounts, turn off WORKSPACE_EMAIL_SETUP
