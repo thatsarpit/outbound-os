@@ -28,3 +28,19 @@ export function taskDueLabel(value: string | null, timeZone: string): string {
     timeZoneName: 'short',
   })
 }
+
+export function taskDuePreset(
+  preset: 'hour' | 'tomorrow' | 'monday',
+  timeZone: string,
+  now = new Date(),
+): string {
+  if (preset === 'hour') {
+    return taskDateInput(new Date(now.getTime() + 3_600_000).toISOString(), timeZone)
+  }
+  // Use UTC only for calendar arithmetic on the workspace's local date.
+  const today = taskDateInput(now.toISOString(), timeZone).slice(0, 10)
+  const day = new Date(`${today}T00:00:00Z`)
+  const daysAhead = preset === 'tomorrow' ? 1 : 8 - (day.getUTCDay() || 7)
+  day.setUTCDate(day.getUTCDate() + daysAhead)
+  return `${day.toISOString().slice(0, 10)}T09:00`
+}
