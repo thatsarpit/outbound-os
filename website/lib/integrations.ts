@@ -638,7 +638,7 @@ export const integrations: Integration[] = [
     },
     capabilities: [
       'Column detection for common CRM and marketplace exports',
-      'Managers can review missing emails, dialable numbers and companies on each Leads page',
+      'Managers can review missing emails, dialable numbers and companies on each Leads page or across the leads loaded on mobile',
       'Merging by phone and email, including within the same file',
       'A source column becomes a tag, so each list can be targeted later',
       'Import history showing the batch each lead came from',

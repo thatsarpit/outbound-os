@@ -4,7 +4,15 @@ import type { Lead } from '@/api/types'
 import { qualityLabels, reviewLeadPage, type QualityIssue } from '@/lib/lead-quality'
 import { cn } from '@/lib/utils'
 
-export function LeadQuality({ leads, onOpen }: { leads: Lead[]; onOpen: (lead: Lead) => void }) {
+export function LeadQuality({
+  leads,
+  onOpen,
+  loadedList = false,
+}: {
+  loadedList?: boolean
+  leads: Lead[]
+  onOpen: (lead: Lead) => void
+}) {
   const [filter, setFilter] = useState<QualityIssue | 'all'>('all')
   const { counts, rows } = reviewLeadPage(leads)
   const active = filter !== 'all' && counts[filter] ? filter : 'all'
@@ -16,7 +24,7 @@ export function LeadQuality({ leads, onOpen }: { leads: Lead[]; onOpen: (lead: L
         <ListChecks aria-hidden className="size-4 text-text-secondary" />
         <span className="font-medium">Data quality</span>
         <span className="text-xs text-text-secondary">
-          {rows.length} of {leads.length} on this page{' '}
+          {rows.length} of {leads.length} {loadedList ? 'loaded leads' : 'on this page'}{' '}
           {rows.length === 1 ? 'has gaps' : 'have gaps'}
         </span>
         <ChevronDown aria-hidden className="ml-auto size-4 group-open:rotate-180" />
@@ -24,17 +32,15 @@ export function LeadQuality({ leads, onOpen }: { leads: Lead[]; onOpen: (lead: L
       <div className="space-y-3 border-t border-border px-4 py-3">
         <p className="text-xs leading-5 text-text-secondary">
           {rows.length
-            ? 'Open a lead to review its details. Use Edit lead to add an email or company.'
+            ? loadedList
+              ? 'Open a lead to review its details. Use the desktop view to edit contact fields.'
+              : 'Open a lead to review its details. Use Edit lead to add an email or company.'
             : 'Every lead here has an email, a dialable phone and a company.'}{' '}
           These checks do not verify delivery or consent.
         </p>
         {!!rows.length && (
           <>
-            <div
-              className="flex flex-wrap gap-2"
-              role="group"
-              aria-label="Review data gaps on this page"
-            >
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Review data gaps">
               {(Object.keys(choices) as (QualityIssue | 'all')[]).map((key) => (
                 <button
                   type="button"
