@@ -40,3 +40,23 @@ test('campaign caps reject unsupported filters and invalid limits before saving'
   }
   assert.equal(JSON.parse((await campaignInput({ ...base, targetFilter: { limit: 500 } }, { db })).targetFilter).limit, 500);
 });
+
+test('WhatsApp review searches eligible fields locally and keeps preview on the filtered page', async () => {
+  const { recipientReviewPage } = await import('../web/src/lib/recipient-review.ts');
+  const rows = Object.freeze(Array.from({ length: 23 }, (_, i) => Object.freeze({
+    id: i + 1, name: 'Lead ' + (i + 1), country: i ? 'Canada' : null,
+    mobile: i ? null : '+1 (202) 555-0199', previewBody: 'Private text',
+  })));
+  const find = (search, page = 0, id) => recipientReviewPage(rows, search, page, id);
+  assert.equal(find(' cANada ').count, 22);
+  assert.equal(find('canada', 1, 2).recipient.id, 22);
+  assert.equal(find('canada', 1, 23).recipient.id, 23);
+  assert.equal(find(' LEAD 22 ', 1).page, 0);
+  assert.equal(find(' LEAD 22 ', 1).recipient.id, 22);
+  assert.equal(find('#2').count, 1);
+  assert.equal(find('#2').recipient.id, 2);
+  assert.equal(find('202 555-0199').recipient.id, 1);
+  assert.equal(find('Private text').recipient, undefined);
+  assert.equal(find('   ').count, 23);
+  assert.equal(find('', 0, 22).recipient, rows[0]);
+});

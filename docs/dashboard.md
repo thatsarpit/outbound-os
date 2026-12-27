@@ -67,3 +67,9 @@ Online managers and admins can open **Data quality** on a nonempty Leads page. C
 Choose **Missing email**, **No dialable phone** or **Missing company** to narrow the review list. This leaves the table, bulk selection and exports unchanged. Open a result and use **Edit lead** to add an email or company. A WhatsApp identifier alone does not supply a dialable number. These local checks cannot confirm delivery, consent or outreach eligibility.
 
 On mobile, the count covers the loaded list. Load more leads to extend it. Choose a result to open the mobile lead panel. Use desktop view to edit contact fields.
+
+## Find a WhatsApp campaign recipient
+
+In the campaign audience review, search eligible recipients by name, country, phone digits or exact lead ID such as **#125**. The preview follows the first match on each page. Choose another row to inspect its personalized message.
+
+Search runs in the browser. Approval still covers every eligible recipient, even when the search finds no matches. Clear the search to review the full list. Use **Remove** to change the audience and check the updated totals before approval.
