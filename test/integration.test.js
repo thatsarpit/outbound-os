@@ -6120,7 +6120,7 @@ test('sequence drafts are manager-only, validate every step and reject stale wri
   const counts = () => Promise.all([db.message.count(), db.campaign.count(), db.sequenceDraft.count()]);
   const beforeCounts = await counts();
   try {
-    assert.equal((await request('GET', url)).status, 401);
+    assert.equal((await request('GET', url, { headers: { 'X-Forwarded-For': '192.0.2.234' } })).status, 401);
     const created = await request('POST', url, { headers: manager, body: draft });
     assert.equal(created.status, 201);
     assert.equal(created.body.version, 1);
