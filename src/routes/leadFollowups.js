@@ -1,3 +1,4 @@
+import leadResearch from './leadResearch.js';
 import leadScorer from '../services/leadScorer.js';
 import { Router } from 'express';
 import prisma from '../utils/prismaClient.js';
@@ -29,6 +30,8 @@ router.get('/leads/:id/score', requireRole('manager'), async (req, res) => {
     res.status(500).json({ error: 'Unable to explain this score.' });
   }
 });
+
+router.use('/leads/:id/research', leadResearch);
 
 // ======================== NOTES ========================
 router.get('/leads/:id/notes', async (req, res) => {
