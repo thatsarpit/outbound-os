@@ -52,3 +52,16 @@ export function loadedPipelineLeads<T extends { id: number }>(pages: PipelinePag
 export function nextPipelinePage(page: PipelinePage<unknown>): number | undefined {
   return page.page < page.pages ? page.page + 1 : undefined
 }
+
+const dayMs = 86_400_000
+export const PIPELINE_STALE_DAYS = 7
+
+/** Record age only. A background update can also change updatedAt. */
+export function stalePipelineDays(
+  lead: { status: string; updatedAt: string },
+  now: number,
+): number | null {
+  if (lead.status === 'closed' || !lead.updatedAt) return null
+  const days = Math.floor((now - Date.parse(lead.updatedAt)) / dayMs)
+  return days >= PIPELINE_STALE_DAYS ? days : null
+}
