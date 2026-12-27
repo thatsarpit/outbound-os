@@ -54,6 +54,8 @@ function request(method, urlPath, { body, headers = {} } = {}) {
       headers: { 'Content-Type': 'application/json', ...headers },
     };
 
+    // Node needs explicit framing for DELETE payloads such as draft version checks.
+    if (method === 'DELETE' && body) opts.headers['Content-Length'] = Buffer.byteLength(JSON.stringify(body));
     const req = http.request(opts, (res) => {
       const chunks = [];
       res.on('data', (c) => chunks.push(c));
@@ -6130,7 +6132,7 @@ test('sequence drafts are manager-only, validate every step and reject stale wri
     const patch = { ...draft, version: 1, name: 'Sample sequence revised' };
     for (const headers of [agent, viewer]) {
       for (const [method, path, body] of [['GET', url], ['POST', url, draft], ['PATCH', item, patch], ['DELETE', item, { version: 1 }]]) {
-        assert.equal((await request(method, path, { headers, body })).status, 403);
+        assert.equal((await request(method, path, { headers, body })).status, 403, method + ' ' + path);
       }
     }
     const invalid = [
