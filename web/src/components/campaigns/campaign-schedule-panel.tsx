@@ -1,3 +1,4 @@
+import { EmailRotation } from './email-rotation'
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CalendarClock } from 'lucide-react'
@@ -94,7 +95,11 @@ export function CampaignSchedulePanel({
     retry: false,
     refetchInterval: 60000,
   })
-  const blocked = !preflight.data || preflight.isError || preflight.data.issues.length > 0
+  const rotationKey = JSON.stringify([scope, campaign.id, campaign.updatedAt])
+  const [dirtyRotation, setDirtyRotation] = useState<string | null>(null)
+  const unsavedRotation = dirtyRotation === rotationKey
+  const blocked =
+    unsavedRotation || !preflight.data || preflight.isError || preflight.data.issues.length > 0
   const sendingWindow = windowQuery.data ?? null
   const outsideWindow = sendingWindow?.insideWindow === false
   let scheduledAt: string | null = null
@@ -232,6 +237,28 @@ export function CampaignSchedulePanel({
       >
         <CalendarClock aria-hidden="true" className="h-4 w-4" /> Campaign launch
       </h3>
+      {['email', 'both'].includes(campaign.channel) && (
+        <EmailRotation
+          key={rotationKey}
+          onDirty={(dirty) => {
+            setDirtyRotation(dirty ? rotationKey : null)
+            resetReview()
+          }}
+          scope={scope}
+          campaign={campaign}
+          pending={pending}
+          onChange={async () => {
+            resetReview()
+            await refresh()
+            void preflight.refetch()
+          }}
+        />
+      )}
+      {unsavedRotation && (
+        <p role="status" className="text-sm">
+          Save or discard sender changes before approving launch.
+        </p>
+      )}
       {(preflight.data?.enabled || preflight.isError) && (
         <div className="space-y-2 rounded-lg border border-border bg-surface p-3 text-sm">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -250,7 +277,7 @@ export function CampaignSchedulePanel({
           </div>
           {preflight.isError ? (
             <p role="alert">Checks unavailable. Refresh before launch.</p>
-          ) : blocked ? (
+          ) : preflight.data?.issues.length ? (
             <ul role="alert" className="list-disc space-y-1 pl-4">
               {preflight.data?.issues.map((issue) => (
                 <li key={issue.code}>{issue.message}</li>

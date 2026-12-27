@@ -6838,3 +6838,110 @@ test('automatic email and WhatsApp selection obey pool membership, priority, pau
     await db.emailAccount.deleteMany({where:{id:{in:emails}}});
   }
 });
+
+
+test('campaign rotation binds an explicit sender split to the manager, reserves no capacity on preview and never reroutes an approval', async () => {
+  const { default: db } = await import('../src/utils/prismaClient.js');
+  const { signToken } = await import('../src/auth/rbac.js');
+  const { CampaignEngine } = await import('../src/services/campaignEngine.js');
+  const { campaignLaunchReview } = await import('../src/services/campaignLaunchReview.js');
+  const { campaignPreflight } = await import('../src/services/campaignPreflight.js');
+  const { distribute } = await import('../src/services/campaignRotation.js');
+  const original = process.env;
+  const users = await Promise.all(['manager','agent','admin'].map(role=>db.user.create({data:{
+    name:'Rotation tester',role,email:'rotate-'+role+'@example.test',passwordHash:'fixture',
+  }})));
+  const [manager,agent,admin]=users.map((user,i)=>({Authorization:'Bearer '+signToken(user),'X-Forwarded-For':'192.0.2.'+(195+i)}));
+  const accounts=[],leads=[];
+  let campaign;
+  try {
+    process.env = {...original,OUTBOUNDOS_WORKSPACE_ID:'primary',OUTBOUNDOS_REVENUE_TOOLS:'true',
+      OUTBOUNDOS_VERIFIED_EMAIL_DOMAINS:'example.test',OUTBOUNDOS_POSTAL_ADDRESS:'10 Road',OUTBOUNDOS_UNSUBSCRIBE_URL:'https://example.test/leave'};
+    for(const i of [0,1])accounts.push(await db.emailAccount.create({data:{
+      email:'rotate-'+i+'@example.test',name:'Sender '+i,smtpHost:'smtp.example.test',smtpUser:'sample',smtpPass:'never-expose',
+      status:'verified',enabled:true,dailyLimit:i?2:1,hourlyLimit:3,
+    }}));
+    for(const i of [0,1,2]){
+      const email='rotate-contact-'+i+'@example.test';
+      leads.push(await db.lead.create({data:{email,name:'Buyer '+i,mobile:'no-phone:rotate'+i,status:'new',
+        emailMarketingConsent:true,emailMarketingConsentAt:new Date(),emailMarketingConsentSource:'test'}}));
+      await db.emailVerification.create({data:{email,status:'ready',reason:'synthetic',result:'{}',checkedAt:new Date(),expiresAt:new Date(Date.now()+3600000)}});
+    }
+    campaign=await db.campaign.create({data:{name:'Rotation demo',channel:'email',messageTemplate:'Sample\n10 Road\nhttps://example.test/leave',
+      emailSenderAccountId:accounts[0].id,totalLeads:3,campaignLeads:{create:leads.map(l=>({leadId:l.id}))}}});
+    const path='/api/campaigns/'+campaign.id+'/rotation';
+    const call=async(method,body,status=200,headers=manager)=>{
+      const result=await request(method,path,{headers,body});
+      assert.equal(result.status,status,JSON.stringify(result.body));
+      assert.doesNotMatch(JSON.stringify(result.body),/never-expose|smtpHost|smtpUser/);
+      return result.body;
+    };
+    assert.deepEqual(await call('GET'),{enabled:false});
+    process.env.OUTBOUNDOS_WORKSPACE_ID='sample';
+    await call('GET',undefined,403,agent);
+    const report=await call('GET');
+    const [a,b]=accounts.map(s=>s.id);
+    const input={revision:report.revision,ids:[a,b]};
+    await call('POST',{...input,ids:[a,a]},400);
+    const before=await campaignLaunchReview(db,campaign);
+    const preview=await call('POST',input);
+    assert.deepEqual(preview.rows.map(row=>row.count),[1,2]);
+    assert.equal(await db.message.count({where:{campaignId:campaign.id}}),0);
+    const save={...input,token:preview.token};
+    await call('PUT',save,409,admin);
+    await call('PUT',{...save,ids:[b,a]},409);
+    await call('PUT',save);
+    await call('PUT',save,409);
+    await db.campaign.update({where:{id:campaign.id},data:{status:'paused',scheduleError:'Sender unavailable',
+      scheduledAt:new Date(),scheduleTimezone:'UTC',reviewedAudienceHash:'stale'}});
+    const paused=await call('GET');
+    assert.equal(paused.editable,true);
+    const replacement={...input,revision:paused.revision};
+    await call('PUT',{...replacement,token:(await call('POST',replacement)).token});
+    const current=await db.campaign.findUnique({where:{id:campaign.id}});
+    assert.deepEqual([current.status,current.scheduledAt,current.reviewedAudienceHash],['draft',null,null]);
+    const approval=await campaignLaunchReview(db,current);
+    assert.notEqual(before.token,approval.token);
+    assert.notEqual(before.audienceHash,approval.audienceHash);
+    const group=accounts.map(s=>({id:s.id,remaining:4,group:'shared',shared:2}));
+    assert.equal(distribute(group,leads),null);
+    const submitted=[];
+    const email={sendEmail:async({accountId,leadId,beforeSubmit})=>{
+      const sender=accounts.find(a=>a.id===accountId);
+      const allowed=await beforeSubmit(sender,leads.find(l=>l.id===leadId));
+      if(!allowed)return {success:false,reason:'dispatch_cancelled'};
+      submitted.push([leadId,accountId]);
+      return {success:true,messageId:'<rotate-'+leadId+'@example.test>'};
+    }};
+    const engine=new CampaignEngine({db,email,delay:async()=>{},businessHours:()=>true});
+    await assert.rejects(db.$transaction(tx=>engine._claimCampaign(tx,campaign.id,{requireReview:true,reviewToken:before.token})),/changed/);
+    await db.emailAccount.update({where:{id:a},data:{sentToday:1}});
+    assert.ok((await campaignPreflight(db,current)).issues.some(row=>row.code==='rotation'));
+    const staged = await db.message.create({data:{campaignId:campaign.id,leadId:leads[0].id,channel:'email',
+      emailAccountId:a,status:'sending',direction:'outbound',content:'Synthetic',sentAt:null}});
+    const transport = (await import('../src/services/emailService.js')).default;
+    assert.equal(await transport._checkHourlyCapacity({id:a,hourlyLimit:1},{automated:true}),false);
+    assert.equal(await transport._checkHourlyCapacity({id:a,hourlyLimit:1},{automated:true,excludeMessageId:staged.id}),true);
+    const resume = await campaignPreflight(db,{...current,startedAt:new Date(),status:'paused'});
+    assert.ok(!resume.issues.some(row=>row.code==='rotation'),'already attempted channels do not consume capacity again');
+    await db.message.delete({where:{id:staged.id}});
+    await db.emailAccount.update({where:{id:a},data:{sentToday:0}});
+    const restricted = {...current,emailRotation:JSON.stringify({...JSON.parse(current.emailRotation),restricted:true})};
+    assert.ok((await campaignPreflight(db,restricted)).issues.some(row=>row.code==='rotation'),'losing the last pool link holds the plan');
+    const run=await db.$transaction(tx=>engine._claimCampaign(tx,campaign.id,{requireReview:true,reviewToken:approval.token}));
+    await engine._executeCampaign(run.campaign,run);
+    assert.deepEqual(submitted,leads.map((l,i)=>[l.id,i?b:a]));
+    assert.equal((await db.campaign.findUnique({where:{id:campaign.id}})).status,'completed');
+    assert.equal((await call('GET')).editable,false);
+  } finally {
+    process.env=original;
+    if(campaign){
+      await db.message.deleteMany({where:{campaignId:campaign.id}});
+      await db.campaign.delete({where:{id:campaign.id}});
+    }
+    await db.emailVerification.deleteMany({where:{email:{in:leads.map(l=>l.email)}}});
+    await db.lead.deleteMany({where:{id:{in:leads.map(l=>l.id)}}});
+    await db.emailAccount.deleteMany({where:{id:{in:accounts.map(a=>a.id)}}});
+    await db.user.deleteMany({where:{id:{in:users.map(u=>u.id)}}});
+  }
+});
