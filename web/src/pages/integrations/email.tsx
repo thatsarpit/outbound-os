@@ -1,3 +1,4 @@
+import { SuppressionCenter } from '@/components/integrations/suppression-center'
 import { EmailWarmup } from '@/components/integrations/email-warmup'
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -174,6 +175,7 @@ export default function EmailSection() {
 
       {canConfigure && <EmailWarmup key={dashboardScope} />}
       {canConfigure && <SenderOutcomes key={dashboardScope} />}
+      {canConfigure && <SuppressionCenter key={dashboardScope} />}
       {canConfigure && <EmailVerificationPanel />}
       {canConfigure && <EmailReceipts key={dashboardScope} accounts={accounts} />}
 
