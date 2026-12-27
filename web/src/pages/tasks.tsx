@@ -7,7 +7,7 @@ import { useWorkspaceTimezone } from '@/hooks/use-workspace-timezone'
 import { useAuthStore } from '@/stores/auth-store'
 import { useOnlineStatus } from '@/hooks/use-online-status'
 import { workspaceWallTimeToUtc } from '@/lib/mobile-workspace-time'
-import { taskDateInput, taskDueLabel } from '@/lib/task-date'
+import { taskDateInput, taskDueLabel, taskDuePreset } from '@/lib/task-date'
 import { cn } from '@/lib/utils'
 import { toast } from '@/stores/toast-store'
 import { Button } from '@/components/ui/button'
@@ -426,6 +426,29 @@ function TaskEditor({
             {timezone}. Clear this field to remove the due date.
           </span>
         </label>
+        {!task.done && (
+          <div role="group" aria-label="Quick due times" className="flex flex-wrap gap-2">
+            {([
+              ['hour', 'In 1 hour'],
+              ['tomorrow', 'Tomorrow 9 AM'],
+              ['monday', 'Next Monday 9 AM'],
+            ] as const).map(([preset, label]) => (
+              <Button
+                key={preset}
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={!canEdit || save.isPending}
+                onClick={() => {
+                  setError('')
+                  setDueAt(taskDuePreset(preset, timezone))
+                }}
+              >
+                {label}
+              </Button>
+            ))}
+          </div>
+        )}
         {error && (
           <p role="alert" className="text-xs leading-5 text-danger">
             {error}

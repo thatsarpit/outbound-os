@@ -94,6 +94,9 @@ is open source, so any team can run their own.
 - **A focused phone workspace.** Add the web app to your Home Screen for
   Inbox, Tasks, Leads and More. iPhone notifications require a supported iOS
   version, Home Screen installation and permission on that device.
+- **Reschedule pending follow-ups.** In the dashboard, open Tasks → Edit.
+  Pick one hour from now, tomorrow at 9 AM or next Monday at 9 AM in the
+  workspace time zone. Check the date and choose **Save follow-up**.
 - **Reliable manual WhatsApp replies.** Failed and uncertain attempts stay
   visible. The composer checks the sending number’s 24-hour reply window;
   outside it, choose an approved template to re-engage.

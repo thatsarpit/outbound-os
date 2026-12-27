@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { pipelinePage, loadedPipelineLeads, nextPipelinePage } from '../web/src/lib/pipeline-data.ts';
-import { taskDateInput, taskDueLabel } from '../web/src/lib/task-date.ts';
+import { taskDateInput, taskDueLabel, taskDuePreset } from '../web/src/lib/task-date.ts';
 import { workspaceWallTimeToUtc } from '../web/src/lib/mobile-workspace-time.ts';
 import { resolveCapabilityForPath, ROLE_PAGE_CAPABILITIES } from '../web/src/lib/role-shell.ts';
 
@@ -47,4 +47,22 @@ test('desktop and mobile tasks share readable lead access without opening settin
   for (const role of ['viewer', 'agent', 'manager', 'admin']) assert.ok(ROLE_PAGE_CAPABILITIES[role].includes(resolveCapabilityForPath('/tasks')));
   assert.ok(!ROLE_PAGE_CAPABILITIES.viewer.includes('page.settings'));
   assert.ok(!ROLE_PAGE_CAPABILITIES.agent.includes('page.team'));
+});
+
+test('task presets start from the workspace day across midnight and year boundaries', () => {
+  const now = new Date('2026-12-30T20:15:00Z');
+  assert.equal(taskDuePreset('tomorrow', 'Asia/Kolkata', now), '2027-01-01T09:00');
+  assert.equal(taskDuePreset('tomorrow', 'America/New_York', now), '2026-12-31T09:00');
+  assert.equal(taskDuePreset('monday', 'UTC', new Date('2026-11-01T23:45Z')), '2026-11-02T09:00');
+  assert.equal(taskDuePreset('monday', 'UTC', new Date('2026-11-02T00:01Z')), '2026-11-09T09:00');
+});
+
+test('task presets respect DST transitions and keep the repeated-hour guard', () => {
+  const zone = 'America/New_York';
+  const spring = new Date('2026-03-08T06:30:00Z');
+  assert.equal(taskDuePreset('hour', zone, spring), '2026-03-08T03:30');
+  const tomorrow = taskDuePreset('tomorrow', zone, new Date('2026-03-08T04:30:00Z'));
+  assert.equal(workspaceWallTimeToUtc(tomorrow, zone), '2026-03-08T13:00:00.000Z');
+  const repeated = taskDuePreset('hour', zone, new Date('2026-11-01T04:30Z'));
+  assert.throws(() => workspaceWallTimeToUtc(repeated, zone), /daylight-saving/);
 });
