@@ -157,6 +157,7 @@ export const integrations: Integration[] = [
     capabilities: [
       'Several mailboxes with per-sender daily limits and rotation',
       'Reply sync over IMAP, threaded on the lead',
+      'Integrations → Channel health shows the current email connection status and links to setup',
       'Follow-up sequences that stop on reply, opt-out or close',
       'List-Unsubscribe on every message; opt-outs are respected everywhere',
       'Credentials encrypted at rest',

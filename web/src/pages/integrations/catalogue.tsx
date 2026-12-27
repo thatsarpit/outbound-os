@@ -20,6 +20,8 @@ import { onboardingStatusQuery, type OnboardingStatus } from '@/api/endpoints/on
 import { inboxApi } from '@/api/endpoints/inbox'
 import type { InboxChannelHealth, ConversationChannel } from '@/api/types'
 import { CHANNELS, CONVERSATION_CHANNELS, formatChannelHealthDetail } from '@/lib/channels'
+import { useAuthStore } from '@/stores/auth-store'
+import { channelSummary } from '@/lib/channel-summary'
 import { cn } from '@/lib/utils'
 
 type Integration = {
@@ -159,18 +161,110 @@ const GROUPS: Group[] = [
   },
 ]
 
-export default function IntegrationCatalogue() {
-  const { data: status } = useQuery(onboardingStatusQuery)
-
-  const { data: health, isError: healthError } = useQuery({
-    queryKey: ['inbox-channel-health'],
+export default function IntegrationCatalogue({ healthOnly = false }: { healthOnly?: boolean }) {
+  const { data: status } = useQuery({ ...onboardingStatusQuery, enabled: !healthOnly })
+  const scope = useAuthStore((state) => state.dashboardScope)
+  const check = useQuery({
+    queryKey: ['inbox-channel-health', scope],
     queryFn: inboxApi.channelHealth,
     refetchInterval: 60_000,
+    retry: false,
     meta: { silent: true },
   })
-  const readyCount = health
-    ? CONVERSATION_CHANNELS.filter((channel) => health[channel]?.status === 'ready').length
-    : null
+  const health = check.isError || !check.data ? undefined : check.data
+  const healthError = check.isError
+  const summary = health && channelSummary(health, CONVERSATION_CHANNELS)
+  const label = summary
+    ? `${summary.ready} of ${summary.rows.length} channels ready`
+    : healthError
+      ? 'Channel status unavailable'
+      : 'Checking channel health…'
+
+  if (healthOnly) {
+    return (
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div role="status">
+            <h2 className="text-sm font-semibold">{label}</h2>
+            {health && (
+              <p className="text-xs text-text-secondary">
+                Checked at {new Date(check.dataUpdatedAt).toLocaleTimeString()} · Refreshes every
+                minute
+              </p>
+            )}
+          </div>
+          <button
+            type="button"
+            disabled={check.isFetching}
+            onClick={() => void check.refetch()}
+            className="min-h-11 rounded-lg border border-border bg-surface px-4 text-sm font-medium hover:bg-surface-raised"
+          >
+            {check.isFetching ? 'Checking…' : 'Check again'}
+          </button>
+        </div>
+        {summary && (
+          <ul className="divide-y divide-border rounded-xl border border-border bg-surface">
+            {summary.rows.map(({ id, item, state }) => {
+              const channel = CHANNELS[id]
+              const Icon = channel.icon
+              const to = id === 'webchat' ? 'website-chat' : id
+              const action = state === 'unused' ? 'Set up' : state === 'ready' ? 'Manage' : 'Review'
+              return (
+                <li key={id}>
+                  <Link
+                    to={`/integrations/${to}`}
+                    className="flex items-start gap-3 p-4 hover:bg-surface-raised"
+                  >
+                    <Icon aria-hidden className={cn('mt-1 size-5 shrink-0', channel.text)} />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-semibold">{channel.label}</span>
+                        <span
+                          className={cn(
+                            'rounded-full px-2 py-1 text-xs',
+                            {
+                              ready: 'bg-success-muted text-success',
+                              limited: 'bg-warning-muted text-warning',
+                              offline: 'bg-danger-muted text-danger',
+                              unused: 'bg-surface-raised text-text-secondary',
+                            }[state],
+                          )}
+                        >
+                          {
+                            {
+                              ready: 'Ready',
+                              limited: 'Limited',
+                              offline: 'Offline',
+                              unused: 'Not configured',
+                            }[state]
+                          }
+                        </span>
+                      </div>
+                      <p className="mt-1 text-xs leading-5 text-text-secondary">
+                        {formatChannelHealthDetail(item.detail)}
+                      </p>
+                    </div>
+                    <span className="mt-1 inline-flex items-center gap-1 text-xs font-medium">
+                      {action} <ArrowUpRight aria-hidden className="size-3" />
+                    </span>
+                  </Link>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+        {health?.inbound && (
+          <p className="text-sm text-text-secondary">
+            <strong>Inbound webhook</strong> · {health.inbound.detail}
+          </p>
+        )}
+        <p className="text-xs text-text-secondary">
+          Ready reflects the current configuration. Confirm delivery and replies with a test contact
+          before launching a campaign.
+        </p>
+      </div>
+    )
+  }
 
   return (
     <div className="space-y-6">
@@ -181,13 +275,12 @@ export default function IntegrationCatalogue() {
             Manage channel accounts, inbox connections, and data sources in one place.
           </p>
         </div>
-        <span className="rounded-full border border-border px-3 py-1.5 text-xs text-text-secondary">
-          {readyCount !== null
-            ? `${readyCount} of 4 messaging channels ready`
-            : healthError
-              ? 'Channel status unavailable'
-              : 'Checking channel health…'}
-        </span>
+        <Link
+          to="/integrations/health"
+          className="inline-flex items-center gap-2 rounded-full border border-border px-3 py-2 text-xs text-text-secondary hover:bg-surface-raised"
+        >
+          {label} · View health <ArrowUpRight aria-hidden className="size-3" />
+        </Link>
       </div>
       {GROUPS.map((group) => (
         <section key={group.title} aria-labelledby={`group-${group.title}`}>
@@ -257,7 +350,13 @@ function IntegrationCard({
     <>
       <span className="flex items-start justify-between gap-2">
         <span className="flex h-9 w-9 items-center justify-center rounded-md border border-border bg-background">
-          <Icon aria-hidden="true" className={cn('h-4 w-4', item.channel ? CHANNELS[item.channel].text : 'text-text-secondary')} />
+          <Icon
+            aria-hidden="true"
+            className={cn(
+              'h-4 w-4',
+              item.channel ? CHANNELS[item.channel].text : 'text-text-secondary',
+            )}
+          />
         </span>
         {label && (
           <span className={cn('rounded-full px-2 py-0.5 text-[10px] font-medium', tone)}>

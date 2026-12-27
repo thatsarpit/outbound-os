@@ -37,3 +37,20 @@ test('analytics periods include today and distinguish 14 days from 30', () => {
   assert.equal(analyticsWindow({}, null, now).start, null);
   assert.equal(analyticsWindow({ days: 'garbage' }, 30, now).days, 30);
 });
+
+test('channel totals follow server coverage and prioritize configured issues', async () => {
+  const { channelSummary } = await import('../web/src/lib/channel-summary.ts');
+  const order = ['whatsapp', 'email', 'imessage', 'telegram', 'webchat'];
+  const health = {
+    whatsapp: { status: 'ready', total: 1 },
+    email: { status: 'limited', total: 2 },
+    imessage: { status: 'offline', total: 0 },
+    telegram: { status: 'offline', total: 1 },
+  };
+  const first = channelSummary(health, order);
+  assert.equal(first.ready, 1);
+  assert.deepEqual(first.rows.map(row => row.state), ['offline', 'limited', 'ready', 'unused']);
+  const all = channelSummary(Object.fromEntries(order.map(id => [id, { status: 'ready', total: 1 }])), order);
+  assert.equal(all.ready, 5);
+  assert.equal(all.rows.length, 5);
+});
