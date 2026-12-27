@@ -1,3 +1,5 @@
+import { encrypt, decrypt } from '../utils/mailPassword.js';
+import { openBrevo, sealBrevo } from '../utils/brevoCredential.js';
 import { isOutreachPaused, OUTREACH_PAUSED } from './outreachPause.js';
 import { recordQueueScan } from './queueHealth.js';
 import { createTransport } from 'nodemailer';
@@ -100,36 +102,6 @@ async function emitDashboardEvent(type, data = {}) {
   } catch {
     // The API server may not be loaded in isolated service contexts.
   }
-}
-
-// ── AES-256-GCM Encryption ──
-
-function _getEncryptionKey() {
-  const raw = process.env.LEAD_SYNC_ENCRYPTION_KEY || process.env.JWT_SECRET || '';
-  if (raw.length < 16) throw new Error('Encryption key too short — set LEAD_SYNC_ENCRYPTION_KEY (32+ chars)');
-  return crypto.createHash('sha256').update(raw).digest();
-}
-
-function encrypt(plaintext) {
-  if (!plaintext) return '';
-  const key = _getEncryptionKey();
-  const iv = crypto.randomBytes(12);
-  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
-  const encrypted = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
-  const tag = cipher.getAuthTag();
-  return `enc:v1:${iv.toString('base64url')}.${tag.toString('base64url')}.${encrypted.toString('base64url')}`;
-}
-
-function decrypt(ciphertext) {
-  if (!ciphertext) return '';
-  if (!ciphertext.startsWith('enc:v1:')) return ciphertext; // plaintext passthrough
-  const parts = ciphertext.slice('enc:v1:'.length).split('.');
-  if (parts.length !== 3) throw new Error('Malformed encrypted value');
-  const [ivB64, tagB64, dataB64] = parts;
-  const key = _getEncryptionKey();
-  const decipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(ivB64, 'base64url'));
-  decipher.setAuthTag(Buffer.from(tagB64, 'base64url'));
-  return Buffer.concat([decipher.update(Buffer.from(dataB64, 'base64url')), decipher.final()]).toString('utf8');
 }
 
 class EmailService {
@@ -251,9 +223,10 @@ class EmailService {
    */
   async updateAccount(id, updates) {
     const data = {};
-    if (process.env.OUTBOUNDOS_WORKSPACE_ID && updates.provider !== undefined) {
+    if (process.env.OUTBOUNDOS_WORKSPACE_ID && (updates.provider !== undefined || updates.smtpPass)) {
       const current = await prisma.emailAccount.findUnique({ where: { id } });
-      if (current?.provider !== updates.provider) throw new Error('Connect a new sender to change providers');
+      if (current?.provider === 'brevo' && updates.smtpPass) throw new Error('Use Brevo setup to change credentials');
+      if (updates.provider !== undefined && current?.provider !== updates.provider) throw new Error('Connect a new sender to change providers');
     }
     const allowed = ['name', 'email', 'provider', 'smtpHost', 'smtpPort', 'smtpSecure', 'smtpUser',
       'imapHost', 'imapPort', 'imapSecure', 'imapUser', 'senderName', 'signature',
@@ -364,8 +337,8 @@ class EmailService {
    */
   _sanitizeAccount(account) {
     if (!account) return null;
-    const { smtpPass, imapPass, ...safe } = account;
-    return { ...safe, ...emailReceivingStatus(account), hasSmtpPass: !!smtpPass, hasImapPass: !!imapPass };
+    const { smtpPass, imapPass, brevoCredential, ...safe } = account;
+    return { ...safe, ...emailReceivingStatus(account), hasSmtpPass: !!smtpPass || account.provider === 'brevo', hasImapPass: !!imapPass };
   }
 
   // ── SMTP Transport ──
@@ -395,8 +368,14 @@ class EmailService {
     return transport;
   }
 
+  async _brevoKey(account, db = prisma) {
+    if (account.smtpPass) return decrypt(account.smtpPass);
+    const record = await db.brevoCredential.findUnique({ where: { senderId: account.id } });
+    return openBrevo(account.id, record?.sealedKey);
+  }
+
   async _brevoRequest(account, path, { method = 'GET', body } = {}) {
-    const apiKey = decrypt(account.smtpPass);
+    const apiKey = await this._brevoKey(account);
     if (!apiKey) throw new Error('Brevo API key is missing');
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 20000);
@@ -468,7 +447,7 @@ class EmailService {
     // Bind the verified account identity to the credential that was tested.
     const value = JSON.stringify({
       identity: crypto.createHash('sha256').update(email).digest('hex'),
-      credential: crypto.createHash('sha256').update(decrypt(account.smtpPass)).digest('hex'),
+      credential: crypto.createHash('sha256').update(await this._brevoKey(account, db)).digest('hex'),
     });
     const key = `email.brevo.identity.${account.id}`;
     await db.systemConfig.upsert({ where: { key }, update: { value }, create: { key, value } });
@@ -482,11 +461,14 @@ class EmailService {
       where: { key: { in: accounts.map(account => `email.brevo.identity.${account.id}`) } },
     });
     const config = new Map(rows.map(row => [row.key, row.value]));
+    const ids = accounts.filter(a => !a.smtpPass).map(a => a.id);
+    const keys = ids.length ? await prisma.brevoCredential.findMany({ where: { senderId: { in: ids } } }) : [];
+    const sealed = new Map(keys.map(row => [row.senderId, row.sealedKey]));
     return new Map(accounts.map(account => {
       let identity = null;
       try {
         const saved = JSON.parse(config.get(`email.brevo.identity.${account.id}`));
-        const credential = crypto.createHash('sha256').update(decrypt(account.smtpPass)).digest('hex');
+        const credential = crypto.createHash('sha256').update(account.smtpPass ? decrypt(account.smtpPass) : openBrevo(account.id, sealed.get(account.id))).digest('hex');
         if (saved.credential === credential && /^[a-f0-9]{64}$/.test(saved.identity)) identity = saved.identity;
       } catch { /* Unverified or changed credentials share the conservative fallback. */ }
       return [account.id, identity];
@@ -521,9 +503,10 @@ class EmailService {
         if (used.has(email)) throw new Error('Sender already exists');
         const account = await tx.emailAccount.create({ data: {
           name: name || email, email, senderName: name, provider: 'brevo',
-          smtpUser: email, smtpPass: encrypt(key), ...PROVIDER_PRESETS.brevo,
+          smtpUser: email, smtpPass: '', ...PROVIDER_PRESETS.brevo,
           dailyLimit, hourlyLimit: Math.min(30, dailyLimit), status: 'verified',
         } });
+        await tx.brevoCredential.create({ data: { senderId: account.id, sealedKey: sealBrevo(account.id, key) } });
         await this._rememberBrevoIdentity(account, profile, tx);
         await tx.activityLog.create({ data: { type: 'account', message: 'Brevo sender connected',
           meta: JSON.stringify({ actor, senderId: account.id }) } });
