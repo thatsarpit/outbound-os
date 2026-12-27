@@ -6,6 +6,10 @@ include breaking changes, and they are called out here.
 
 ## [Unreleased]
 
+## [0.6.11] — 11 December 2026
+
+- Connect MCP clients to secondary workspaces with read-only access.
+
 ## [0.6.10] — 6 December 2026
 
 - Open the only available workspace after sign-in and offer a different-account
