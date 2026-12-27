@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { stalePipelineDays, pipelinePage, loadedPipelineLeads, nextPipelinePage } from '../web/src/lib/pipeline-data.ts';
+import { pipelineDealCoverage, stalePipelineDays, pipelinePage, loadedPipelineLeads, nextPipelinePage } from '../web/src/lib/pipeline-data.ts';
 import { taskDateInput, taskDueLabel } from '../web/src/lib/task-date.ts';
 import { workspaceWallTimeToUtc } from '../web/src/lib/mobile-workspace-time.ts';
 import { resolveCapabilityForPath, ROLE_PAGE_CAPABILITIES } from '../web/src/lib/role-shell.ts';
@@ -61,4 +61,18 @@ test('pipeline highlights open records after seven full days without an update',
   for (const value of [null, undefined, '', 'bad', '2030-12-01T13:00:00Z']) {
     assert.equal(age(value), null);
   }
+});
+
+test('pipeline counts recorded deal values once per loaded lead without adding currencies', () => {
+  const pages = [
+    { leads: [{ id: 1, dealValue: 0 }, { id: 2, dealValue: null }], total: 600 },
+    { leads: [{ id: 2, dealValue: 14.25 }, { id: 3, dealValue: 9200 }, { id: 4 }], total: 600 },
+  ];
+  const coverage = pipelineDealCoverage(loadedPipelineLeads(pages));
+  assert.equal(coverage.recorded, 3);
+  assert.equal(coverage.missing, 1);
+  assert.deepEqual(coverage.rows.map(row => row.amount), [0, 14.25, 9200, null]);
+  const invalid = [null, undefined, NaN, Infinity, -1, '0'].map(dealValue => ({ dealValue }));
+  assert.equal(pipelineDealCoverage(invalid).missing, invalid.length);
+  assert.deepEqual(pipelineDealCoverage([]), { rows: [], recorded: 0, missing: 0 });
 });
