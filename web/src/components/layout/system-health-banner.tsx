@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { AlertTriangle, CheckCircle2, RefreshCw, XCircle } from 'lucide-react'
 import { systemApi } from '@/api/endpoints/system'
@@ -122,6 +123,9 @@ export function SystemHealthBanner() {
               <li key={`${issue.area}-${i}`} className="text-xs leading-5 text-text-secondary">
                 <span className="font-medium capitalize text-text-primary">{issue.area}:</span>{' '}
                 {issue.message}
+                {['email', 'whatsapp'].includes(issue.area.toLowerCase()) && (
+                  <Link className="ml-2 font-medium underline" to={'/integrations/' + issue.area.toLowerCase()}>Fix {issue.area.toLowerCase() === 'whatsapp' ? 'WhatsApp' : 'email'}</Link>
+                )}
               </li>
             ))}
           </ul>
