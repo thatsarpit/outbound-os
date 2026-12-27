@@ -6097,3 +6097,79 @@ test('inbox lead edits protect concurrent stage and tag changes, consent and vie
     await db.user.deleteMany({ where: { id: { in: users.map(user => user.id) } } });
   }
 });
+
+test('sequence drafts are manager-only, validate every step and reject stale writes without scheduling', async () => {
+  const { default: db } = await import('../src/utils/prismaClient.js');
+  const { signToken } = await import('../src/auth/rbac.js');
+  const users = await Promise.all(['admin', 'manager', 'agent', 'viewer'].map(role => db.user.create({ data: {
+    name: 'Sequence fixture', email: `sequence-${role}@example.test`, passwordHash: 'fixture', role,
+  } })));
+  const [admin, manager, agent, viewer] = users.map((user, index) => ({
+    Authorization: `Bearer ${signToken(user)}`, 'X-Forwarded-For': `192.0.2.${230 + index}`,
+  }));
+  const email = {
+    channel: 'email', delayHours: 0, subject: 'Hello {{ firstName }}', subjectB: '{{company}}',
+    body: '{{name}} in {{country}} asked about {{product}}.', templateName: '', language: 'en',
+  };
+  const whatsapp = {
+    channel: 'whatsapp', delayHours: 2160, subject: '', subjectB: '',
+    body: 'Hello {{name}}', templateName: 'sample_message_1', language: 'en_US',
+  };
+  const draft = { name: 'Sample sequence', steps: [email, whatsapp] };
+  const url = '/api/sequences';
+  const counts = () => Promise.all([db.message.count(), db.campaign.count(), db.sequenceDraft.count()]);
+  const beforeCounts = await counts();
+  try {
+    assert.equal((await request('GET', url)).status, 401);
+    const created = await request('POST', url, { headers: manager, body: draft });
+    assert.equal(created.status, 201);
+    assert.equal(created.body.version, 1);
+    assert.deepEqual(created.body.steps, draft.steps);
+    assert.ok(Date.parse(created.body.createdAt) && Date.parse(created.body.updatedAt));
+    const item = url + '/' + created.body.id;
+    const patch = { ...draft, version: 1, name: 'Sample sequence revised' };
+    for (const headers of [agent, viewer]) {
+      for (const [method, path, body] of [['GET', url], ['POST', url, draft], ['PATCH', item, patch], ['DELETE', item, { version: 1 }]]) {
+        assert.equal((await request(method, path, { headers, body })).status, 403);
+      }
+    }
+    const invalid = [
+      { ...draft, name: ' ' }, { ...draft, name: 'a'.repeat(121) }, { ...draft, enroll: true },
+      { ...draft, steps: [] }, { ...draft, steps: Array(13).fill(email) },
+      ...[
+        null, { ...email, channel: 'sms' }, { ...email, delayHours: 0.5 }, { ...email, delayHours: -1 },
+        { ...email, delayHours: 2161 }, { ...email, delayHours: '2' }, { ...email, subject: '' },
+        { ...email, subjectB: 'a'.repeat(201) }, { ...email, subject: 'a\nb' }, { ...email, body: ' ' },
+        { ...email, body: 'a'.repeat(4001) }, { ...email, subjectB: '{{unknown}}' }, { ...email, send: true },
+        { ...whatsapp, templateName: '' }, { ...whatsapp, templateName: 'Invalid-name' },
+        { ...whatsapp, language: 'en-us' }, { ...whatsapp, body: '{{bad}}' }, { ...whatsapp, subjectB: null },
+      ].map(step => ({ ...draft, steps: [email, step] })),
+    ];
+    for (const body of invalid) {
+      assert.equal((await request('POST', url, { headers: admin, body })).status, 400);
+    }
+    const second = await request('POST', url, { headers: admin, body: { ...draft, name: 'Sample sequence second' } });
+    assert.equal(second.status, 201);
+    const list = await request('GET', url, { headers: manager });
+    assert.equal(list.status, 200);
+    assert.match(list.headers['cache-control'], /no-store/);
+    assert.deepEqual(list.body.drafts.slice(0, 2), [second.body, created.body]);
+    assert.equal((await request('PATCH', item, { headers: admin, body: draft })).status, 400);
+    assert.equal((await request('PATCH', item, { headers: admin, body: { ...patch, steps: [] } })).status, 400);
+    const edits = await Promise.all([manager, admin].map(headers => request('PATCH', item, { headers, body: patch })));
+    assert.deepEqual(edits.map(result => result.status).sort(), [200, 409]);
+    const saved = edits.find(result => result.status === 200).body;
+    assert.equal(saved.version, 2);
+    assert.equal(saved.name, patch.name);
+    assert.deepEqual(saved.steps, patch.steps);
+    assert.equal((await request('DELETE', item, { headers: manager, body: { version: 1 } })).status, 409);
+    assert.equal((await request('DELETE', item, { headers: manager, body: { version: '2' } })).status, 400);
+    assert.deepEqual((await request('DELETE', item, { headers: manager, body: { version: 2 } })).body, { ok: true });
+    assert.equal((await request('DELETE', item, { headers: manager, body: { version: 2 } })).status, 409);
+    assert.equal((await request('DELETE', url + '/' + second.body.id, { headers: admin, body: { version: 1 } })).status, 200);
+    assert.deepEqual(await counts(), beforeCounts);
+  } finally {
+    await db.sequenceDraft.deleteMany({ where: { name: { startsWith: draft.name } } });
+    await db.user.deleteMany({ where: { id: { in: users.map(user => user.id) } } });
+  }
+});

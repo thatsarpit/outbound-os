@@ -208,7 +208,9 @@ export default function CapabilitiesPage() {
               <h3>Draft and targeted campaigns</h3>
               <p>
                 Create campaigns against a defined lead filter, preview the matching audience and
-                keep the campaign in draft until it is ready.
+                keep the campaign in draft until it is ready. In Sequences, managers and admins
+                can plan up to 12 email and WhatsApp steps and preview them with sample data.
+                Sequence drafts cannot enroll leads or send messages.
               </p>
             </article>
             <article>

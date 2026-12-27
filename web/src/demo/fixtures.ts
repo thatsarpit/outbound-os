@@ -1,3 +1,4 @@
+import { sequenceFixtures } from './sequences'
 import type { EmailTemplate } from '@/api/endpoints/templates'
 import type { WhatsAppCampaignPreview, WhatsAppCampaignPreviewInput } from '@/api/endpoints/campaigns'
 import type { BulkLeadChange, BulkLeadSelection, WhatsAppConsentRecord, WhatsAppConsentStatus } from '@/api/endpoints/leads'
@@ -2567,6 +2568,7 @@ function sampleListData(url: string, value: unknown): unknown {
 }
 
 export function installFixtureFetch() {
+  const sequenceRequest = sequenceFixtures()
   const original = window.fetch.bind(window)
   let sendingPaused = false
   const researchById = new Map<string, { version: number }>()
@@ -2804,6 +2806,8 @@ export function installFixtureFetch() {
       sendingPaused = pathname.endsWith('/pause')
       return Response.json({ sendingPaused })
     }
+    const sequenceResponse = sequenceRequest(pathname, method, init?.body)
+    if (sequenceResponse) return sequenceResponse
     if (pathname === '/api/campaigns' && method === 'GET') {
       const campaigns = fixtureCampaigns()
       return Response.json({ campaigns, total: campaigns.length, page: 1, pages: 1 })

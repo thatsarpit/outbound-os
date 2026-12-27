@@ -2,6 +2,39 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { campaignInput } from '../src/services/campaignInput.js';
 
+test('sequence drafts validate each step and keep new plans independent', async () => {
+  const { blankPlan, planIssues } = await import('../web/src/lib/sequences.ts');
+  const draft = blankPlan();
+  assert.equal(planIssues(draft).length, 3);
+  draft.name = 'After the quote';
+  const email = draft.steps[0];
+  Object.assign(email, { subject: 'For {{company}}', body: 'Hi {{ firstName }}' });
+  const wa = { ...email, channel: 'whatsapp', subject: '', templateName: 'after_quote', delayHours: 2160 };
+  draft.steps.push(wa);
+  assert.deepEqual(planIssues(draft), []);
+  assert.equal(blankPlan().steps[0].subject, '');
+  assert.ok(planIssues({ ...draft, steps: Array(13).fill(email) }).length);
+  for (const change of [{ delayHours: 1.2 }, { delayHours: 2161 }, { body: '{{unknown}}' },
+    { templateName: 'After quote' }, { language: 'en-us' }]) {
+    assert.match(planIssues({ ...draft, steps: [email, { ...wa, ...change }] })[0], /^Step 2/);
+  }
+});
+
+test('sequence previews add delays, render both subjects and flag unresolved fields once', async () => {
+  const { previewSequence, formatPreviewDelay } = await import('../web/src/lib/sequence-preview.ts');
+  const email = { channel: 'email', delayHours: 3, subject: '{{ company }}', subjectB: 'Hi {{firstName}}',
+    body: '{{product}} and {{product}} in {{country}}' };
+  const wa = { ...email, channel: 'whatsapp', delayHours: 48, body: '{{name}} {{constructor}}' };
+  const sample = { name: 'Maya Singh', company: '$&', firstName: 'Maya', country: 'India', product: '  ' };
+  const preview = previewSequence([email, wa], sample);
+  assert.deepEqual(preview[0], { offsetHours: 3, subject: '$&', subjectB: 'Hi Maya',
+    body: '{{product}} and {{product}} in India', missing: ['product'] });
+  assert.deepEqual(preview[1], { offsetHours: 51, subject: '', subjectB: '',
+    body: 'Maya Singh {{constructor}}', missing: ['constructor'] });
+  assert.equal(formatPreviewDelay(preview[1].offsetHours), '2d 3h');
+  assert.equal(formatPreviewDelay(0), '0h');
+});
+
 const base = { name: 'Owned fixture', messageTemplate: 'Hello', channel: 'both', emailSubject: 'Enquiry' };
 const db = {
   emailAccount: { findUnique: async ({ where }) => ({ id: where.id, enabled: true, status: 'verified' }) },
