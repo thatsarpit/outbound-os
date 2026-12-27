@@ -24,6 +24,9 @@ const TEST_DB_URL = `file:${TEST_DB_PATH}`;
 // Set env vars BEFORE any app code imports
 process.env.DATABASE_URL = TEST_DB_URL;
 process.env.NODE_ENV = 'test';
+process.env.AI_PERSONA_NAME = '';
+process.env.AI_PERSONA_TITLE = '';
+process.env.AI_PERSONA_GENDER = '';
 process.env.IMESSAGE_WEBHOOK_SECRET = 'test-imessage-webhook-secret';
 // The default, built-in sign-in. Clerk is covered by its own provider module.
 process.env.AUTH_PROVIDER = 'local';
@@ -1678,11 +1681,30 @@ describe('Workspace profile and onboarding', () => {
     assert.equal(res.body.dismissed, false);
   });
 
+  test('a workspace needs an explicit sender before it can complete setup or draft introductions', async () => {
+    const headers = { ...authHeader(), 'X-Forwarded-For': '192.0.2.196' };
+    const { body: profile } = await request('GET', '/api/workspace/profile', { headers });
+    assert.deepEqual([profile.AI_PERSONA_NAME, profile.AI_PERSONA_GENDER, profile.AI_PERSONA_TITLE], ['', '', '']);
+    const { composeInitialMessage, composeInitialEmail } = await import('../src/services/messageComposer.js');
+    assert.throws(() => composeInitialMessage({ leadTier: 'HOT' }), { code: 'SENDER_REQUIRED' });
+    const save = await request('PUT', '/api/workspace/profile', {
+      headers, body: { BUSINESS_NAME: 'Harbor Supply Co.', AI_PERSONA_NAME: '  ' },
+    });
+    assert.equal(save.status, 200);
+    const status = await request('GET', '/api/onboarding/status', { headers });
+    assert.equal(status.body.steps.profile, false);
+    assert.equal(status.body.complete, false);
+    const sender = { personaName: 'Morgan', companyName: 'Fixture Supply' };
+    assert.match(composeInitialMessage({ leadTier: 'HOT' }, sender)[0], /Morgan from Fixture Supply/);
+    assert.match(composeInitialEmail({}, sender).body, /Morgan\nFixture Supply/);
+  });
+
   test('saves the profile to the database and applies it at once', async () => {
     const save = await request('PUT', '/api/workspace/profile', {
       headers: authHeader(),
       body: {
         BUSINESS_NAME: 'Harbor Supply Co.',
+        AI_PERSONA_NAME: ' Taylor ',
         BUSINESS_TIMEZONE: 'Europe/London',
         DEFAULT_COUNTRY_CODE: '+44',
         BUSINESS_WEBSITE: 'https://harbor.example',
@@ -1703,6 +1725,11 @@ describe('Workspace profile and onboarding', () => {
     const brand = await request('GET', '/api/config/brand', { headers: authHeader() });
     assert.equal(brand.body.businessName, 'Harbor Supply Co.');
     assert.equal(brand.body.timezone, 'Europe/London');
+    assert.equal(brand.body.personaName, 'Taylor');
+    const { composeInitialMessage, composeInitialEmail } = await import('../src/services/messageComposer.js');
+    assert.match(composeInitialMessage({ leadTier: 'HOT' })[0], /Taylor from Harbor Supply Co/);
+    assert.match(composeInitialMessage({ leadTier: 'HOT' }, { personaName: 'Morgan' })[0], /Morgan from Harbor Supply Co/);
+    assert.throws(() => composeInitialEmail({}, { companyName: 'Different company' }), /linked WhatsApp account/);
 
     const status = await request('GET', '/api/onboarding/status', { headers: authHeader() });
     assert.equal(status.body.steps.profile, true);

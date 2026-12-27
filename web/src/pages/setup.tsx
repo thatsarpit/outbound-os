@@ -1,6 +1,6 @@
 import { workspaceBase } from '@/lib/workspace-path'
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   ArrowLeft,
@@ -266,6 +266,7 @@ function BusinessForm({ saved, onDone }: { saved: WorkspaceProfile; onDone: () =
   const timezones = useMemo(allTimezones, [])
   const form = {
     BUSINESS_NAME: saved.BUSINESS_NAME || '',
+    AI_PERSONA_NAME: saved.AI_PERSONA_NAME || '',
     BUSINESS_WEBSITE: saved.BUSINESS_WEBSITE || '',
     BUSINESS_TIMEZONE: saved.BUSINESS_TIMEZONE || browserTimezone(),
     DEFAULT_COUNTRY_CODE: saved.DEFAULT_COUNTRY_CODE || '',
@@ -305,6 +306,7 @@ function BusinessForm({ saved, onDone }: { saved: WorkspaceProfile; onDone: () =
     save.reset()
     const next: Record<string, string> = {}
     if (!form.BUSINESS_NAME.trim()) next.BUSINESS_NAME = 'Enter your business name.'
+    if (!form.AI_PERSONA_NAME.trim()) next.AI_PERSONA_NAME = 'Enter a sender name.'
     if (form.BUSINESS_WEBSITE && !/^https?:\/\//i.test(form.BUSINESS_WEBSITE.trim())) {
       next.BUSINESS_WEBSITE = 'Start with https://'
     }
@@ -331,6 +333,15 @@ function BusinessForm({ saved, onDone }: { saved: WorkspaceProfile; onDone: () =
           value={form.BUSINESS_NAME}
           onChange={(e) => set('BUSINESS_NAME')(e.target.value)}
           error={errors.BUSINESS_NAME}
+        />
+        <Input
+          label="Sender name"
+          required
+          maxLength={60}
+          value={form.AI_PERSONA_NAME}
+          onChange={(e) => set('AI_PERSONA_NAME')(e.target.value)}
+          error={errors.AI_PERSONA_NAME}
+          description="Used in introductions when a WhatsApp account has no sender name."
         />
         <label className="flex flex-col gap-1.5">
           <span className="text-[12px] font-medium text-text-secondary">Time zone</span>
@@ -366,6 +377,7 @@ function BusinessForm({ saved, onDone }: { saved: WorkspaceProfile; onDone: () =
         />
         <Input
           label="Home country calling code"
+          containerClassName="sm:col-span-2"
           description="Added to numbers typed without one. 1 = US, 44 = UK, 91 = India."
           inputMode="numeric"
           placeholder="e.g. 44"
@@ -826,17 +838,7 @@ function TeamStep({
   checking: boolean
   onBack: () => void
 }) {
-  const navigate = useNavigate()
-  const queryClient = useQueryClient()
   const provider = useAuthStore((state) => state.provider)
-  const finish = useMutation({
-    mutationFn: () => onboardingApi.dismiss(true),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: onboardingStatusQuery.queryKey })
-      toast.success('Setup complete.')
-    },
-    meta: { silent: true },
-  })
 
   return (
     <div className="grid gap-5">
@@ -859,35 +861,17 @@ function TeamStep({
           You can leave now and return from the overview checklist to finish the core steps.
         </p>
       )}
-      {finish.isError && (
-        <p role="alert" className="text-sm text-danger">
-          Could not finish setup. Your settings are saved. Try again.
-        </p>
-      )}
       <StepFooter>
         <Button
           variant="ghost"
           onClick={onBack}
-          disabled={finish.isPending}
           leftIcon={<ArrowLeft className="h-4 w-4" />}
         >
           Back
         </Button>
-        {complete ? (
-          <Button
-            onClick={() =>
-              finish.mutate(undefined, { onSuccess: () => navigate(OVERVIEW, { replace: true }) })
-            }
-            pending={finish.isPending || checking}
-            pendingLabel={finish.isPending ? 'Finishing…' : 'Checking progress…'}
-          >
-            Finish setup
-          </Button>
-        ) : (
-          <Button asChild>
-            <Link to={OVERVIEW}>Return to overview</Link>
-          </Button>
-        )}
+        <Button asChild>
+          <Link to={OVERVIEW}>{complete ? 'Finish setup' : 'Return to overview'}</Link>
+        </Button>
       </StepFooter>
     </div>
   )

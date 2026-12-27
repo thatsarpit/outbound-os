@@ -28,10 +28,10 @@ const businessProfile = {
   // One line of small print under the signature: registrations, licences.
   emailFooterNote: process.env.EMAIL_FOOTER_NOTE || '',
 
-  // AI Persona
-  personaName: process.env.AI_PERSONA_NAME || 'Anaya',
-  personaGender: process.env.AI_PERSONA_GENDER || 'female',
-  personaTitle: process.env.AI_PERSONA_TITLE || 'outreach specialist',
+  // Sender identity belongs to this workspace. A new install has no named sender.
+  personaName: process.env.AI_PERSONA_NAME?.trim() || '',
+  personaGender: process.env.AI_PERSONA_GENDER?.trim() || '',
+  personaTitle: process.env.AI_PERSONA_TITLE?.trim() || '',
 
   // Dashboard Branding
   dashboardBrand: process.env.DASHBOARD_BRAND_NAME || 'Outbound OS',
