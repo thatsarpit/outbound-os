@@ -231,6 +231,7 @@ const configurationRoutes = () => (
     <Route path="integrations" element={<IntegrationsLayout />}>
       <Route index element={<Navigate to="all" replace />} />
       <Route path="all" element={<IntegrationCataloguePage />} />
+      <Route path="health" element={<IntegrationCataloguePage healthOnly />} />
       <Route path="whatsapp" element={<PrimaryChannel><ChannelWorkspace channel="whatsapp" /></PrimaryChannel>}>
         <Route index element={<WhatsAppIntegrationPage />} />
         <Route path="configure" element={<WhatsAppSettingsPage />} />
