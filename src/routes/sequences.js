@@ -1,3 +1,4 @@
+import { editableDraft, readQueue, reviewAudience, updateQueue } from '../services/sequenceQueue.js';
 import { Router } from 'express';
 import prisma from '../utils/prismaClient.js';
 
@@ -55,8 +56,8 @@ function handle(action) {
     try {
       await action(req, res);
     } catch (error) {
-      if (error.statusCode === 400) return res.status(400).json({ error: error.message });
-      if (error.code === 'P2025') {
+      if ([400, 409].includes(error.statusCode)) return res.status(error.statusCode).json({ error: error.message, code: error.code });
+      if (['P2025', 'P2002', 'P2034'].includes(error.code)) {
         return res.status(409).json({ error: 'This draft changed or was removed. Reload the sequence list before continuing.' });
       }
       res.status(500).json({ error: 'Could not access sequence drafts.' });
@@ -75,18 +76,64 @@ router.post('/', handle(async (req, res) => {
 }));
 
 router.patch('/:id', handle(async (req, res) => {
-  // Match the version in the write itself so two editors cannot both win.
-  const row = await prisma.sequenceDraft.update({
-    where: revision(req),
-    data: { ...draftData(req.body, true), version: { increment: 1 } },
+  const where = revision(req);
+  const data = draftData(req.body, true);
+  const row = await prisma.$transaction(async db => {
+    await editableDraft(db, where.id);
+    return db.sequenceDraft.update({ where, data: { ...data, version: { increment: 1 } } });
   });
   res.json(present(row));
 }));
 
 router.delete('/:id', handle(async (req, res) => {
   check(exactKeys(req.body, ['version']), 'Provide only the draft version.');
-  await prisma.sequenceDraft.delete({ where: revision(req) });
+  const where = revision(req);
+  await prisma.$transaction(async db => {
+    await editableDraft(db, where.id);
+    await db.sequenceDraft.delete({ where });
+  });
   res.json({ ok: true });
+}));
+
+router.use('/:id', (req, res, next) => {
+  if (!req.user?.id || req.user.id === 'mcp-service') {
+    return res.status(403).json({ error: 'A signed-in manager must review the sequence.' });
+  }
+  next();
+});
+
+const validId = id => Number.isInteger(id) && id > 0 && id <= 2147483647;
+
+for (const action of ['preview', 'enroll']) {
+  router.post('/:id/' + action, handle(async (req, res) => {
+    const { id } = revision(req);
+    const enroll = action === 'enroll';
+    const fields = ['version', 'leadIds'];
+    if (enroll && Object.hasOwn(req.body, 'reviewToken')) fields.push('reviewToken');
+    check(exactKeys(req.body, fields), 'Only the draft version, selected leads and applicable approval are accepted.');
+    const { leadIds } = req.body;
+    check(Array.isArray(leadIds) && leadIds.length > 0 && leadIds.length <= 25 &&
+      leadIds.every(validId) && new Set(leadIds).size === leadIds.length, 'Choose 1 to 25 distinct leads.');
+    const result = await prisma.$transaction(db => reviewAudience(db, req.user.id, id, req.body, enroll));
+    res.status(enroll ? 201 : 200).json(result);
+  }));
+}
+
+for (const sync of [true, false]) {
+  router[sync ? 'post' : 'get']('/:id/queue' + (sync ? '/sync' : ''), handle(async (req, res) => {
+    const id = Number(req.params.id);
+    check(validId(id) && String(id) === req.params.id, 'Choose a valid draft.');
+    res.json(await prisma.$transaction(db => readQueue(db, req.user.id, id, sync)));
+  }));
+}
+
+router.post('/:id/queue/:entryId', handle(async (req, res) => {
+  const { id } = revision(req);
+  const entryId = Number(req.params.entryId);
+  check(validId(entryId) && String(entryId) === req.params.entryId, 'Choose a valid queue entry.');
+  check(exactKeys(req.body, ['version', 'action']) && ['review', 'stop'].includes(req.body.action), 'Choose review or stop.');
+  const result = await prisma.$transaction(db => updateQueue(db, req.user.id, id, entryId, req.body));
+  res.status(result.error ? 409 : 200).json(result);
 }));
 
 export default router;

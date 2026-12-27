@@ -5908,3 +5908,212 @@ test('sequence drafts are manager-only, validate every step and reject stale wri
     await db.user.deleteMany({ where: { id: { in: users.map(user => user.id) } } });
   }
 });
+
+async function withSequenceQueue(run) {
+  const { default: db } = await import('../src/utils/prismaClient.js');
+  const { signToken } = await import('../src/auth/rbac.js');
+  const users = await Promise.all(['admin', 'manager', 'agent', 'viewer'].map(role => db.user.create({ data: {
+    name: 'Queue reviewer', email: `sequence-queue-${role}@example.test`, passwordHash: 'fixture', role,
+  } })));
+  const [admin, manager, agent, viewer] = users.map((user, index) => ({
+    Authorization: `Bearer ${signToken(user)}`, 'X-Forwarded-For': `192.0.2.${235 + index}`,
+  }));
+  const plan = {
+    name: 'Manual review fixture',
+    steps: [
+      { channel: 'email', delayHours: 24, subject: 'Hello {{ firstName }}', subjectB: 'For {{company}}',
+        body: 'Your {{product}} enquiry', templateName: '', language: 'en' },
+      { channel: 'whatsapp', delayHours: 48, subject: '', subjectB: '',
+        body: 'Follow-up for {{name}}', templateName: 'sample_followup', language: 'en_US' },
+    ],
+  };
+  const draft = await db.sequenceDraft.create({ data: { name: plan.name, steps: JSON.stringify(plan.steps) } });
+  const base = '/api/sequences/' + draft.id;
+  const call = async (method, path, body, status = 200, headers = manager) => {
+    const res = await request(method, base + path, { headers, body });
+    assert.equal(res.status, status, `${method} ${path} returned ${res.status}: ${res.body?.error || ''}`);
+    return res.body;
+  };
+  const leads = [];
+  const add = async (overrides = {}) => {
+    const index = leads.length;
+    const lead = await db.lead.create({ data: {
+      name: `Casey Buyer ${index}`, company: 'Paper Studio', product: 'paper', country: 'USA', status: 'new',
+      email: `sequence-queue-${index}@example.test`, mobile: `120255501${10 + index}`,
+      emailMarketingConsent: true, emailMarketingConsentAt: new Date(), emailMarketingConsentSource: 'fixture',
+      tags: 'whatsapp_opt_in_attested', isOnWhatsApp: true, ...overrides,
+    } });
+    leads.push(lead.id);
+    return lead.id;
+  };
+  const deliveryCounts = () => Promise.all([db.campaign.count(), db.campaignLead.count(), db.message.count()]);
+  const before = await deliveryCounts();
+  try {
+    await run({ db, admin, agent, viewer, managerId: users[1].id, plan, draft, call, add });
+    assert.deepEqual(await deliveryCounts(), before, 'manual sequence review never creates campaigns or messages');
+  } finally {
+    await db.sequenceEnrollment.deleteMany({ where: { draftId: draft.id } });
+    await db.sequenceDraft.deleteMany({ where: { id: draft.id } });
+    await db.lead.deleteMany({ where: { id: { in: leads } } });
+    await db.user.deleteMany({ where: { id: { in: users.map(user => user.id) } } });
+  }
+}
+
+test('sequence queue requires a current manager review of the exact draft and eligible audience', () =>
+  withSequenceQueue(async ({ db, admin, agent, viewer, plan, draft, call, add }) => {
+    const eligible = await add();
+    const excluded = [
+      await add({ status: 'paused' }), await add({ emailOptOut: true }), await add({ tags: null }),
+      await add({ emailMarketingConsent: false, emailMarketingConsentAt: null, emailMarketingConsentSource: null }),
+    ];
+    const selection = { version: draft.version, leadIds: [eligible, ...excluded] };
+    for (const leadIds of [[], [eligible, eligible], [-1], Array.from({ length: 26 }, (_, i) => i + 1)]) {
+      await call('POST', '/preview', { ...selection, leadIds }, 400);
+    }
+    const preview = await call('POST', '/preview', selection);
+    assert.ok(preview.reviewToken);
+    assert.equal(preview.recipients.length, selection.leadIds.length);
+    const candidate = preview.recipients.find(row => row.leadId === eligible);
+    assert.deepEqual(candidate.reasons, []);
+    assert.equal(candidate.steps[0].subject, 'Hello Casey');
+    assert.equal(candidate.steps[0].subjectB, 'For Paper Studio');
+    assert.equal(candidate.steps[0].body, 'Your paper enquiry');
+    assert.equal(candidate.steps[1].body, 'Follow-up for Casey Buyer 0');
+    assert.ok(Date.parse(candidate.steps[1].dueAt) > Date.parse(candidate.steps[0].dueAt));
+    for (const id of excluded) assert.ok(preview.recipients.find(row => row.leadId === id).reasons.length);
+    const approval = { ...selection, reviewToken: preview.reviewToken };
+    for (const headers of [agent, viewer]) {
+      await call('POST', '/preview', selection, 403, headers);
+      await call('POST', '/enroll', approval, 403, headers);
+      await call('GET', '/queue', undefined, 403, headers);
+    }
+    await call('POST', '/enroll', selection, 409);
+    await call('POST', '/enroll', { ...approval, reviewToken: 'invalid' }, 409);
+    await call('POST', '/enroll', { ...approval, leadIds: [eligible] }, 409);
+    const blocked = { ...selection, leadIds: excluded };
+    const blockedPreview = await call('POST', '/preview', blocked);
+    await call('POST', '/enroll', { ...blocked, reviewToken: blockedPreview.reviewToken }, 409);
+    await db.lead.update({ where: { id: eligible }, data: { emailOptOut: true } });
+    await call('POST', '/enroll', approval, 409);
+    await db.lead.update({ where: { id: eligible }, data: { emailOptOut: false } });
+    // Even an eligible lead needs a fresh review when a rendered field changes.
+    const previousCopy = await call('POST', '/preview', selection);
+    await db.lead.update({ where: { id: eligible }, data: { product: 'card stock' } });
+    await call('POST', '/enroll', { ...selection, reviewToken: previousCopy.reviewToken }, 409);
+    const refreshed = await call('POST', '/preview', selection);
+    const revised = await call('PATCH', '', { ...plan, name: 'Revised review fixture', version: draft.version }, 200, admin);
+    const current = { ...selection, version: revised.version };
+    await call('POST', '/enroll', { ...current, reviewToken: refreshed.reviewToken }, 409);
+    assert.deepEqual((await call('GET', '/queue')).entries, []);
+    const review = await call('POST', '/preview', current);
+    const approved = { ...current, reviewToken: review.reviewToken };
+    assert.equal((await call('POST', '/enroll', approved, 201)).count, 1);
+    await call('POST', '/enroll', approved, 409);
+    const { entries } = await call('GET', '/queue', undefined, 200, admin);
+    assert.deepEqual(entries.map(entry => entry.leadId), [eligible]);
+    assert.equal(entries[0].step.body, 'Your card stock enquiry');
+    const [entry] = entries;
+    await call('PATCH', '', { ...plan, version: revised.version }, 409);
+    await call('DELETE', '', { version: revised.version }, 409);
+    const action = { version: entry.version, action: 'stop' };
+    for (const headers of [agent, viewer]) await call('POST', '/queue/' + entry.id, action, 403, headers);
+    assert.deepEqual(await call('POST', '/queue/' + entry.id, action), { ok: true });
+    assert.equal((await call('GET', '/queue')).entries[0].status, 'stopped');
+  }));
+
+test('sequence queue rejects early and stale reviews and stops on new replies, opt-outs, pauses and closures', () =>
+  withSequenceQueue(async ({ db, call, draft, add }) => {
+    const progress = await add();
+    const stops = [
+      { repliedAt: new Date() }, { emailOptOut: true }, { status: 'closed' }, { status: 'paused' },
+      { tags: 'whatsapp_opted_out' },
+    ];
+    const blocked = [];
+    for (const data of stops) blocked.push({ leadId: await add(), data });
+    const selection = { version: draft.version, leadIds: [progress, ...blocked.map(row => row.leadId)] };
+    const { reviewToken } = await call('POST', '/preview', selection);
+    assert.equal((await call('POST', '/enroll', { ...selection, reviewToken }, 201)).count, selection.leadIds.length);
+    const queue = async () => new Map((await call('GET', '/queue')).entries.map(entry => [entry.leadId, entry]));
+    const initial = await queue();
+    const first = initial.get(progress);
+    assert.equal(first.status, 'active');
+    assert.equal(first.stepIndex, 0);
+    assert.equal(first.stepCount, 2);
+    assert.equal(first.step.channel, 'email');
+    assert.ok(Date.parse(first.dueAt) > Date.now());
+    const review = (entry, status) => call('POST', '/queue/' + entry.id, { version: entry.version, action: 'review' }, status);
+    await review(first, 409);
+    // Move the clock for the enrolled rows only, leaving the rest of the test server untouched.
+    const makeDue = () => db.sequenceEnrollment.updateMany({
+      where: { draftId: draft.id, status: 'active' }, data: { dueAt: new Date(Date.now() - 60000) },
+    });
+    await makeDue();
+    for (const { leadId, data } of blocked) await db.lead.update({ where: { id: leadId }, data });
+    const afterChanges = await queue();
+    for (const { leadId } of blocked) {
+      const entry = afterChanges.get(leadId);
+      assert.equal(entry.status, 'stopped');
+      assert.ok(entry.reason);
+      await review(initial.get(leadId), 409);
+    }
+    assert.deepEqual(await review(first, 200), { ok: true });
+    const second = (await queue()).get(progress);
+    assert.equal(second.stepIndex, 1);
+    assert.equal(second.step.channel, 'whatsapp');
+    assert.ok(second.version > first.version);
+    assert.ok(Date.parse(second.dueAt) > Date.now());
+    await review(second, 409);
+    await makeDue();
+    await review(first, 409);
+    await review(second, 200);
+    const completed = (await queue()).get(progress);
+    assert.equal(completed.status, 'completed');
+    assert.equal(completed.step, null);
+    await review(completed, 409);
+  }));
+
+test('sequence queue approval belongs to the reviewer and sync permanently records personalization changes without logging contacts', () =>
+  withSequenceQueue(async ({ db, admin, agent, viewer, managerId, call, draft, add }) => {
+    const leadId = await add({ product: 'linen samples' });
+    const selection = { version: draft.version, leadIds: [leadId] };
+    const service = { ...authHeader(), 'X-Forwarded-For': '192.0.2.240' };
+    await call('POST', '/preview', selection, 403, service);
+    const { reviewToken } = await call('POST', '/preview', selection);
+    const approval = { ...selection, reviewToken };
+    await call('POST', '/enroll', approval, 409, admin);
+    assert.deepEqual((await call('GET', '/queue')).entries, []);
+    assert.equal((await call('POST', '/enroll', approval, 201)).count, 1);
+    const [entry] = (await call('GET', '/queue')).entries;
+    const stored = () => db.sequenceEnrollment.findUniqueOrThrow({ where: { id: entry.id } });
+    const setProduct = product => db.lead.update({ where: { id: leadId }, data: { product } });
+    await setProduct('silk samples');
+    for (const headers of [agent, viewer, service]) await call('POST', '/queue/sync', {}, 403, headers);
+    assert.equal((await call('GET', '/queue')).entries[0].status, 'stopped');
+    assert.equal((await stored()).status, 'active', 'viewing the queue must not write a stop');
+    const [stopped] = (await call('POST', '/queue/sync', {})).entries;
+    assert.equal(stopped.status, 'stopped');
+    assert.match(stopped.reason, /changed/i);
+    assert.ok(stopped.version > entry.version);
+    await setProduct('linen samples');
+    assert.equal((await stored()).status, 'stopped');
+    const [again] = (await call('POST', '/queue/sync', {})).entries;
+    assert.equal(again.status, 'stopped');
+    assert.equal(again.step, null);
+    assert.equal(again.version, stopped.version, 'refreshing a stopped entry is idempotent');
+
+    const events = (await db.activityLog.findMany({
+      where: { type: 'sequence_review' }, orderBy: { id: 'asc' },
+    })).filter(row => JSON.parse(row.meta).draftId === draft.id);
+    assert.equal(events.length, 2, 'only the successful approval and first persisted stop are logged');
+    assert.match(events[0].message, /approved/i);
+    assert.match(events[1].message, /stopped/i);
+    const [approvedMeta, stoppedMeta] = events.map(row => JSON.parse(row.meta));
+    assert.equal(approvedMeta.actorId, managerId);
+    assert.equal(stoppedMeta.actorId, managerId);
+    assert.deepEqual(approvedMeta.leadIds, [leadId]);
+    assert.equal(stoppedMeta.entryId, entry.id);
+    assert.equal(stoppedMeta.leadId, leadId);
+    const audit = JSON.stringify(events);
+    assert.doesNotMatch(audit, /Casey|Paper Studio|linen samples|silk samples|@example\.test|12025550110/i);
+    assert.ok(!audit.includes(reviewToken));
+  }));

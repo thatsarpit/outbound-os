@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { useAuthStore } from '@/stores/auth-store'
 import { useOnlineStatus } from '@/hooks/use-online-status'
 import { StepEditor } from '@/components/sequences/step-editor'
+import { SequenceReview } from '@/components/sequences/sequence-review'
 import { SequencePreview } from '@/components/sequences/sequence-preview'
 import { blankPlan, planIssues, type SequencePlan, type SequenceDraft } from '@/lib/sequences'
 import { toast } from '@/stores/toast-store'
@@ -25,6 +26,7 @@ function DraftWorkspace({ scope }: { scope: string }) {
   const client = useQueryClient()
   const online = useOnlineStatus()
   const [edit, setEdit] = useState<Edit | null>(null)
+  const [reviewing, setReviewing] = useState(false)
   const [showErrors, setShowErrors] = useState(false)
   const key = ['sequence-drafts', scope]
   const list = useQuery({
@@ -115,8 +117,8 @@ function DraftWorkspace({ scope }: { scope: string }) {
           <div>
             <h1 className="text-xl font-semibold">Sequence drafts</h1>
             <p className="mt-1 max-w-xl text-sm text-text-secondary">
-              Plan email and WhatsApp follow-ups. Drafts cannot send messages or enroll leads.{' '}
-              {help}
+              Plan email and WhatsApp follow-ups. Create manual review queues without sending
+              messages. {help}
             </p>
           </div>
           <Button
@@ -190,7 +192,10 @@ function DraftWorkspace({ scope }: { scope: string }) {
     )
   const { plan, original } = edit
   const issues = planIssues(plan)
-  const conflict = write.error instanceof ApiClientError && [404, 409].includes(write.error.status)
+  const conflict =
+    write.error instanceof ApiClientError &&
+    [404, 409].includes(write.error.status) &&
+    write.error.code !== 'active_sequence_reviews'
   const change = (patch: Partial<SequencePlan>) => {
     setEdit({ ...edit, plan: { ...plan, ...patch }, dirty: true })
     if (!conflict && write.isError) write.reset()
@@ -200,7 +205,11 @@ function DraftWorkspace({ scope }: { scope: string }) {
     if (action === 'delete') {
       if (
         !original ||
-        !window.confirm('Delete the saved draft “' + original.name + '” and discard unsaved edits?')
+        !window.confirm(
+          'Delete the saved draft “' +
+            original.name +
+            '” including its review history and any unsaved edits?',
+        )
       )
         return
     } else if (issues.length) {
@@ -217,6 +226,7 @@ function DraftWorkspace({ scope }: { scope: string }) {
           disabled={busy}
           onClick={() => {
             if (!dirty || window.confirm('Discard unsaved changes?')) {
+              setReviewing(false)
               setEdit(null)
               setShowErrors(false)
               write.reset()
@@ -227,6 +237,15 @@ function DraftWorkspace({ scope }: { scope: string }) {
         </button>
         <div className="flex flex-wrap items-center gap-2">
           {original && (
+            <Button
+              variant={reviewing ? 'secondary' : 'primary'}
+              disabled={busy || dirty}
+              onClick={() => setReviewing(!reviewing)}
+            >
+              {reviewing ? 'Back to editor' : 'Review leads'}
+            </Button>
+          )}
+          {original && !reviewing && (
             <>
               <Button
                 aria-label="Delete draft"
@@ -246,13 +265,17 @@ function DraftWorkspace({ scope }: { scope: string }) {
               </Button>
             </>
           )}
-          <Button disabled={!dirty || !online || busy || conflict} onClick={() => submit('save')}>
-            {busy ? 'Working…' : 'Save draft'}
-          </Button>
+          {!reviewing && (
+            <Button disabled={!dirty || !online || busy || conflict} onClick={() => submit('save')}>
+              {busy ? 'Working…' : 'Save draft'}
+            </Button>
+          )}
         </div>
       </header>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold">{original ? 'Edit sequence' : 'New sequence'}</h1>
+        <h1 className="min-w-0 break-words text-xl font-semibold">
+          {reviewing ? original?.name : original ? 'Edit sequence' : 'New sequence'}
+        </h1>
         <span role="status" className="text-xs font-medium text-text-secondary">
           {!online
             ? 'Offline · reconnect to save'
@@ -264,13 +287,15 @@ function DraftWorkspace({ scope }: { scope: string }) {
         </span>
       </div>
       <p className="text-sm text-text-secondary">
-        Plan up to 12 steps. No leads will be enrolled and no messages will be sent. {help}
+        {reviewing
+          ? scope === 'demo'
+            ? 'Sample consent and delays only. Try Priya Nair. Reload to reset.'
+            : 'Times use estimated local hours for each lead. Refresh to check for replies and opt-outs.'
+          : 'Plan up to 12 steps. Save before selecting leads for manual review. ' + help}
       </p>
       {write.error && (
         <p role="alert" className="rounded-lg border border-danger p-3 text-sm text-danger">
-          {conflict
-            ? 'The saved draft changed or was deleted. Save a copy to keep your edits, or reopen the latest version from the list.'
-            : write.error.message}
+          {write.error.message} {conflict && 'Save a copy to keep your edits, or reopen the draft.'}
         </p>
       )}
       {showErrors && issues.length > 0 && (
@@ -283,30 +308,34 @@ function DraftWorkspace({ scope }: { scope: string }) {
           ))}
         </ul>
       )}
-      <div className="grid min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
-        <div className="min-w-0 space-y-4">
-          <label className="block text-sm font-medium">
-            Sequence name
-            <input
-              value={plan.name}
-              onChange={(e) => change({ name: e.target.value })}
+      {reviewing && original ? (
+        <SequenceReview draft={original} />
+      ) : (
+        <div className="grid min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
+          <div className="min-w-0 space-y-4">
+            <label className="block text-sm font-medium">
+              Sequence name
+              <input
+                value={plan.name}
+                onChange={(e) => change({ name: e.target.value })}
+                disabled={busy}
+                maxLength={120}
+                placeholder="e.g. Follow up after a quote"
+                className="mt-1.5 block min-h-11 w-full rounded-lg border border-border bg-surface px-3 text-base font-normal sm:text-sm"
+              />
+            </label>
+            <StepEditor
+              key={original?.id ?? 'new'}
+              steps={plan.steps}
               disabled={busy}
-              maxLength={120}
-              placeholder="e.g. Follow up after a quote"
-              className="mt-1.5 block min-h-11 w-full rounded-lg border border-border bg-surface px-3 text-base font-normal sm:text-sm"
+              onChange={(steps) => change({ steps })}
             />
-          </label>
-          <StepEditor
-            key={original?.id ?? 'new'}
-            steps={plan.steps}
-            disabled={busy}
-            onChange={(steps) => change({ steps })}
-          />
+          </div>
+          <aside className="min-w-0">
+            <SequencePreview steps={plan.steps} />
+          </aside>
         </div>
-        <aside className="min-w-0">
-          <SequencePreview steps={plan.steps} />
-        </aside>
-      </div>
+      )}
     </div>
   )
 }

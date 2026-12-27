@@ -65,3 +65,23 @@ export function planIssues(plan: SequencePlan) {
   })
   return issues
 }
+
+export type PlannedStep = Omit<SequenceStep, 'delayHours'> & { dueAt: string }
+export interface Recipient {
+  leadId: number
+  name: string
+  reasons: string[]
+  steps: PlannedStep[]
+}
+export interface Entry {
+  id: number
+  leadId: number
+  name: string
+  version: number
+  status: 'active' | 'completed' | 'stopped'
+  reason: string | null
+  stepIndex: number
+  stepCount: number
+  dueAt: string
+  step: PlannedStep | null
+}
