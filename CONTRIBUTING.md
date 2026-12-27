@@ -59,3 +59,14 @@ Prefer route modules under `src/routes/` over expanding `src/api.js`. Verify
 permission boundaries, failure paths and state preservation alongside the
 happy path. A successful CI result does not prove a provider connection or a
 physical device was tested; document those limits in the pull request.
+
+## Contribution licensing and branding
+
+The project is distributed under AGPL-3.0. Please identify third-party code
+and its licence in your pull request and confirm that you have permission
+to submit it. Maintainers should hold external code for owner review while
+the contributor agreement is pending. No agreement is signed by opening a PR.
+
+For use of the Outbound OS name or logo, white-label arrangements, or
+commercial licensing questions, contact hello@outboundos.space. This
+guidance grants no additional rights and does not change the project licence.
