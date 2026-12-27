@@ -37,3 +37,27 @@ test('analytics periods include today and distinguish 14 days from 30', () => {
   assert.equal(analyticsWindow({}, null, now).start, null);
   assert.equal(analyticsWindow({ days: 'garbage' }, 30, now).days, 30);
 });
+
+test('the first campaign checklist links to setup, import, drafting and review without a launch action', async () => {
+  const { firstCampaign } = await import('../web/src/lib/first-campaign.ts');
+  const input = { profile: false, emailVerified: 0, whatsappConfigured: 0, leads: 0 };
+  function target(snapshot) {
+    const plan = firstCampaign(snapshot);
+    return plan.steps[plan.next].to;
+  }
+  assert.equal(target(input), '/setup?step=business');
+  input.profile = true;
+  assert.equal(target(input), '/setup?step=channels');
+  input.emailVerified = 1;
+  assert.equal(target(input), '/import?setup=sources');
+  input.leads = 4;
+  assert.equal(target(input), '/campaigns?create=1');
+  assert.equal(target({ ...input, emailVerified: 0, whatsappConfigured: 1 }), '/campaigns?create=1');
+  input.latest = { id: 7, status: 'draft' };
+  assert.equal(target(input), '/campaigns?id=7');
+  assert.equal(firstCampaign(input).count, 4);
+  assert.equal(target({ ...input, emailVerified: 0 }), '/setup?step=channels');
+  for (const status of ['scheduled', 'running', 'paused', 'completed']) {
+    assert.equal(firstCampaign({ ...input, latest: { id: 7, status } }), null);
+  }
+});

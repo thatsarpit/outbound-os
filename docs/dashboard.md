@@ -40,3 +40,18 @@ The view uses GET /api/leads/{id}/score. It returns score, storedScore,
 replySpeed, engagementLevel and the list of factors without message text or
 contact details. Opening it leaves the saved score and campaign audience
 unchanged. Scores can differ as time passes before the next recalculation.
+
+## First campaign checklist
+
+On Overview, administrators can continue after setup. The checklist uses
+the saved business and sender identity, WhatsApp credential configuration
+or a verified email sender, the number of leads and the newest campaign
+draft. A connected form with no leads still needs an enquiry or a CSV import.
+
+Choose **Create draft** to open the campaign form. After saving, **Review
+draft** opens the newest draft in this workspace. Check the reply route,
+consent, audience, exclusions and message before launching. These links
+never start or schedule a campaign. Sender configuration does not prove
+delivery. The checklist disappears after a campaign leaves draft status.
+Use the close button to hide it earlier. Finish setup returns to Overview
+without hiding the checklist.
