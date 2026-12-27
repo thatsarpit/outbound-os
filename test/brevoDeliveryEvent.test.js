@@ -1,3 +1,4 @@
+import './workspaceBrevoEvents.test.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { brevoDeliveryTransition, brevoEventKind, brevoMessageId, normalizeBrevoEvent } from '../src/utils/brevoDeliveryEvent.js';

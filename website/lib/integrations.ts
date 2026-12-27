@@ -199,7 +199,7 @@ export const integrations: Integration[] = [
       'Email sending and reviewed marketing batches with a saved template, selected senders and an explicit country audience.',
     intro: [
       'Outbound OS can send through Brevo instead of a plain mailbox. Administrators choose countries, a saved template and senders, preview the exact audience, then explicitly launch each marketing batch. Restarts do not select new marketing recipients.',
-      'A configured Brevo webhook reports deliveries, bounces and unsubscribes. Secondary workspaces with email setup enabled support outbound sending only. Check opt-outs manually and set up a reply mailbox before outreach.',
+      'A configured Brevo webhook reports deliveries, bounces and unsubscribes. Secondary workspaces start with outbound sending. Operators can add a dedicated Brevo webhook and check the latest event in Integrations → Email. Check opt-outs manually and set up a reply mailbox before outreach.',
     ],
     connection: {
       method: 'Brevo API + webhook',

@@ -10,7 +10,22 @@ type Sender = {
   selected: boolean
 }
 
-export function WorkspaceBrevo({ refresh }: { refresh: () => void }) {
+export function WorkspaceBrevo({
+  refresh,
+  callback,
+}: {
+  refresh: () => void
+  callback?: { path: string; lastEvent: string | null }
+}) {
+  const [copyStatus, setCopyStatus] = useState('')
+  async function copyPath() {
+    try {
+      await navigator.clipboard.writeText(callback!.path)
+      setCopyStatus('Copied')
+    } catch {
+      setCopyStatus('Select the path to copy it manually.')
+    }
+  }
   const [key, setKey] = useState('')
   const [rows, setRows] = useState<Sender[]>([])
   const [busy, setBusy] = useState(false)
@@ -136,11 +151,31 @@ export function WorkspaceBrevo({ refresh }: { refresh: () => void }) {
         )}
       </form>
       {message && <p role="status">{message}</p>}
-      <p className="text-xs leading-5 text-text-secondary">
-        Sending only. Confirm replies reach a real mailbox, even if MX records exist. Connect an
-        inbox separately for reply detection. Brevo delivery, bounce and opt-out events are
-        unavailable here. Check suppressions manually before outreach.
-      </p>
+      <div className="space-y-2 rounded-md border border-border bg-surface-raised p-3 text-xs leading-5">
+        <h3 className="font-semibold">Delivery events</h3>
+        {callback ? (
+          <>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <code className="break-all select-all">{callback.path}</code>
+              <button type="button" className="underline" onClick={() => void copyPath()}>
+                Copy path
+              </button>
+            </div>
+            {copyStatus && <p role="status">{copyStatus}</p>}
+            <p>
+              {callback.lastEvent
+                ? 'Last event received ' + new Date(callback.lastEvent).toLocaleString()
+                : 'Waiting for the first event. Ask your operator to test the Brevo webhook.'}
+            </p>
+          </>
+        ) : (
+          <p>Sending only. Ask your operator to set up the Brevo webhook for this workspace.</p>
+        )}
+        <p className="text-text-secondary">
+          Check opt-outs manually until event delivery is verified. Connect a reply inbox
+          separately, even when MX records exist.
+        </p>
+      </div>
     </section>
   )
 }

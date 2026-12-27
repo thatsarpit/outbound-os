@@ -79,3 +79,37 @@ unmatched receipts and a provider-history backfill remain follow-up work.
 
 Payload contracts: [Brevo marketing webhooks](https://developers.brevo.com/docs/marketing-webhooks)
 and [transactional webhooks](https://developers.brevo.com/docs/transactional-webhooks).
+
+## Secondary workspaces
+
+This optional route supports one Brevo provider account per child, including
+its verified sender aliases. It does not enable marketing campaigns. Use a
+dedicated account and compare the sender ID with the intended provider before
+connecting. Never share the primary endpoint or its secret.
+
+1. In the gateway secret store set BREVO_WORKSPACE_ROUTES to a JSON object
+   keyed by the exact workspace slug. Each value has two properties, token
+   and signingKey. Generate separate random base64url values of at least
+   32 bytes per secret and per child. Routing uses only the existing private
+   origins from OUTBOUNDOS_WORKSPACES.
+2. In that child set BREVO_WORKSPACE_SIGNING_KEY to its signingKey and
+   BREVO_WORKSPACE_SENDER_ID to a verified local Brevo sender ID. Keep
+   clocks synchronised. Do not expose the child port.
+3. Configure Brevo to POST JSON to the gateway HTTPS origin followed by
+   /webhooks/brevo/ and the slug. Set the custom X-Brevo-Webhook-Secret
+   header to that workspace's token. Do not use URL secrets or query parameters.
+   See [Brevo webhook authentication](https://developers.brevo.com/docs/secured-webhooks).
+4. Verify a test event in Integrations → Email. Check a duplicate receipt,
+   an opt-out and a mismatched token using synthetic data before sending.
+   Receipt history does not prove every event type is subscribed. Check
+   deliveries, bounces, complaints and unsubscribes in the provider console.
+
+The gateway authenticates the provider header. It signs the method, path,
+timestamp and JSON bytes for the private hop. The child rejects requests
+outside five minutes and uses existing durable event IDs for duplicate
+deliveries. Requests over 1 MiB are rejected. A failed private handoff returns
+503 for retry. No email replies travel through this callback.
+
+To roll back, pause outreach, disable the provider webhook, remove only the
+corresponding routing entry and child settings, then reconcile outstanding
+suppressions before resuming. Retain receipt history.
