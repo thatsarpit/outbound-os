@@ -1,5 +1,18 @@
 # Dashboard layouts and reporting periods
 
+## Sender identity
+
+In Workspace setup → Your business, enter a business name and the name to use
+in introductions. Both are required to complete that step. Edit the sender
+later in Settings → Workspace → Default sender identity. Gender and job title
+are optional. A saved workspace name for the sender overrides AI_PERSONA_NAME.
+
+A sender name on an individual WhatsApp account takes priority. Templates
+that introduce a person need a name on the account or workspace. For email
+drafts that rely on a linked WhatsApp account, configure both the sender
+name and company on that account. The email signature is a separate field.
+Changing workspace setup does not rewrite any saved account or queued message.
+
 Overview and Analytics have layouts saved to your account in this server's database. Each page has its own layout. Signing into the same account on another device restores it. Clerk layouts are also scoped to the active organization. The public demo saves its sample layouts in the current browser only.
 
 Choose **Customize layout** below the headline metrics. Drag a widget's handle onto another widget body to reorder it, or use its up/down buttons with a keyboard or on a touch screen. Choose **Half width** or **Full width** for each widget; mobile screens always use one column. Use the visibility checkboxes to hide or show widgets.

@@ -266,6 +266,7 @@ function BusinessForm({ saved, onDone }: { saved: WorkspaceProfile; onDone: () =
   const timezones = useMemo(allTimezones, [])
   const form = {
     BUSINESS_NAME: saved.BUSINESS_NAME || '',
+    AI_PERSONA_NAME: saved.AI_PERSONA_NAME || '',
     BUSINESS_WEBSITE: saved.BUSINESS_WEBSITE || '',
     BUSINESS_TIMEZONE: saved.BUSINESS_TIMEZONE || browserTimezone(),
     DEFAULT_COUNTRY_CODE: saved.DEFAULT_COUNTRY_CODE || '',
@@ -305,6 +306,7 @@ function BusinessForm({ saved, onDone }: { saved: WorkspaceProfile; onDone: () =
     save.reset()
     const next: Record<string, string> = {}
     if (!form.BUSINESS_NAME.trim()) next.BUSINESS_NAME = 'Enter your business name.'
+    if (!form.AI_PERSONA_NAME.trim()) next.AI_PERSONA_NAME = 'Enter a sender name.'
     if (form.BUSINESS_WEBSITE && !/^https?:\/\//i.test(form.BUSINESS_WEBSITE.trim())) {
       next.BUSINESS_WEBSITE = 'Start with https://'
     }
@@ -331,6 +333,15 @@ function BusinessForm({ saved, onDone }: { saved: WorkspaceProfile; onDone: () =
           value={form.BUSINESS_NAME}
           onChange={(e) => set('BUSINESS_NAME')(e.target.value)}
           error={errors.BUSINESS_NAME}
+        />
+        <Input
+          label="Sender name"
+          required
+          maxLength={60}
+          value={form.AI_PERSONA_NAME}
+          onChange={(e) => set('AI_PERSONA_NAME')(e.target.value)}
+          error={errors.AI_PERSONA_NAME}
+          description="Used in introductions when a WhatsApp account has no sender name."
         />
         <label className="flex flex-col gap-1.5">
           <span className="text-[12px] font-medium text-text-secondary">Time zone</span>
@@ -366,6 +377,7 @@ function BusinessForm({ saved, onDone }: { saved: WorkspaceProfile; onDone: () =
         />
         <Input
           label="Home country calling code"
+          containerClassName="sm:col-span-2"
           description="Added to numbers typed without one. 1 = US, 44 = UK, 91 = India."
           inputMode="numeric"
           placeholder="e.g. 44"
