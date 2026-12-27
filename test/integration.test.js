@@ -5830,3 +5830,70 @@ test('the optional reply queue hands off first-touch replies and keeps other wor
     await db.user.deleteMany({ where: { id: { in: people.map(user => user.id) } } });
   }
 });
+
+test('admin deliverability reports count distinct outbound messages and isolate unlinked receipts without leaking contacts', async () => {
+  const { default: db } = await import('../src/utils/prismaClient.js');
+  const { signToken } = await import('../src/auth/rbac.js');
+  const endpoint = '/api/email/outcomes';
+  const users = await Promise.all(['admin', 'manager', 'agent', 'viewer'].map(role => db.user.create({ data: {
+    name: 'Delivery report', email: 'report-' + role + '@example.test', role, passwordHash: 'fixture',
+  } })));
+  const headers = users.map((user, i) => ({ Authorization: 'Bearer ' + signToken(user), 'X-Forwarded-For': '192.0.2.' + (180 + i) }));
+  const get = (query = '', auth = headers[0]) => request('GET', endpoint + query, { headers: auth });
+  const senders = [];
+  const recipient = 'private-recipient@example.test';
+  const lead = await db.lead.create({ data: { name: 'Outcome fixture', mobile: 'no-phone:outcome', email: recipient } });
+  const ago = days => new Date(Date.now() - days * 86400000);
+  try {
+    assert.equal((await get('', { 'X-Forwarded-For': '192.0.2.184' })).status, 401);
+    for (const header of headers.slice(1)) assert.equal((await get('', header)).status, 403);
+    for (const value of ['0', '31', '-7', '7&days=30', '7.0', '']) assert.equal((await get('?days=' + value)).status, 400);
+    for (const local of ['sales', 'updates']) {
+      const row = await db.emailAccount.create({ data: { email: local + '@Sample.TEST', name: 'Fixture',
+        smtpHost: 'mail.example.test', smtpUser: 'private-user', smtpPass: 'private-password' } });
+      senders.push(row.id);
+    }
+    const message = attrs => db.message.create({ data: { content: 'private message', direction: 'outbound',
+      channel: 'email', status: 'sent', sentAt: ago(1), emailAccountId: senders[0], leadId: lead.id, ...attrs } });
+    const a = await message({});
+    const b = await message({ status: 'permanently_failed' });
+    await message({ status: 'read', sentAt: ago(10) });
+    await message({ status: 'delivered', sentAt: ago(31) });
+    await message({ channel: 'whatsapp' });
+    await message({ direction: 'inbound' });
+    await message({ sentAt: null, status: 'queued' });
+    await message({ sentAt: ago(-1) });
+    const unmatchedBefore = (await get()).body.unmatched;
+    const receipts = [
+      [a.id, 'delivered'], [a.id, 'delivered'], [a.id, 'complaint'], [a.id, 'complaint'],
+      [a.id, 'unsubscribe'], [a.id, 'hard_bounce', 'ignored'], [b.id, 'hard_bounce'], [b.id, 'invalid'],
+      [b.id, 'delivered', 'unmatched'], [null, 'complaint', 'applied'], [null, 'delivered', 'ignored'],
+    ];
+    await db.emailDeliveryEvent.createMany({ data: receipts.map(([messageId, event, outcome = 'recorded'], i) => ({
+      recipient, messageId, event, outcome, emailAccountId: senders[1], eventKey: 'sender-outcome-' + i, receivedAt: ago(0.5),
+    })) });
+    const res = await get();
+    assert.equal(res.status, 200);
+    assert.match(res.headers['cache-control'], /no-store/);
+    assert.equal(res.body.days, 7);
+    assert.equal(Date.parse(res.body.to) - Date.parse(res.body.from), 7 * 86400000);
+    assert.equal(res.body.unmatched, unmatchedBefore + 2);
+    assert.doesNotMatch(JSON.stringify(res.body), /private-|private message|smtpPass|smtpUser|recipient|eventKey/);
+    const sender = (body, id) => body.senders.find(row => row.id === id);
+    assert.deepEqual(sender(res.body, senders[0]), {
+      id: senders[0], email: 'sales@Sample.TEST', domain: 'sample.test',
+      accepted: 2, delivered: 1, bounced: 1, complaints: 1, unsubscribed: 1,
+    });
+    assert.equal(sender(res.body, senders[1]).accepted, 0);
+    const month = (await get('?days=30')).body;
+    assert.equal(sender(month, senders[0]).accepted, 3);
+    assert.equal(sender(month, senders[0]).delivered, 2);
+    assert.equal((await db.lead.findUnique({ where: { id: lead.id } })).emailOptOut, false);
+    assert.equal(await db.message.count({ where: { leadId: lead.id } }), 8);
+  } finally {
+    await db.emailDeliveryEvent.deleteMany({ where: { eventKey: { startsWith: 'sender-outcome-' } } });
+    await db.lead.delete({ where: { id: lead.id } });
+    await db.emailAccount.deleteMany({ where: { id: { in: senders } } });
+    await db.user.deleteMany({ where: { id: { in: users.map(user => user.id) } } });
+  }
+});
