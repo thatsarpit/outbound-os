@@ -1,6 +1,6 @@
 {
   "name": "outbound-os",
-  "version": "1.0.0",
+  "version": "0.6.11",
   "description": "Self-hosted multichannel sales CRM for lead capture, outreach, conversations, and orders",
   "main": "src/index.js",
   "type": "module",
@@ -8,6 +8,7 @@
     "node": ">=24"
   },
   "scripts": {
+    "pretest": "node --test test/releaseVersion.test.js",
     "start": "node src/index.js",
     "dev": "node --watch src/index.js",
     "dashboard": "cd web && npm run dev",
