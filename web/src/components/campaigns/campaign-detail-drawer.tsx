@@ -1,3 +1,4 @@
+import { CampaignAnalytics } from './campaign-analytics'
 /** The campaign detail drawer. Extracted from campaigns.tsx. */
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -182,6 +183,8 @@ export function CampaignDetailDrawer({
             </div>
             <ProgressBar className="mt-1.5" value={deliveryRate} />
           </div>
+
+          <CampaignAnalytics campaign={campaign} key={campaign.id} />
 
           {canTestSend && (
             <Button
