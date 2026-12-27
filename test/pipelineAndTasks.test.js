@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { stalePipelineDays, pipelinePage, loadedPipelineLeads, nextPipelinePage } from '../web/src/lib/pipeline-data.ts';
+import { inboxStageOptions, stalePipelineDays, pipelinePage, loadedPipelineLeads, nextPipelinePage } from '../web/src/lib/pipeline-data.ts';
 import { taskDateInput, taskDueLabel, taskDuePreset } from '../web/src/lib/task-date.ts';
 import { workspaceWallTimeToUtc } from '../web/src/lib/mobile-workspace-time.ts';
 import { resolveCapabilityForPath, ROLE_PAGE_CAPABILITIES } from '../web/src/lib/role-shell.ts';
@@ -79,4 +79,12 @@ test('pipeline highlights open records after seven full days without an update',
   for (const value of [null, undefined, '', 'bad', '2030-12-01T13:00:00Z']) {
     assert.equal(age(value), null);
   }
+});
+
+test('inbox can advance conversations without reopening paused, closed or unavailable leads', () => {
+  const options = status => inboxStageOptions(status).map(stage => stage.key);
+  for (const status of ['new', 'contacted']) assert.deepEqual(options(status), ['replied', 'engaged', 'closed']);
+  assert.deepEqual(options('replied'), ['engaged', 'closed']);
+  assert.deepEqual(options('engaged'), ['closed']);
+  for (const status of ['paused', 'closed', 'wa_unavailable', 'wa_undelivered', 'unknown']) assert.deepEqual(options(status), []);
 });

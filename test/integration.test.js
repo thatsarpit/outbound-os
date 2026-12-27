@@ -6067,3 +6067,33 @@ test('research is manager-only, versioned and isolated from lead data and other 
   assert.equal(await db.leadResearch.count({ where: { leadId: lead.id } }), 0);
   assert.equal((await request('GET', url, { headers })).status, 404);
 });
+
+test('inbox lead edits protect concurrent stage and tag changes, consent and viewer access', async () => {
+  const { default: db } = await import('../src/utils/prismaClient.js');
+  const { signToken } = await import('../src/auth/rbac.js');
+  const users = await Promise.all(['agent', 'viewer'].map(role => db.user.create({ data: {
+    name: 'Context fixture', role, email: `context-${role}@example.test`, passwordHash: 'fixture',
+  } })));
+  const lead = await db.lead.create({ data: {
+    name: 'Inbox context fixture', mobile: 'no-phone:inbox-context', status: 'replied', tags: 'export, whatsapp_opted_out',
+  } });
+  const patch = (body, user = users[0]) => request('PATCH', `/api/leads/${lead.id}`, {
+    headers: { Authorization: `Bearer ${signToken(user)}`, 'X-Forwarded-For': '192.0.2.227' }, body,
+  });
+  try {
+    const edit = { expectedStatus: lead.status, expectedTags: lead.tags, status: 'engaged', tags: 'wholesale, whatsapp_opted_out' };
+    assert.equal((await patch(edit, users[1])).status, 403);
+    assert.equal((await patch({ ...edit, tags: 'wholesale' })).status, 400);
+    assert.equal((await patch({ ...edit, expectedTags: null })).status, 409);
+    assert.equal((await patch({ ...edit, expectedStatus: 'contacted' })).status, 409);
+    assert.equal((await patch(edit)).status, 200);
+    assert.equal((await patch({ ...edit, status: 'closed' })).status, 409);
+    const saved = await db.lead.findUnique({ where: { id: lead.id } });
+    assert.equal(saved.tags, edit.tags);
+    assert.equal(saved.status, 'engaged');
+    assert.equal(await db.message.count({ where: { leadId: lead.id } }), 0);
+  } finally {
+    await db.lead.delete({ where: { id: lead.id } });
+    await db.user.deleteMany({ where: { id: { in: users.map(user => user.id) } } });
+  }
+});

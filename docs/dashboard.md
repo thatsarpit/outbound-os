@@ -79,3 +79,12 @@ Search runs in the browser. Approval still covers every eligible recipient, even
 Pipeline highlights open leads once seven full 24-hour periods have passed since the last record update. An automated edit can reset the age. Check the lead’s history for the last customer conversation.
 
 Select **Only open leads with no update for 7+ days** to narrow the loaded cards. Each column keeps its full stage total and shows how many loaded cards match. Use **Load more leads** in a stage to check older pages, even if the current page has no matches. Closed leads stay hidden while the filter is on. Filtering leaves stages and outreach unchanged.
+
+
+## Edit a lead from Inbox
+
+Open the conversation’s **Lead details** on desktop or mobile. Under **Pipeline and tags**, choose **Edit**, separate tags with commas and select **Save changes**. Agents, managers and admins can edit leads they can access while online. Viewers can read the stage and tags. Use the consent controls in Leads for protected WhatsApp tags.
+
+From an active stage, you can move forward to **Replied**, **Engaged** or **Closed**. These stages stop automated follow-ups. Changing the stage leaves the conversation’s resolution and read state alone. Use the dedicated deal action to record revenue. Paused, closed and unavailable leads retain their stage in Inbox.
+
+If someone else changes the stage or tags while you edit, cancel and reopen the editor to review the latest values before saving.

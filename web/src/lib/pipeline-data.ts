@@ -65,3 +65,9 @@ export function stalePipelineDays(
   const days = Math.floor((now - Date.parse(lead.updatedAt)) / dayMs)
   return days >= PIPELINE_STALE_DAYS ? days : null
 }
+
+// Inbox edits can advance sales conversations without restarting automation.
+export function inboxStageOptions(status: string) {
+  const current = PIPELINE_STAGES.findIndex(stage => stage.key === status)
+  return current < 0 ? [] : PIPELINE_STAGES.slice(Math.max(current + 1, 2))
+}

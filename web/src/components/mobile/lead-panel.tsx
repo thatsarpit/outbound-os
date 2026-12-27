@@ -14,6 +14,7 @@ import { useWorkspaceTimezone } from '@/hooks/use-workspace-timezone'
 import { useAuthStore } from '@/stores/auth-store'
 import { useOnlineStatus } from '@/hooks/use-online-status'
 import { toast } from '@/stores/toast-store'
+import { LeadPipeline } from '@/components/inbox/lead-pipeline'
 import { LeadAssignment } from '@/components/inbox/lead-assignment'
 import { MobileError, mobileButton, mobileInput, mobileDueDate } from './mobile-shared'
 
@@ -125,10 +126,7 @@ export function MobileLeadPanel({
         {(data.company || data.country) && <p className="mt-1 text-sm text-text-secondary">
           {[data.company, data.country].filter(Boolean).join(' · ')}
         </p>}
-        <p className="mt-2 text-xs capitalize text-text-muted">
-          {data.status.replace(/_/g, ' ')}
-          {data.leadTier ? ` · ${data.leadTier.toLowerCase()}` : ''}
-        </p>
+        {data.leadTier && <p className="mt-2 text-xs capitalize text-text-muted">{data.leadTier.toLowerCase()}</p>}
         {data.websiteLeadLabel && <p className="mt-2 text-xs font-medium text-accent">
           {data.websiteLeadLabel}{data.websiteSourceName && ` · ${data.websiteSourceName}`}
         </p>}
@@ -164,6 +162,7 @@ export function MobileLeadPanel({
         </div>
       )}
       <section className="rounded-xl border border-border bg-surface p-4">
+        <div className="mb-4 border-b border-border pb-4"><LeadPipeline key={leadId} lead={data} /></div>
         <LeadAssignment
           leadId={leadId}
           member={data.assignedMember}
