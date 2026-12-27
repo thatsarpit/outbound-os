@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pipelinePage, loadedPipelineLeads, nextPipelinePage } from '../web/src/lib/pipeline-data.ts';
+import { inboxStageOptions, pipelinePage, loadedPipelineLeads, nextPipelinePage } from '../web/src/lib/pipeline-data.ts';
 import { taskDateInput, taskDueLabel } from '../web/src/lib/task-date.ts';
 import { workspaceWallTimeToUtc } from '../web/src/lib/mobile-workspace-time.ts';
 import { resolveCapabilityForPath, ROLE_PAGE_CAPABILITIES } from '../web/src/lib/role-shell.ts';
@@ -47,4 +47,12 @@ test('desktop and mobile tasks share readable lead access without opening settin
   for (const role of ['viewer', 'agent', 'manager', 'admin']) assert.ok(ROLE_PAGE_CAPABILITIES[role].includes(resolveCapabilityForPath('/tasks')));
   assert.ok(!ROLE_PAGE_CAPABILITIES.viewer.includes('page.settings'));
   assert.ok(!ROLE_PAGE_CAPABILITIES.agent.includes('page.team'));
+});
+
+test('inbox can advance conversations without reopening paused, closed or unavailable leads', () => {
+  const options = status => inboxStageOptions(status).map(stage => stage.key);
+  for (const status of ['new', 'contacted']) assert.deepEqual(options(status), ['replied', 'engaged', 'closed']);
+  assert.deepEqual(options('replied'), ['engaged', 'closed']);
+  assert.deepEqual(options('engaged'), ['closed']);
+  for (const status of ['paused', 'closed', 'wa_unavailable', 'wa_undelivered', 'unknown']) assert.deepEqual(options(status), []);
 });
