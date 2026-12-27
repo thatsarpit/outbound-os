@@ -1,3 +1,4 @@
+import { QuickReplies } from './quick-replies'
 import { useState } from 'react'
 import { ChevronDown, Clock, Loader2, Send } from 'lucide-react'
 import type { InboxChannel, InboxSenderAccount, MediaFile } from '@/api/types'
@@ -28,6 +29,7 @@ type ComposerBarProps = {
   onSenderAccountChange: (value: number | null) => void
   helperLabel?: string
   placeholder?: string
+  allowQuickReplies?: boolean
   disabled?: boolean
   sendDisabled?: boolean
   templates?: TemplatePickerOption[]
@@ -66,6 +68,7 @@ export function ComposerBar({
   onSenderAccountChange,
   helperLabel,
   placeholder,
+  allowQuickReplies = false,
   disabled = false,
   sendDisabled: externallyDisabled = false,
   templates = [],
@@ -115,6 +118,8 @@ export function ComposerBar({
           <ReplyChannelPicker value={channel} channels={onBrowserChat ? CONVERSATION_CHANNELS : CHANNEL_ORDER}
             disabled={disabled || uploading || sendPending}
             onChange={next => next === 'webchat' ? onBrowserChat?.() : onChannelChange(next)} />
+          <QuickReplies channel={channel} text={text} onChange={onTextChange}
+            allowed={allowQuickReplies && !disabled && !uploading && !sendPending} />
           <div className="flex items-center gap-2 text-[11px] text-text-muted">
             <span>{helperLabel || 'Enter to send \u00b7 Shift+Enter for a new line'}</span>
           </div>

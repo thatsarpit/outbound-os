@@ -285,6 +285,7 @@ export const integrations: Integration[] = [
       'Sign in with your own Telegram account',
       'Message leads by @username, phone number or peer ID',
       'Inbound replies threaded on the lead',
+      'Add a quick reply to a draft and edit it before sending',
       'Daily limits per account',
     ],
     steps: [

@@ -404,6 +404,8 @@ export function ConversationSurface({
             ? 'Write your reply…'
             : `Type the ${getChannel(composerChannel).label} reply…`
         }
+        allowQuickReplies={!!activeThread && !threadError && !replyDisabledReason &&
+          (composerChannel !== 'whatsapp' || canSendWhatsAppFreeText(activeThread))}
         sendDisabled={sendDisabled}
         disabled={replyPending || replyDisabledReason?.startsWith('Read-only')}
       />

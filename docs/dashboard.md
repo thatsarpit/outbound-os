@@ -95,3 +95,9 @@ If someone else changes the stage or tags while you edit, cancel and reopen the 
 Each stage counts recorded and missing deal values across its loaded cards before filtering. Select **Deal value → Missing** to find gaps or **Recorded** to inspect the saved amounts. The age filter can narrow either view. Use **Load more leads** to expand the review. Stage totals still cover all leads in that stage.
 
 A recorded zero counts as a value. Empty, negative and invalid amounts appear as missing. Imported leads can carry amounts in different currencies and the lead record has no currency field. Pipeline displays each amount as saved, without converting or adding values. Check the original source for the currency.
+
+## Add a quick reply
+
+In a Telegram, iMessage or WhatsApp conversation, open **Quick replies** beside the channel picker. Choose a greeting or a question about quantity, delivery or a call. Inbox adds the wording below your existing draft. Edit it, review the recipient and send when ready. Selecting a phrase alone never sends a message.
+
+The same four phrases are available on desktop and mobile to team members with reply access. WhatsApp requires an open free-text window. Outside that window, use an approved WhatsApp template. Email keeps its separate template picker.
