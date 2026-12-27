@@ -22,3 +22,9 @@ Open the conversation’s **Lead details** on desktop or mobile. Under **Pipelin
 From an active stage, you can move forward to **Replied**, **Engaged** or **Closed**. These stages stop automated follow-ups. Changing the stage leaves the conversation’s resolution and read state alone. Use the dedicated deal action to record revenue. Paused, closed and unavailable leads retain their stage in Inbox.
 
 If someone else changes the stage or tags while you edit, cancel and reopen the editor to review the latest values before saving.
+
+## Add a quick reply
+
+In a Telegram, iMessage or WhatsApp conversation, open **Quick replies** beside the channel picker. Choose a greeting or a question about quantity, delivery or a call. Inbox adds the wording below your existing draft. Edit it, review the recipient and send when ready. Selecting a phrase alone never sends a message.
+
+The same four phrases are available on desktop and mobile to team members with reply access. WhatsApp requires an open free-text window. Outside that window, use an approved WhatsApp template. Email keeps its separate template picker.
