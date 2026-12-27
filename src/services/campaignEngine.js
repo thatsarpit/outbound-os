@@ -327,7 +327,7 @@ export class CampaignEngine {
             const result = await this._sendChannel(campaign, context.lead, channel, body, subject, run, context.personalized);
             if (result.halt) {
               halted = true;
-              if (whatsappQuotaMessage(result.reason)) quotaBlocked = result;
+              if (whatsappQuotaMessage(result.reason) || result.reason === 'email_warmup_hold') quotaBlocked = result;
               break;
             }
             if (result.success) {
@@ -373,7 +373,7 @@ export class CampaignEngine {
         data: { status: unfinished || billingBlocked ? 'paused' : 'completed',
           completedAt: unfinished || billingBlocked ? null : new Date(),
           ...(billingBlocked ? { scheduleError: 'The provider rejected payment. Check the sending account balance before resuming.' } : {}),
-          ...(quotaBlocked ? { scheduleError: `${whatsappQuotaMessage(quotaBlocked.reason)} Resume the campaign when capacity is available.` } : {}) },
+          ...(quotaBlocked ? { scheduleError: `${whatsappQuotaMessage(quotaBlocked.reason) || 'Email warmup is on hold.'} Resume the campaign when capacity is available.` } : {}) },
       });
       if (terminal.count) await refreshCampaignMetrics(this.db, campaign.id);
     } catch (error) {
@@ -482,7 +482,7 @@ export class CampaignEngine {
       result = { success: false, reason: 'confirmation_unknown' };
     }
     const reason = result.reason || result.error || 'send_failed';
-    if (reason === OUTREACH_PAUSED || whatsappQuotaMessage(reason)) {
+    if (reason === OUTREACH_PAUSED || reason === 'email_warmup_hold' || whatsappQuotaMessage(reason)) {
       // A local denial made no provider request. Resume can try this channel
       // again without replaying any other channel already accepted.
       await this.db.message.updateMany({ where: { id: message.id, status: 'sending' },

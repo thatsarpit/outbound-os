@@ -38,8 +38,38 @@ const json = (body: unknown, status = 200) =>
     headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
   })
 
+const warmup = {
+  enabled: false,
+  initial: 5,
+  increment: 5,
+  ceiling: 25,
+  startHour: 9,
+  endHour: 17,
+  restDays: [0, 6],
+  startedAt: null,
+}
 export function handleEmailReceiptRequest(url: string, init?: RequestInit): Response | null {
   const path = new URL(url, location.origin)
+  if (path.pathname === '/api/email/warmup/1' && init?.method === 'PUT') {
+    Object.assign(warmup, JSON.parse(String(init.body)), { startedAt: new Date().toISOString() })
+    return json({ saved: true })
+  }
+  if (path.pathname === '/api/email/warmup')
+    return json({
+      available: true,
+      timezone: 'Europe/London',
+      senders: [
+        {
+          id: 1,
+          email: 'sales@acme.example',
+          dailyLimit: 50,
+          sentToday: 24,
+          limit: warmup.enabled ? Math.min(50, warmup.initial) : 50,
+          reason: warmup.enabled && warmup.initial <= 24 ? 'Warmup limit reached today.' : null,
+          plan: warmup,
+        },
+      ],
+    })
   if (path.pathname === '/api/email/outcomes' && (init?.method || 'GET') === 'GET') {
     const days = path.searchParams.get('days') === '30' ? 30 : 7
     const month = days === 30

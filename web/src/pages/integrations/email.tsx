@@ -1,3 +1,4 @@
+import { EmailWarmup } from '@/components/integrations/email-warmup'
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/api/client'
@@ -171,6 +172,7 @@ export default function EmailSection() {
         />
       </div>
 
+      {canConfigure && <EmailWarmup key={dashboardScope} />}
       {canConfigure && <SenderOutcomes key={dashboardScope} />}
       {canConfigure && <EmailVerificationPanel />}
       {canConfigure && <EmailReceipts key={dashboardScope} accounts={accounts} />}

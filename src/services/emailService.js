@@ -1,3 +1,4 @@
+import { loadWarmup, warmupCapacity } from './emailWarmup.js';
 import { isOutreachPaused, OUTREACH_PAUSED } from './outreachPause.js';
 import { recordQueueScan } from './queueHealth.js';
 import { createTransport } from 'nodemailer';
@@ -151,11 +152,21 @@ class EmailService {
     }
   }
 
-  async _reserveSendCapacity(accountId, { excludeMessageId = null } = {}) {
+  async _reserveSendCapacity(accountId, { excludeMessageId = null, automated = false } = {}) {
     return this._withCapacityLock(async () => {
       let account = await prisma.emailAccount.findUnique({ where: { id: accountId } });
       if (!account?.enabled) return { ok: false, error: 'Email account is disabled' };
       account = await this._resetAccountCounterIfNeeded(account);
+      let limit = account.dailyLimit;
+      if (automated) {
+        try {
+          const capacity = await warmupCapacity(prisma, account);
+          if (capacity.reason) return { ok: false, reason: 'email_warmup_hold', error: capacity.reason };
+          limit = capacity.limit;
+        } catch {
+          return { ok: false, reason: 'email_warmup_hold', error: 'Could not verify sender warmup.' };
+        }
+      }
       if (account.sentToday >= account.dailyLimit) {
         return { ok: false, error: 'Daily email limit reached' };
       }
@@ -166,9 +177,12 @@ class EmailService {
         return { ok: false, error: 'Brevo shared daily limit reached' };
       }
       const claimed = await prisma.emailAccount.updateMany({
-        where: { id: account.id, enabled: true, sentToday: { lt: account.dailyLimit } },
+        where: { id: account.id, enabled: true, sentToday: { lt: limit } },
         data: { sentToday: { increment: 1 } },
       });
+      if (claimed.count !== 1 && limit < account.dailyLimit) {
+        return { ok: false, reason: 'email_warmup_hold', error: 'Warmup capacity changed.' };
+      }
       if (claimed.count !== 1) return { ok: false, error: 'Daily email limit reached' };
       return { ok: true, account: { ...account, sentToday: account.sentToday + 1 } };
     });
@@ -431,6 +445,11 @@ class EmailService {
     if (!account) throw new Error('Brevo email account not found');
     if (account.provider !== 'brevo') throw new Error('Selected email account is not a Brevo sender');
     if (!account.enabled) throw new Error('Brevo email account is disabled');
+    // Marketing batches bypass per-message reservations. Block their writes
+    // while this sender has a ramp, including a previously prepared sendNow.
+    if (options.method === 'POST' && await loadWarmup(prisma, account.id)) {
+      throw new Error('Brevo marketing batches are unavailable during sender warmup.');
+    }
     return this._brevoRequest(account, path, options);
   }
 
@@ -569,8 +588,8 @@ class EmailService {
     }
     await emailVerification.assertRecipients(recipients);
 
-    const capacity = await this._reserveSendCapacity(account.id, { excludeMessageId: existingMessageId });
-    if (!capacity.ok) return { success: false, error: capacity.error };
+    const capacity = await this._reserveSendCapacity(account.id, { excludeMessageId: existingMessageId, automated });
+    if (!capacity.ok) return { success: false, error: capacity.error, ...(capacity.reason && { reason: capacity.reason }) };
     account = capacity.account;
 
     const fromName = account.senderName || account.name || account.email;
@@ -1395,6 +1414,13 @@ class EmailService {
           bcc: msg.emailBcc || undefined,
         });
 
+        if (result.reason === 'email_warmup_hold') {
+          await prisma.message.updateMany({
+            where: { id: msg.id, status: 'sending' },
+            data: { status: 'queued', scheduledAt: new Date(Date.now() + 15 * 60_000), providerStatusReason: result.reason },
+          });
+          continue;
+        }
         if (result.reason === OUTREACH_PAUSED) {
           await prisma.message.updateMany({
             where: { id: msg.id, status: 'sending' },
