@@ -1,8 +1,27 @@
 import express from 'express';
-import { requireRole } from '../auth/index.js';
+import { workspaceEmail } from './workspaceEmail.js';
+import db from '../utils/prismaClient.js';
+import { isOutreachPaused } from '../services/outreachPause.js';
+import { clerkClient, requireRole } from '../auth/index.js';
 import emailService from '../services/emailService.js';
 
 const router = express.Router();
+
+// The legacy SMTP form must respect the same rollout and key requirements.
+if (process.env.OUTBOUNDOS_WORKSPACE_ID) {
+  router.post(['/email/accounts', '/email/accounts/test-config'], requireRole('admin'), (req, res, next) => {
+    if (process.env.WORKSPACE_EMAIL_SETUP !== 'true' || (process.env.LEAD_SYNC_ENCRYPTION_KEY?.trim().length || 0) < 32) {
+      return res.status(503).json({ error: 'Ask your operator to enable workspace email setup and encryption.' });
+    }
+    if (req.body?.provider === 'brevo') return res.status(400).json({ error: 'Use verified Brevo sender discovery.' });
+    next();
+  });
+}
+
+router.use('/email/setup', workspaceEmail({
+  env: process.env, guard: requireRole, service: emailService, db,
+  userById: id => clerkClient.users.getUser(id), paused: isOutreachPaused,
+}));
 
 router.post('/email/accounts/:id/gmail-inbox', requireRole('admin'), async (req, res) => {
   const id = Number(req.params.id);

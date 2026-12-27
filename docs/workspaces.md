@@ -79,3 +79,30 @@ copied or changed to add or remove a workspace.
 The pilot uses separately configured CRM runtimes in one installation. Limits,
 backup coverage, and shared infrastructure still need review before offering
 this to hosted customers.
+
+## Outbound email in a secondary workspace
+
+On the private runtime only, set WORKSPACE_EMAIL_SETUP=true and configure
+a unique, securely backed up LEAD_SYNC_ENCRYPTION_KEY (32 or more random
+characters). Preserve an existing encryption key. Changing it without
+re-encrypting saved credentials makes those accounts unreadable. Restart
+the private service. Leave the primary configuration unchanged.
+
+As an administrator, open Integrations → Email. Paste the workspace's own
+Brevo API key into the password field, find verified senders and review
+the selected addresses and limits. The default is 25 per sender per day.
+The shared provider limit still applies. For SMTP choose Add SMTP account,
+then verify the credentials. Use Send test to my sign-in email to submit a
+real message to your verified login address. Check the inbox for receipt.
+Tests consume sending capacity. Brevo may require account approval.
+
+Use only opted-in recipients. No MX means replies may bounce. Set up a
+mailbox or forwarding first, check replies manually and connect an inbox
+for automatic reply detection. Forwarding alone does not import replies.
+Brevo delivery, bounce, complaint and unsubscribe callbacks are unavailable
+on this route. Reconcile suppressions before sending. Never reuse another
+workspace's callback URL. WhatsApp requires a separate operator connection.
+
+To roll back, disable the imported accounts, turn off WORKSPACE_EMAIL_SETUP
+and restart the private runtime. The switch controls setup and self-tests,
+not previously enabled senders. Keep the database and encryption key together.

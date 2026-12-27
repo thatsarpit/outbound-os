@@ -44,7 +44,7 @@ const STEPS = [
 ] as const
 
 type StepId = (typeof STEPS)[number]['id']
-const visibleSteps = workspaceBase ? STEPS.filter(step => step.id !== 'channels') : STEPS
+const visibleSteps = STEPS
 
 const OVERVIEW = '/overview?view=desktop'
 
@@ -470,7 +470,8 @@ function ChannelsStep({
   onBack: () => void
   onNext: () => void
 }) {
-  const connected = CHANNEL_CARDS.filter((c) => channels[c.id]).length
+  const cards = workspaceBase ? CHANNEL_CARDS.filter(card => ['email', 'whatsapp'].includes(card.id)) : CHANNEL_CARDS
+  const connected = cards.filter((c) => channels[c.id]).length
   const readiness = useQuery({
     queryKey: ['setup-channel-readiness'],
     queryFn: () => inboxApi.channelHealth(),
@@ -483,7 +484,7 @@ function ChannelsStep({
         Add at least one channel. Verify it in its settings before contacting leads.
       </p>
       <div className="grid gap-3 sm:grid-cols-2">
-        {CHANNEL_CARDS.map((card) => {
+        {cards.map((card) => {
           const Icon = card.icon
           const isConnected = channels[card.id]
           const health = readiness.data?.[card.id]

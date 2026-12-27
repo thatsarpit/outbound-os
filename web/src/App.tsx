@@ -214,7 +214,16 @@ const pageRoutes = () =>
   PAGE_ROUTES.map((r) => <Route key={r.path} path={r.path} element={r.element} />)
 
 function PrimaryChannel({ children }: { children: React.ReactNode }) {
+  const { pathname } = useLocation()
   if (!workspaceBase) return children
+  if (pathname.includes("/integrations/whatsapp")) return (
+    <section className="space-y-3 rounded-lg border border-border bg-surface p-5 text-sm">
+      <h2 className="font-semibold">Connect WhatsApp</h2>
+      <p>Your operator needs a dedicated callback for this workspace. Have your provider and phone number ID ready. Keep tokens private.</p>
+      <a className="mr-4 underline" href="mailto:hello@outboundos.space?subject=WhatsApp%20workspace%20connection">Request connection</a>
+      <a className="underline" href="https://outboundos.space/docs/whatsapp-cloud-api">Setup guide</a>
+    </section>
+  )
   return (
     <section className="space-y-4 rounded-lg border border-border bg-surface p-5">
       <h2 className="text-base font-semibold">Channel setup</h2>
@@ -232,7 +241,7 @@ const configurationRoutes = () => (
         <Route index element={<WhatsAppIntegrationPage />} />
         <Route path="configure" element={<WhatsAppSettingsPage />} />
       </Route>
-      <Route path="email" element={<PrimaryChannel><ChannelWorkspace channel="email" /></PrimaryChannel>}>
+      <Route path="email" element={<ChannelWorkspace channel="email" />}>
         <Route index element={<EmailIntegrationPage />} />
         <Route path="defaults" element={<EmailSettingsPage />} />
       </Route>
