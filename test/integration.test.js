@@ -5857,3 +5857,34 @@ test('the optional reply queue hands off first-touch replies and keeps other wor
     await db.user.deleteMany({ where: { id: { in: people.map(user => user.id) } } });
   }
 });
+
+test('manager score explanation is read-only, bounded and excludes contact data', async () => {
+  const { default: db } = await import('../src/utils/prismaClient.js');
+  const { default: scorer } = await import('../src/services/leadScorer.js');
+  const lead = await db.lead.create({ data: {
+    name: 'Example scoring fixture', company: 'Private company', email: 'score@example.test',
+    mobile: 'no-phone:score-explanation', score: 42, source: 'unique-score-fixture',
+  } });
+  const path = '/api/leads/' + lead.id + '/score';
+  const headers = { ...authHeader(), 'X-Forwarded-For': '192.0.2.191' };
+  try {
+    assert.equal((await request('GET', path, { headers: { 'X-Forwarded-For': '192.0.2.192' } })).status, 401);
+    const before = await db.systemConfig.findUnique({ where: { key: 'scoring.conversionWeights' } });
+    const result = await request('GET', path, { headers });
+    assert.equal(result.status, 200);
+    assert.equal(result.body.storedScore, 42);
+    assert.equal(result.body.score, 8);
+    assert.deepEqual(result.body.factors.map(item => item.points), [5, 3]);
+    assert.doesNotMatch(JSON.stringify(result.body), /Private company|score@example/);
+    assert.deepEqual(await db.systemConfig.findUnique({ where: { key: 'scoring.conversionWeights' } }), before);
+    assert.equal((await db.lead.findUnique({ where: { id: lead.id } })).score, 42);
+    await db.lead.update({ where: { id: lead.id }, data: { isOnWhatsApp: false } });
+    const penalty = (await request('GET', path, { headers })).body;
+    assert.equal(penalty.score, 0);
+    assert.equal(penalty.factors.reduce((sum, item) => sum + item.points, 0), 0);
+    assert.equal(await scorer.calculateScore(lead.id), penalty.score);
+  } finally {
+    await db.lead.delete({ where: { id: lead.id } });
+  }
+  assert.equal((await request('GET', path, { headers })).status, 404);
+});

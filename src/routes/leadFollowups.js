@@ -1,3 +1,4 @@
+import leadScorer from '../services/leadScorer.js';
 import { Router } from 'express';
 import prisma from '../utils/prismaClient.js';
 import { requireRole } from '../auth/index.js';
@@ -17,6 +18,17 @@ const handleError = (res, error) => {
   if (error.code === 'P2025' || error.code === 'P2003') return res.status(404).json({ error: 'Item not found for this lead' });
   res.status(500).json({ error: 'Could not complete the lead follow-up request' });
 };
+
+// The enclosing API has already applied partner and private sales restrictions.
+router.get('/leads/:id/score', requireRole('manager'), async (req, res) => {
+  try {
+    const result = await leadScorer.explain(Number(req.params.id));
+    if (!result) return res.status(404).json({ error: 'Lead not found' });
+    res.set('Cache-Control', 'private, no-store').json(result);
+  } catch {
+    res.status(500).json({ error: 'Unable to explain this score.' });
+  }
+});
 
 // ======================== NOTES ========================
 router.get('/leads/:id/notes', async (req, res) => {

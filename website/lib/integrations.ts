@@ -632,7 +632,7 @@ export const integrations: Integration[] = [
         { title: 'Import summary', body: 'Review created, merged and skipped rows' },
       ],
       checkpoint:
-        'Check the import summary and a sample of the resulting lead records before preparing any outreach.',
+        'Check the import summary and sample a few lead records. Managers can expand the score in a lead’s details to see how profile information and replies affect it.',
       boundary:
         'Importing does not send messages. Outreach is a separate campaign you review and start; WhatsApp templates are required outside the customer-service window.',
     },
