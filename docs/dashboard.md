@@ -14,3 +14,9 @@ Analytics offers 7-, 14- and 30-day reporting periods, including today. The date
 - Overview's pipeline remains the current pipeline across all time; its activity charts have their own selected period.
 
 Widget options include table view, CSV download and expansion. Layout backups are part of the normal SQLite database backup. This release adds a migration; normal Docker startup applies it, and source installs should run `npx prisma migrate deploy` before starting the API.
+
+## Review older pipeline cards
+
+Pipeline highlights open leads once seven full 24-hour periods have passed since the last record update. An automated edit can reset the age. Check the lead’s history for the last customer conversation.
+
+Select **Only open leads with no update for 7+ days** to narrow the loaded cards. Each column keeps its full stage total and shows how many loaded cards match. Use **Load more leads** in a stage to check older pages, even if the current page has no matches. Closed leads stay hidden while the filter is on. Filtering leaves stages and outreach unchanged.

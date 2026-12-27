@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pipelinePage, loadedPipelineLeads, nextPipelinePage } from '../web/src/lib/pipeline-data.ts';
+import { stalePipelineDays, pipelinePage, loadedPipelineLeads, nextPipelinePage } from '../web/src/lib/pipeline-data.ts';
 import { taskDateInput, taskDueLabel } from '../web/src/lib/task-date.ts';
 import { workspaceWallTimeToUtc } from '../web/src/lib/mobile-workspace-time.ts';
 import { resolveCapabilityForPath, ROLE_PAGE_CAPABILITIES } from '../web/src/lib/role-shell.ts';
@@ -47,4 +47,18 @@ test('desktop and mobile tasks share readable lead access without opening settin
   for (const role of ['viewer', 'agent', 'manager', 'admin']) assert.ok(ROLE_PAGE_CAPABILITIES[role].includes(resolveCapabilityForPath('/tasks')));
   assert.ok(!ROLE_PAGE_CAPABILITIES.viewer.includes('page.settings'));
   assert.ok(!ROLE_PAGE_CAPABILITIES.agent.includes('page.team'));
+});
+
+test('pipeline highlights open records after seven full days without an update', () => {
+  const now = Date.parse('2026-12-10T12:00:00Z');
+  const age = (updatedAt, status = 'new') => stalePipelineDays({ updatedAt, status }, now);
+  assert.equal(age('2026-12-03T12:00:00.001Z'), null);
+  for (const status of ['new', 'contacted', 'replied', 'engaged']) {
+    assert.equal(age('2026-12-03T17:30:00+05:30', status), 7);
+  }
+  assert.equal(age('2026-12-01T13:00:00Z'), 8);
+  assert.equal(age('2026-11-01T00:00:00Z', 'closed'), null);
+  for (const value of [null, undefined, '', 'bad', '2030-12-01T13:00:00Z']) {
+    assert.equal(age(value), null);
+  }
 });
