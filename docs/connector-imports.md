@@ -23,6 +23,33 @@ webhook sources remain data; review their field maps and cut over explicitly to
 the generic contract. Vendor-specific envelopes are no longer inferred. A
 source can still supply an explicit field map for its own payload.
 
+## Optional freshness tiers
+
+Set `WORKSPACE_IMPORT_TIERS=true` on an individual secondary runtime and restart
+it to assign tiers when creating new leads. This is off by default. The primary
+runtime ignores the switch. No database migration or backfill is required.
+
+CSV imports use the acquisition time from `consumed_at`, `lead date` or
+`consumed on date`. Structured imports use `consumedAt` and connectors use
+`acquiredAt`. Include the timezone in timestamps, for example
+`2026-12-01T12:00:00Z`. New contacts start with the following tiers.
+
+| Age at import | Tier |
+| --- | --- |
+| Under two hours | HOT |
+| Two hours to under seven days | WARM |
+| Seven days or more | COLD |
+| Missing or future acquisition date, including manually added leads | WARM |
+
+The import respects an existing tier and leaves matched contacts unchanged
+apart from the normal import updates. A tier grants no consent and sends
+nothing. It can affect priority and timing when follow-up automation runs,
+so review automation and sending hours before enabling it. The existing
+daily scoring job can still recalculate tiers.
+
+For rollback, set `WORKSPACE_IMPORT_TIERS=false` and restart the child.
+This stops future assignments during import and leaves saved tiers intact.
+
 ## Set up a source
 
 An admin can use **Integrations → Webhooks → Add Source**. Save the source key
