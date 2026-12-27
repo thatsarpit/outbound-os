@@ -48,8 +48,12 @@ class FollowupEngine {
         where: { ...stale, campaignId: { not: null }, channel: { notIn: ['whatsapp', 'imessage'] } },
         data: { status: 'unconfirmed', providerStatusReason: 'confirmation_unknown' },
       });
+      // Sequence steps belong to their enrollment, even when automation has
+      // since been turned off. The generic queue cannot revalidate its approval.
       const scheduledEmail = await prisma.message.updateMany({
-        where: { ...stale, channel: 'email', providerStatusReason: SCHEDULED_EMAIL_SUBMITTING },
+        where: { ...stale, channel: 'email', providerStatusReason: {
+          in: [SCHEDULED_EMAIL_SUBMITTING, 'sequence_preparing', 'sequence_submitting'],
+        } },
         data: { status: 'unconfirmed', providerStatusReason: 'confirmation_unknown' },
       });
       // WhatsApp rows can only be requeued when they have a preparation marker.

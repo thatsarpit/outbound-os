@@ -51,6 +51,8 @@ function request(method, urlPath, { body, headers = {} } = {}) {
       headers: { 'Content-Type': 'application/json', ...headers },
     };
 
+    // Node needs explicit framing for DELETE payloads such as draft version checks.
+    if (method === 'DELETE' && body) opts.headers['Content-Length'] = Buffer.byteLength(JSON.stringify(body));
     const req = http.request(opts, (res) => {
       const chunks = [];
       res.on('data', (c) => chunks.push(c));
@@ -5831,6 +5833,291 @@ test('the optional reply queue hands off first-touch replies and keeps other wor
   }
 });
 
+test('sequence drafts are manager-only, validate every step and reject stale writes without scheduling', async () => {
+  const { default: db } = await import('../src/utils/prismaClient.js');
+  const { signToken } = await import('../src/auth/rbac.js');
+  const users = await Promise.all(['admin', 'manager', 'agent', 'viewer'].map(role => db.user.create({ data: {
+    name: 'Sequence fixture', email: `sequence-${role}@example.test`, passwordHash: 'fixture', role,
+  } })));
+  const [admin, manager, agent, viewer] = users.map((user, index) => ({
+    Authorization: `Bearer ${signToken(user)}`, 'X-Forwarded-For': `192.0.2.${230 + index}`,
+  }));
+  const email = {
+    channel: 'email', delayHours: 0, subject: 'Hello {{ firstName }}', subjectB: '{{company}}',
+    body: '{{name}} in {{country}} asked about {{product}}.', templateName: '', language: 'en',
+  };
+  const whatsapp = {
+    channel: 'whatsapp', delayHours: 2160, subject: '', subjectB: '',
+    body: 'Hello {{name}}', templateName: 'sample_message_1', language: 'en_US',
+  };
+  const draft = { name: 'Sample sequence', steps: [email, whatsapp] };
+  const url = '/api/sequences';
+  const counts = () => Promise.all([db.message.count(), db.campaign.count(), db.sequenceDraft.count()]);
+  const beforeCounts = await counts();
+  try {
+    assert.equal((await request('GET', url, { headers: { 'X-Forwarded-For': '192.0.2.234' } })).status, 401);
+    const created = await request('POST', url, { headers: manager, body: draft });
+    assert.equal(created.status, 201);
+    assert.equal(created.body.version, 1);
+    assert.deepEqual(created.body.steps, draft.steps);
+    assert.ok(Date.parse(created.body.createdAt) && Date.parse(created.body.updatedAt));
+    const item = url + '/' + created.body.id;
+    const patch = { ...draft, version: 1, name: 'Sample sequence revised' };
+    for (const headers of [agent, viewer]) {
+      for (const [method, path, body] of [['GET', url], ['POST', url, draft], ['PATCH', item, patch], ['DELETE', item, { version: 1 }]]) {
+        assert.equal((await request(method, path, { headers, body })).status, 403, method + ' ' + path);
+      }
+    }
+    const invalid = [
+      { ...draft, name: ' ' }, { ...draft, name: 'a'.repeat(121) }, { ...draft, enroll: true },
+      { ...draft, steps: [] }, { ...draft, steps: Array(13).fill(email) },
+      ...[
+        null, { ...email, channel: 'sms' }, { ...email, delayHours: 0.5 }, { ...email, delayHours: -1 },
+        { ...email, delayHours: 2161 }, { ...email, delayHours: '2' }, { ...email, subject: '' },
+        { ...email, subjectB: 'a'.repeat(201) }, { ...email, subject: 'a\nb' }, { ...email, body: ' ' },
+        { ...email, body: 'a'.repeat(4001) }, { ...email, subjectB: '{{unknown}}' }, { ...email, send: true },
+        { ...whatsapp, templateName: '' }, { ...whatsapp, templateName: 'Invalid-name' },
+        { ...whatsapp, language: 'en-us' }, { ...whatsapp, body: '{{bad}}' }, { ...whatsapp, subjectB: null },
+      ].map(step => ({ ...draft, steps: [email, step] })),
+    ];
+    for (const body of invalid) {
+      assert.equal((await request('POST', url, { headers: admin, body })).status, 400);
+    }
+    const second = await request('POST', url, { headers: admin, body: { ...draft, name: 'Sample sequence second' } });
+    assert.equal(second.status, 201);
+    const list = await request('GET', url, { headers: manager });
+    assert.equal(list.status, 200);
+    assert.match(list.headers['cache-control'], /no-store/);
+    assert.deepEqual(list.body.drafts.slice(0, 2), [second.body, created.body]);
+    assert.equal((await request('PATCH', item, { headers: admin, body: draft })).status, 400);
+    assert.equal((await request('PATCH', item, { headers: admin, body: { ...patch, steps: [] } })).status, 400);
+    const edits = await Promise.all([manager, admin].map(headers => request('PATCH', item, { headers, body: patch })));
+    assert.deepEqual(edits.map(result => result.status).sort(), [200, 409]);
+    const saved = edits.find(result => result.status === 200).body;
+    assert.equal(saved.version, 2);
+    assert.equal(saved.name, patch.name);
+    assert.deepEqual(saved.steps, patch.steps);
+    assert.equal((await request('DELETE', item, { headers: manager, body: { version: 1 } })).status, 409);
+    assert.equal((await request('DELETE', item, { headers: manager, body: { version: '2' } })).status, 400);
+    assert.deepEqual((await request('DELETE', item, { headers: manager, body: { version: 2 } })).body, { ok: true });
+    assert.equal((await request('DELETE', item, { headers: manager, body: { version: 2 } })).status, 409);
+    assert.equal((await request('DELETE', url + '/' + second.body.id, { headers: admin, body: { version: 1 } })).status, 200);
+    assert.deepEqual(await counts(), beforeCounts);
+  } finally {
+    await db.sequenceDraft.deleteMany({ where: { name: { startsWith: draft.name } } });
+    await db.user.deleteMany({ where: { id: { in: users.map(user => user.id) } } });
+  }
+});
+
+async function withSequenceQueue(run) {
+  const { default: db } = await import('../src/utils/prismaClient.js');
+  const { signToken } = await import('../src/auth/rbac.js');
+  const users = await Promise.all(['admin', 'manager', 'agent', 'viewer'].map(role => db.user.create({ data: {
+    name: 'Queue reviewer', email: `sequence-queue-${role}@example.test`, passwordHash: 'fixture', role,
+  } })));
+  const [admin, manager, agent, viewer] = users.map((user, index) => ({
+    Authorization: `Bearer ${signToken(user)}`, 'X-Forwarded-For': `192.0.2.${235 + index}`,
+  }));
+  const plan = {
+    name: 'Manual review fixture',
+    steps: [
+      { channel: 'email', delayHours: 24, subject: 'Hello {{ firstName }}', subjectB: 'For {{company}}',
+        body: 'Your {{product}} enquiry', templateName: '', language: 'en' },
+      { channel: 'whatsapp', delayHours: 48, subject: '', subjectB: '',
+        body: 'Follow-up for {{name}}', templateName: 'sample_followup', language: 'en_US' },
+    ],
+  };
+  const draft = await db.sequenceDraft.create({ data: { name: plan.name, steps: JSON.stringify(plan.steps) } });
+  const base = '/api/sequences/' + draft.id;
+  const call = async (method, path, body, status = 200, headers = manager) => {
+    const res = await request(method, base + path, { headers, body });
+    assert.equal(res.status, status, `${method} ${path} returned ${res.status}: ${res.body?.error || ''}`);
+    return res.body;
+  };
+  const leads = [];
+  const add = async (overrides = {}) => {
+    const index = leads.length;
+    const lead = await db.lead.create({ data: {
+      name: `Casey Buyer ${index}`, company: 'Paper Studio', product: 'paper', country: 'USA', status: 'new',
+      email: `sequence-queue-${index}@example.test`, mobile: `120255501${10 + index}`,
+      emailMarketingConsent: true, emailMarketingConsentAt: new Date(), emailMarketingConsentSource: 'fixture',
+      tags: 'whatsapp_opt_in_attested', isOnWhatsApp: true, ...overrides,
+    } });
+    leads.push(lead.id);
+    return lead.id;
+  };
+  const deliveryCounts = () => Promise.all([db.campaign.count(), db.campaignLead.count(), db.message.count()]);
+  const before = await deliveryCounts();
+  try {
+    await run({ db, admin, agent, viewer, managerId: users[1].id, plan, draft, call, add });
+    assert.deepEqual(await deliveryCounts(), before, 'manual sequence review never creates campaigns or messages');
+  } finally {
+    await db.sequenceEnrollment.deleteMany({ where: { draftId: draft.id } });
+    await db.sequenceDraft.deleteMany({ where: { id: draft.id } });
+    await db.lead.deleteMany({ where: { id: { in: leads } } });
+    await db.user.deleteMany({ where: { id: { in: users.map(user => user.id) } } });
+  }
+}
+
+test('sequence queue requires a current manager review of the exact draft and eligible audience', () =>
+  withSequenceQueue(async ({ db, admin, agent, viewer, plan, draft, call, add }) => {
+    const eligible = await add();
+    const excluded = [
+      await add({ status: 'paused' }), await add({ emailOptOut: true }), await add({ tags: null }),
+      await add({ emailMarketingConsent: false, emailMarketingConsentAt: null, emailMarketingConsentSource: null }),
+    ];
+    const selection = { version: draft.version, leadIds: [eligible, ...excluded] };
+    for (const leadIds of [[], [eligible, eligible], [-1], Array.from({ length: 26 }, (_, i) => i + 1)]) {
+      await call('POST', '/preview', { ...selection, leadIds }, 400);
+    }
+    const preview = await call('POST', '/preview', selection);
+    assert.ok(preview.reviewToken);
+    assert.equal(preview.recipients.length, selection.leadIds.length);
+    const candidate = preview.recipients.find(row => row.leadId === eligible);
+    assert.deepEqual(candidate.reasons, []);
+    assert.equal(candidate.steps[0].subject, 'Hello Casey');
+    assert.equal(candidate.steps[0].subjectB, 'For Paper Studio');
+    assert.equal(candidate.steps[0].body, 'Your paper enquiry');
+    assert.equal(candidate.steps[1].body, 'Follow-up for Casey Buyer 0');
+    assert.ok(Date.parse(candidate.steps[1].dueAt) > Date.parse(candidate.steps[0].dueAt));
+    for (const id of excluded) assert.ok(preview.recipients.find(row => row.leadId === id).reasons.length);
+    const approval = { ...selection, reviewToken: preview.reviewToken };
+    for (const headers of [agent, viewer]) {
+      await call('POST', '/preview', selection, 403, headers);
+      await call('POST', '/enroll', approval, 403, headers);
+      await call('GET', '/queue', undefined, 403, headers);
+    }
+    await call('POST', '/enroll', selection, 409);
+    await call('POST', '/enroll', { ...approval, reviewToken: 'invalid' }, 409);
+    await call('POST', '/enroll', { ...approval, leadIds: [eligible] }, 409);
+    const blocked = { ...selection, leadIds: excluded };
+    const blockedPreview = await call('POST', '/preview', blocked);
+    await call('POST', '/enroll', { ...blocked, reviewToken: blockedPreview.reviewToken }, 409);
+    await db.lead.update({ where: { id: eligible }, data: { emailOptOut: true } });
+    await call('POST', '/enroll', approval, 409);
+    await db.lead.update({ where: { id: eligible }, data: { emailOptOut: false } });
+    // Even an eligible lead needs a fresh review when a rendered field changes.
+    const previousCopy = await call('POST', '/preview', selection);
+    await db.lead.update({ where: { id: eligible }, data: { product: 'card stock' } });
+    await call('POST', '/enroll', { ...selection, reviewToken: previousCopy.reviewToken }, 409);
+    const refreshed = await call('POST', '/preview', selection);
+    const revised = await call('PATCH', '', { ...plan, name: 'Revised review fixture', version: draft.version }, 200, admin);
+    const current = { ...selection, version: revised.version };
+    await call('POST', '/enroll', { ...current, reviewToken: refreshed.reviewToken }, 409);
+    assert.deepEqual((await call('GET', '/queue')).entries, []);
+    const review = await call('POST', '/preview', current);
+    const approved = { ...current, reviewToken: review.reviewToken };
+    assert.equal((await call('POST', '/enroll', approved, 201)).count, 1);
+    await call('POST', '/enroll', approved, 409);
+    const { entries } = await call('GET', '/queue', undefined, 200, admin);
+    assert.deepEqual(entries.map(entry => entry.leadId), [eligible]);
+    assert.equal(entries[0].step.body, 'Your card stock enquiry');
+    const [entry] = entries;
+    await call('PATCH', '', { ...plan, version: revised.version }, 409);
+    await call('DELETE', '', { version: revised.version }, 409);
+    const action = { version: entry.version, action: 'stop' };
+    for (const headers of [agent, viewer]) await call('POST', '/queue/' + entry.id, action, 403, headers);
+    assert.deepEqual(await call('POST', '/queue/' + entry.id, action), { ok: true });
+    assert.equal((await call('GET', '/queue')).entries[0].status, 'stopped');
+  }));
+
+test('sequence queue rejects early and stale reviews and stops on new replies, opt-outs, pauses and closures', () =>
+  withSequenceQueue(async ({ db, call, draft, add }) => {
+    const progress = await add();
+    const stops = [
+      { repliedAt: new Date() }, { emailOptOut: true }, { status: 'closed' }, { status: 'paused' },
+      { tags: 'whatsapp_opted_out' },
+    ];
+    const blocked = [];
+    for (const data of stops) blocked.push({ leadId: await add(), data });
+    const selection = { version: draft.version, leadIds: [progress, ...blocked.map(row => row.leadId)] };
+    const { reviewToken } = await call('POST', '/preview', selection);
+    assert.equal((await call('POST', '/enroll', { ...selection, reviewToken }, 201)).count, selection.leadIds.length);
+    const queue = async () => new Map((await call('GET', '/queue')).entries.map(entry => [entry.leadId, entry]));
+    const initial = await queue();
+    const first = initial.get(progress);
+    assert.equal(first.status, 'active');
+    assert.equal(first.stepIndex, 0);
+    assert.equal(first.stepCount, 2);
+    assert.equal(first.step.channel, 'email');
+    assert.ok(Date.parse(first.dueAt) > Date.now());
+    const review = (entry, status) => call('POST', '/queue/' + entry.id, { version: entry.version, action: 'review' }, status);
+    await review(first, 409);
+    // Move the clock for the enrolled rows only, leaving the rest of the test server untouched.
+    const makeDue = () => db.sequenceEnrollment.updateMany({
+      where: { draftId: draft.id, status: 'active' }, data: { dueAt: new Date(Date.now() - 60000) },
+    });
+    await makeDue();
+    for (const { leadId, data } of blocked) await db.lead.update({ where: { id: leadId }, data });
+    const afterChanges = await queue();
+    for (const { leadId } of blocked) {
+      const entry = afterChanges.get(leadId);
+      assert.equal(entry.status, 'stopped');
+      assert.ok(entry.reason);
+      await review(initial.get(leadId), 409);
+    }
+    assert.deepEqual(await review(first, 200), { ok: true });
+    const second = (await queue()).get(progress);
+    assert.equal(second.stepIndex, 1);
+    assert.equal(second.step.channel, 'whatsapp');
+    assert.ok(second.version > first.version);
+    assert.ok(Date.parse(second.dueAt) > Date.now());
+    await review(second, 409);
+    await makeDue();
+    await review(first, 409);
+    await review(second, 200);
+    const completed = (await queue()).get(progress);
+    assert.equal(completed.status, 'completed');
+    assert.equal(completed.step, null);
+    await review(completed, 409);
+  }));
+
+test('sequence queue approval belongs to the reviewer and sync permanently records personalization changes without logging contacts', () =>
+  withSequenceQueue(async ({ db, admin, agent, viewer, managerId, call, draft, add }) => {
+    const leadId = await add({ product: 'linen samples' });
+    const selection = { version: draft.version, leadIds: [leadId] };
+    const service = { ...authHeader(), 'X-Forwarded-For': '192.0.2.240' };
+    await call('POST', '/preview', selection, 403, service);
+    const { reviewToken } = await call('POST', '/preview', selection);
+    const approval = { ...selection, reviewToken };
+    await call('POST', '/enroll', approval, 409, admin);
+    assert.deepEqual((await call('GET', '/queue')).entries, []);
+    assert.equal((await call('POST', '/enroll', approval, 201)).count, 1);
+    const [entry] = (await call('GET', '/queue')).entries;
+    const stored = () => db.sequenceEnrollment.findUniqueOrThrow({ where: { id: entry.id } });
+    const setProduct = product => db.lead.update({ where: { id: leadId }, data: { product } });
+    await setProduct('silk samples');
+    for (const headers of [agent, viewer, service]) await call('POST', '/queue/sync', {}, 403, headers);
+    assert.equal((await call('GET', '/queue')).entries[0].status, 'stopped');
+    assert.equal((await stored()).status, 'active', 'viewing the queue must not write a stop');
+    const [stopped] = (await call('POST', '/queue/sync', {})).entries;
+    assert.equal(stopped.status, 'stopped');
+    assert.match(stopped.reason, /changed/i);
+    assert.ok(stopped.version > entry.version);
+    await setProduct('linen samples');
+    assert.equal((await stored()).status, 'stopped');
+    const [again] = (await call('POST', '/queue/sync', {})).entries;
+    assert.equal(again.status, 'stopped');
+    assert.equal(again.step, null);
+    assert.equal(again.version, stopped.version, 'refreshing a stopped entry is idempotent');
+
+    const events = (await db.activityLog.findMany({
+      where: { type: 'sequence_review' }, orderBy: { id: 'asc' },
+    })).filter(row => JSON.parse(row.meta).draftId === draft.id);
+    assert.equal(events.length, 2, 'only the successful approval and first persisted stop are logged');
+    assert.match(events[0].message, /approved/i);
+    assert.match(events[1].message, /stopped/i);
+    const [approvedMeta, stoppedMeta] = events.map(row => JSON.parse(row.meta));
+    assert.equal(approvedMeta.actorId, managerId);
+    assert.equal(stoppedMeta.actorId, managerId);
+    assert.deepEqual(approvedMeta.leadIds, [leadId]);
+    assert.equal(stoppedMeta.entryId, entry.id);
+    assert.equal(stoppedMeta.leadId, leadId);
+    const audit = JSON.stringify(events);
+    assert.doesNotMatch(audit, /Casey|Paper Studio|linen samples|silk samples|@example\.test|12025550110/i);
+    assert.ok(!audit.includes(reviewToken));
+  }));
+
 test('admin deliverability reports count distinct outbound messages and isolate unlinked receipts without leaking contacts', async () => {
   const { default: db } = await import('../src/utils/prismaClient.js');
   const { signToken } = await import('../src/auth/rbac.js');
@@ -6175,5 +6462,182 @@ test('sender warmup is admin-only and campaign preflight observes consent, verif
       await db.emailVerification.deleteMany({ where: { email: lead.email } });
       await db.campaign.delete({ where: { id: campaign.id } });
       await db.user.deleteMany({ where: { id: { in: users.map(user => user.id) } } });
+    }
+  }));
+
+test('automated sequence binds approval, checks the final recipient and advances only confirmed submissions', () =>
+  withSequenceQueue(async ({ db, agent, admin, managerId, draft, call, add }) => {
+    const { SequenceDelivery } = await import('../src/services/sequenceDelivery.js');
+    const env = {
+      OUTBOUNDOS_REVENUE_TOOLS: 'true', OUTBOUNDOS_WORKSPACE_ID: 'development-sales',
+      OUTBOUNDOS_VERIFIED_EMAIL_DOMAINS: 'example.test', OUTBOUNDOS_POSTAL_ADDRESS: '12 Sample Street',
+      OUTBOUNDOS_UNSUBSCRIBE_URL: 'https://example.test/unsubscribe',
+    };
+    const prior = Object.fromEntries(Object.keys(env).map(k => [k, process.env[k]]));
+    Object.assign(process.env, env);
+    const account = await db.emailAccount.create({ data: {
+      name: 'Sales', email: 'sequence-sender@example.test', smtpHost: 'smtp.example.test',
+      smtpUser: 'fixture', smtpPass: 'fixture', enabled: true, status: 'verified',
+    } });
+    const wa = await db.whatsAppAccount.create({ data: {
+      name: 'Sales', cloudApiToken: 'fixture', cloudApiPhoneId: '1234', enabled: true,
+    } });
+    const ids = [];
+    try {
+      process.env.OUTBOUNDOS_WORKSPACE_ID = 'primary';
+      assert.deepEqual(await call('GET', '/delivery'), { enabled: false });
+      await call('POST', '/delivery/preview', { version: 1 }, 403);
+      Object.assign(process.env, env);
+      await call('GET', '/delivery', undefined, 403, agent);
+      assert.equal((await call('GET', '/delivery')).enabled, true);
+      let clock = Date.parse('2030-01-07T16:00Z');
+      let open = true;
+      const now = () => new Date(clock);
+      const provider = { listApprovedTemplates: async () => ({ ok: true, templates: [{
+        name: 'sample_followup', language: 'en_US', category: 'MARKETING', body: 'Follow-up for {{1}}',
+        bodyVariables: ['1'], manualSupported: true,
+      }] }) };
+      for (let i = 0; i < 6; i++) ids.push(await add());
+      const [first, replied, stopped, uncertain, optedOut, held] = ids;
+      const sent = [];
+      let hold = true;
+      const email = { sendEmail: async ({ leadId, beforeSubmit }) => {
+        if (leadId === held && hold) return { success: false, reason: 'email_warmup_hold' };
+        const lead = await db.lead.findUnique({ where: { id: leadId } });
+        if (leadId === optedOut) await db.lead.update({ where: { id: leadId }, data: { emailOptOut: true } });
+        if (!await beforeSubmit(account, lead)) return { success: false };
+        sent.push(leadId);
+        if (leadId === uncertain) throw new Error('lost response');
+        return { success: true, messageId: '<sample-' + leadId + '@example.test>' };
+      } };
+      const whatsapp = { sendCampaignTemplate: async (phone, name, params, senderId, options) => {
+        if (!await options.beforeSubmit(senderId)) return { success: false };
+        sent.push(params[0]);
+        return { success: true, waMessageId: 'wa-' + phone };
+      } };
+      const options = { db, email, provider, whatsapp, businessHours: () => open, now, reconcile: async () => {} };
+      const worker = new SequenceDelivery(options);
+      const input = { version: 1, leadIds: ids, variant: 'B', emailId: account.id, whatsappId: wa.id };
+      const review = (row, actor = managerId) => worker.review(draft.id, actor, row, true);
+      const preview = await worker.review(draft.id, managerId, input);
+      assert.equal(preview.recipients[0].steps[0].subject, 'For Paper Studio');
+      assert.match(preview.recipients[0].steps[0].body, /12 Sample Street/);
+      assert.equal(preview.recipients[0].steps[1].body, 'Follow-up for Casey Buyer 0');
+      const approval = { ...input, reviewToken: preview.reviewToken };
+      await assert.rejects(review(approval, 'other'), /changed/);
+      await assert.rejects(review({ ...approval, variant: 'A' }), /changed/);
+      await assert.rejects(review({ ...approval, leadIds: [first] }), /changed/);
+      assert.equal((await review(approval)).count, ids.length);
+      await assert.rejects(review(approval), /already/);
+      const duplicate = await add({email:'SEQUENCE-QUEUE-0@example.test'});
+      await assert.rejects(worker.review(draft.id,managerId,{...input,leadIds:[duplicate]}),/duplicate destinations/);
+      const entries = () => db.sequenceEnrollment.findMany({ where: { draftId: draft.id }, orderBy: { id: 'asc' } });
+      const item = (await entries())[2];
+      assert.equal(item.leadId, stopped);
+      await call('POST', '/delivery/' + item.id + '/stop', { version: item.version }, 403, agent);
+      await call('POST', '/delivery/' + item.id + '/stop', { version: item.version }, 200, admin);
+      await call('POST', '/delivery/' + item.id + '/stop', { version: item.version }, 409);
+      await call('DELETE', '', { version: 1 }, 409);
+      assert.deepEqual((await call('GET', '/queue')).entries, []);
+      await worker.tick();
+      clock += 86400000;
+      open = false;
+      await worker.tick();
+      assert.equal(sent.length, 0);
+      open = true;
+      await Promise.all([worker.tick(), new SequenceDelivery(options).tick()]);
+      assert.deepEqual(sent.sort((a,b) => a-b), [first, replied, uncertain]);
+      assert.deepEqual((await entries()).map(r => r.status),
+        ['scheduled', 'scheduled', 'stopped', 'uncertain', 'stopped', 'scheduled']);
+      await db.lead.update({ where: { id: replied }, data: { repliedAt: now() } });
+      hold = false;
+      clock += 900000;
+      await worker.tick();
+      assert.equal(sent.at(-1), held);
+      await db.lead.update({ where: { id: held }, data: { emailStatus: 'bounced' } });
+      clock += 172800000;
+      await worker.tick();
+      await worker.tick();
+      assert.deepEqual(sent, [first, replied, uncertain, held, 'Casey Buyer 0']);
+      await db.message.updateMany({ where: { leadId: first, channel: 'whatsapp' }, data: { status: 'delivered' } });
+      const report = await call('GET', '/delivery');
+      assert.deepEqual(report.stats.map(s => [s.accepted,s.delivered,s.replied]), [[3,0,1],[1,1,0]]);
+      assert.equal('deliveryConfig' in report.entries[0], false);
+      assert.deepEqual((await entries()).map(r => r.status),
+        ['completed', 'stopped', 'stopped', 'uncertain', 'stopped', 'stopped']);
+    } finally {
+      for (const [key, value] of Object.entries(prior)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+      await db.message.deleteMany({ where: { leadId: { in: ids } } });
+      await db.emailAccount.delete({ where: { id: account.id } });
+      await db.whatsAppAccount.delete({ where: { id: wa.id } });
+    }
+  }));
+
+test('startup holds interrupted sequence emails outside the generic retry queue even when delivery is disabled', async t =>
+  withDeliveryFixture(async ({ prisma, createMessage }) => {
+    const { default: followup } = await import('../src/services/followup.js');
+    const { default: imessage } = await import('../src/services/imessage.js');
+    t.mock.method(imessage, 'recoverStuckMessages', async () => ({ count: 0, requeued: 0 }));
+    const rows = [];
+    for (const providerStatusReason of ['sequence_preparing', 'sequence_submitting', null]) {
+      rows.push(await createMessage({
+        status: 'sending', providerStatusReason, providerCampaignId: null, sentAt: null,
+        scheduledAt: new Date(0), updatedAt: new Date(0),
+      }));
+    }
+    await followup.recoverStuckMessages();
+    await followup.recoverStuckMessages();
+    const recovered = await prisma.message.findMany({
+      where: { id: { in: rows.map(row => row.id) } }, orderBy: { id: 'asc' },
+      select: { status: true, providerStatusReason: true },
+    });
+    assert.deepEqual(recovered.map(row => row.status), ['unconfirmed', 'unconfirmed', 'queued']);
+    assert.ok(recovered.slice(0, 2).every(row => row.providerStatusReason === 'confirmation_unknown'));
+  }));
+
+test('email-only delivery routes bind the reviewer and submit the approved email through the SMTP adapter once', async t =>
+  withSequenceQueue(async ({db, draft, plan, call, add, admin}) => {
+    const { default: email } = await import('../src/services/emailService.js');
+    const { SequenceDelivery } = await import('../src/services/sequenceDelivery.js');
+    const original = process.env;
+    const leadId = await add();
+    const sender = await db.emailAccount.create({data:{
+      email:'example-sales@example.test', name:'Sample', enabled:true, status:'verified',
+      smtpHost:'smtp.example.test',smtpUser:'example-sales@example.test',smtpPass:'fixture',
+    }});
+    try {
+      process.env = { ...original, OUTBOUNDOS_REVENUE_TOOLS:'true', OUTBOUNDOS_WORKSPACE_ID:'sample',
+        OUTBOUNDOS_VERIFIED_EMAIL_DOMAINS:'example.test', OUTBOUNDOS_POSTAL_ADDRESS:'Sample Road',
+        OUTBOUNDOS_UNSUBSCRIBE_URL:'https://example.test/leave', OUTBOUNDOS_UNSUBSCRIBE_ORIGIN:'https://example.test',
+        OUTBOUNDOS_UNSUBSCRIBE_SECRET:crypto.randomBytes(32).toString('hex') };
+      const submitted = [];
+      t.mock.method(email,'_getTransport',() => ({sendMail:async options=>{
+        submitted.push(options);
+        return { messageId:'<accepted@example.test>' };
+      }}));
+      const row = await call('PATCH','',{...plan,steps:[plan.steps[0]],version:1});
+      const selection = {leadIds:[leadId],emailId:sender.id,variant:'A',version:row.version};
+      const review = await call('POST','/delivery/preview',selection);
+      const approved = {...selection,reviewToken:review.reviewToken};
+      await call('POST','/delivery/approve',approved,409,admin);
+      await call('POST','/delivery/approve',approved);
+      assert.equal(submitted.length,0);
+      const worker = new SequenceDelivery({db,email,businessHours:()=>true,now:()=>new Date('2050-01-10T16:00Z')});
+      await worker.tick();
+      await worker.tick();
+      assert.equal(submitted.length,1);
+      assert.equal(submitted[0].text,review.recipients[0].steps[0].body);
+      assert.equal(submitted[0].subject,review.recipients[0].steps[0].subject);
+      assert.equal(submitted[0].headers['List-Unsubscribe-Post'],'List-Unsubscribe=One-Click');
+      assert.equal((await worker.list(draft.id)).entries[0].status,'completed');
+      assert.equal(await db.message.count({where:{leadId,status:'sent'}}),1);
+    } finally {
+      process.env = original;
+      await db.message.deleteMany({where:{leadId}});
+      await db.lead.update({where:{id:leadId},data:{assignedEmailAccountId:null}});
+      await db.emailAccount.delete({where:{id:sender.id}});
     }
   }));

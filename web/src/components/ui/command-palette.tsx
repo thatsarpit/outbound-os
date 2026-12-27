@@ -214,12 +214,24 @@ export function CommandPalette({
       })
     if (hasCapability('page.campaigns')) {
       list.push({
+        id: 'action:sequences',
+        label: 'Sequence drafts',
+        hint: 'Plan email and WhatsApp steps',
+        group: 'Actions',
+        icon: Megaphone,
+        keywords: ['new sequence', 'follow-up plan'],
+        run: () => {
+          navigate('/campaigns?view=sequences')
+          onClose()
+        },
+      })
+      list.push({
         id: 'action:new-campaign',
         label: 'Prepare campaign',
         hint: 'Choose a channel, sender and audience before launch',
         group: 'Actions',
         icon: Megaphone,
-        keywords: ['create campaign', 'new sequence'],
+        keywords: ['create campaign'],
         run: () => {
           if (onCreateCampaign) onCreateCampaign()
           else navigate('/campaigns?create=1')
