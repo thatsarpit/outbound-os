@@ -1,3 +1,6 @@
+import { openBrevo } from '../src/utils/brevoCredential.js';
+import { encrypt, decrypt } from '../src/utils/mailPassword.js';
+import { maintainBrevoKeys } from '../src/services/brevoCredentialMigration.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -16,6 +19,15 @@ test('secondary email discovery, import and self-test stay within the selected r
     sqlite.exec(readFileSync(join('prisma/migrations', folder, 'migration.sql'), 'utf8'));
   }
   sqlite.close();
+  const previous = { ...process.env };
+  t.after(() => {
+    for (const k of ['DATABASE_URL', 'LEAD_SYNC_ENCRYPTION_KEY', 'OUTBOUNDOS_WORKSPACE_ID', 'BREVO_CREDENTIAL_KEY', 'NEXT_BREVO_CREDENTIAL_KEY']) {
+      if (previous[k] === undefined) delete process.env[k];
+      else process.env[k] = previous[k];
+    }
+  });
+  process.env.OUTBOUNDOS_WORKSPACE_ID = 'studio';
+  delete process.env.BREVO_CREDENTIAL_KEY;
   process.env.DATABASE_URL = 'file:' + path;
   process.env.LEAD_SYNC_ENCRYPTION_KEY = 'test-only-workspace-encryption-material';
   const { default: db } = await import('../src/utils/prismaClient.js');
@@ -78,7 +90,19 @@ test('secondary email discovery, import and self-test stay within the selected r
   assert.equal((await post(route, { key, selection })).status, 400);
   const saved = await db.emailAccount.findMany({ orderBy: { id: 'asc' } });
   assert.deepEqual(saved.map(a => a.dailyLimit), [20, 21, 22, 23]);
-  assert.ok(saved.every(a => a.smtpPass.startsWith('enc:v1:') && !a.imapPass));
+  assert.ok(saved.every(a => !a.smtpPass && !a.imapPass && !a.brevoCredential));
+  const records = await db.brevoCredential.findMany({ orderBy: { senderId: 'asc' } });
+  assert.equal(records.length, 4);
+  const first = records[0];
+  assert.equal(openBrevo(first.senderId, first.sealedKey), key);
+  assert.throws(() => openBrevo(first.senderId + 1, first.sealedKey));
+  assert.throws(() => openBrevo(first.senderId, first.sealedKey, { ...process.env, OUTBOUNDOS_WORKSPACE_ID: 'other' }));
+  assert.throws(() => openBrevo(first.senderId, first.sealedKey.slice(0, -1)));
+  assert.equal(await service._brevoKey(saved[0]), key);
+  const groups = await service.getBrevoAccountGroups(saved.map(a => a.id));
+  assert.ok(groups.get(first.senderId));
+  assert.equal(new Set(groups.values()).size, 1);
+  await assert.rejects(service.updateAccount(first.senderId, { smtpPass: 'replacement' }));
   const visible = await service.listAccounts();
   assert.ok(visible.every(a => !('smtpPass' in a) && !('imapPass' in a)));
   assert.ok(!JSON.stringify([saved, visible, preview, await db.activityLog.findMany()]).includes(key));
@@ -89,4 +113,31 @@ test('secondary email discovery, import and self-test stay within the selected r
   assert.equal((await post('/studio/test', body)).status, 200);
   assert.deepEqual(submitted.map(mail => mail.to), [[{ email: 'me@alpha.test' }]]);
   assert.equal((await db.emailAccount.findFirst({ where: { id: body.id } })).sentToday, 1);
+
+  const optionsForMigration = { workspace: 'studio' };
+  const legacy = await db.emailAccount.create({ data: { name: 'legacy', email: 'old@alpha.test',
+    provider: 'brevo', smtpHost: 'api.brevo.com', smtpUser: 'legacy', smtpPass: encrypt(key), imapPass: encrypt(key) } });
+  const mailbox = await db.emailAccount.create({ data: { name: 'mailbox', email: 'box@alpha.test',
+    provider: 'brevo', smtpHost: 'api.brevo.com', smtpUser: 'box', smtpPass: encrypt(key),
+    imapHost: 'mail.alpha.test', imapPass: encrypt(key) } });
+  await assert.rejects(maintainBrevoKeys(db, { workspace: 'primary', apply: true }));
+  await assert.rejects(maintainBrevoKeys(db, { ...optionsForMigration, apply: true }));
+  assert.equal(await db.brevoCredential.count(), 4);
+  await db.emailAccount.update({ where: { id: mailbox.id }, data: { imapPass: encrypt('mailbox-only') } });
+  assert.equal((await maintainBrevoKeys(db, optionsForMigration)).migrated, 2);
+  assert.equal(await db.brevoCredential.count(), 4);
+  assert.equal((await maintainBrevoKeys(db, { ...optionsForMigration, apply: true })).migrated, 2);
+  assert.equal((await maintainBrevoKeys(db, optionsForMigration)).unchanged, 6);
+  const old = await db.emailAccount.findUnique({ where: { id: legacy.id } });
+  assert.equal(old.smtpPass + old.imapPass, '');
+  assert.equal(decrypt((await db.emailAccount.findUnique({ where: { id: mailbox.id } })).imapPass), 'mailbox-only');
+  process.env.NEXT_BREVO_CREDENTIAL_KEY = 'next-storage-material-only-for-fixtures';
+  const rotate = { ...optionsForMigration, rotate: true };
+  assert.equal((await maintainBrevoKeys(db, rotate)).rotated, 6);
+  assert.equal(await service._brevoKey(old), key);
+  await maintainBrevoKeys(db, { ...rotate, apply: true });
+  await assert.rejects(service._brevoKey(old));
+  process.env.BREVO_CREDENTIAL_KEY = process.env.NEXT_BREVO_CREDENTIAL_KEY;
+  assert.equal(await service._brevoKey(old), key);
+  assert.equal((await service.getBrevoAccountGroups([first.senderId])).get(first.senderId), groups.get(first.senderId));
 });

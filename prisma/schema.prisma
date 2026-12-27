@@ -688,7 +688,14 @@ model LeadTask {
   createdAt DateTime  @default(now())
 }
 
+model BrevoCredential {
+  senderId  Int          @id
+  sealedKey Bytes
+  sender    EmailAccount @relation(fields: [senderId], references: [id], onDelete: Cascade)
+}
+
 model EmailAccount {
+  brevoCredential BrevoCredential?
   /// Reserved for a future multi-workspace mode; always null today.
   tenantId Int?
   id       Int    @id @default(autoincrement())
