@@ -14,3 +14,16 @@ Analytics offers 7-, 14- and 30-day reporting periods, including today. The date
 - Overview's pipeline remains the current pipeline across all time; its activity charts have their own selected period.
 
 Widget options include table view, CSV download and expansion. Layout backups are part of the normal SQLite database backup. This release adds a migration; normal Docker startup applies it, and source installs should run `npx prisma migrate deploy` before starting the API.
+
+## Understanding a lead score
+
+Managers and admins can open a lead and expand **How is this score calculated?**
+to see the current calculation. Each line shows the points added or subtracted.
+For example, a company adds five points and an email address adds three.
+A range adjustment keeps the total between zero and 100. The tier separately
+describes how recently the lead was acquired.
+
+The view uses GET /api/leads/{id}/score. It returns score, storedScore,
+replySpeed, engagementLevel and the list of factors without message text or
+contact details. Opening it leaves the saved score and campaign audience
+unchanged. Scores can differ as time passes before the next recalculation.

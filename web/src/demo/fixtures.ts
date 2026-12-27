@@ -2250,6 +2250,14 @@ const FIXTURE_RESPONSES: Array<[RegExp, FixtureValue]> = [
     ],
   ],
   [
+    /\/leads\/\d+\/score$/,
+    (url: string) => {
+      const id = Number(url.match(/\/leads\/(\d+)/)?.[1])
+      const score = FIXTURE_LEADS.find(l => l.id === id)?.score ?? 0
+      return { score, storedScore: score, factors: [{ label: 'Illustrative demo score', points: score }] }
+    },
+  ],
+  [
     /\/leads\/\d+$/,
     (url: string) => {
       const id = Number(url.match(/\/leads\/(\d+)/)?.[1] ?? 1)
