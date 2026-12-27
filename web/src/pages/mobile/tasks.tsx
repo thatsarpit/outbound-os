@@ -8,6 +8,7 @@ import { useWorkspaceTimezone } from '@/hooks/use-workspace-timezone'
 import { useAuthStore } from '@/stores/auth-store'
 import { useOnlineStatus } from '@/hooks/use-online-status'
 import { MobileListSkeleton } from '@/components/mobile/loading-skeletons'
+import { DUE_FILTERS, pendingTaskDueFilter } from '@/lib/task-date'
 import { loadedMobileRows, nextMobilePage } from '@/lib/mobile-list'
 import { toast } from '@/stores/toast-store'
 import {
@@ -31,19 +32,21 @@ export default function MobileTasksPage() {
   const [params, setParams] = useSearchParams()
   const ownership = params.get('scope') === 'mine' && user?.role !== 'viewer' ? 'mine' : 'workspace'
   const showAll = params.get('show') === 'all'
+  const due = pendingTaskDueFilter(params)
   const page = mobileLeadId(params.get('page')) ?? 1
   const setFilters = (values: Record<string, string | null>) => {
     setParams(mobileSearchParams(values), { replace: true, preventScrollReset: true })
   }
   const result = useInfiniteQuery({
     refetchOnWindowFocus: true,
-    queryKey: ['mobile-tasks', dashboardScope, page, showAll, ownership],
+    queryKey: ['mobile-tasks', dashboardScope, page, showAll, ownership, due],
     initialPageParam: page,
     queryFn: async ({ pageParam }) => {
       const response = await tasksApi.listTeamTasks({
         page: pageParam,
         limit: 25,
         done: showAll,
+        due,
         scope: ownership,
       })
       if (!response || !Array.isArray(response.tasks))
@@ -106,7 +109,7 @@ export default function MobileTasksPage() {
             type="button"
             key={String(all)}
             aria-pressed={showAll === all}
-            onClick={() => setFilters({ show: all ? 'all' : null, page: null })}
+            onClick={() => setFilters({ show: all ? 'all' : null, due: null, page: null })}
             className={`min-h-11 flex-1 rounded-lg text-sm focus-visible:outline-2 focus-visible:outline-focus ${showAll === all ? 'bg-surface font-semibold text-accent shadow-xs' : 'text-text-muted'}`}
           >
             {all ? 'All follow-ups' : 'Pending'}
@@ -127,12 +130,29 @@ export default function MobileTasksPage() {
           {user?.role !== 'viewer' && <option value="mine">My assigned leads</option>}
         </select>
       </div>
+      {!showAll && (
+        <div className="flex items-center justify-between gap-2 text-sm font-medium text-text-secondary">
+          <label htmlFor="task-due">Due date</label>
+          <select
+            id="task-due"
+            value={due ?? ''}
+            onChange={(event) => setFilters({ due: event.target.value || null, page: null })}
+            className="min-h-11 min-w-0 max-w-[70%] rounded-lg border border-border bg-surface px-3 text-text-primary"
+          >
+            {DUE_FILTERS.map((filter) => (
+              <option key={filter.value} value={filter.value}>
+                {filter.label}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         {firstPage && (
           <p className="text-xs font-medium tabular-nums text-text-muted" role="status">
             {total} {showAll ? 'follow-ups' : 'pending'}
             {rows.length < total && ` · ${rows.length} loaded`}
-            {!!firstPage.overdueCount && (
+            {!due && !!firstPage.overdueCount && (
               <span className="text-warning"> · {firstPage.overdueCount} overdue</span>
             )}
           </p>
@@ -199,6 +219,17 @@ export default function MobileTasksPage() {
                 </li>
               ))}
             </ul>
+          ) : due ? (
+            <div className="rounded-2xl border border-border bg-surface p-6 text-center">
+              <p className="font-medium">No matching follow-ups</p>
+              <button
+                type="button"
+                className={`${mobileButton} mt-3`}
+                onClick={() => setFilters({ due: null, page: null })}
+              >
+                Clear due date filter
+              </button>
+            </div>
           ) : (
             <div className="rounded-2xl border border-border bg-surface p-8 text-center">
               <Check className="mx-auto h-8 w-8 text-accent" aria-hidden="true" />

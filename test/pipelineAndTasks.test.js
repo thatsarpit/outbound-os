@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { inboxStageOptions, stalePipelineDays, pipelinePage, loadedPipelineLeads, nextPipelinePage } from '../web/src/lib/pipeline-data.ts';
-import { taskDateInput, taskDueLabel, taskDuePreset } from '../web/src/lib/task-date.ts';
+import { pendingTaskDueFilter, taskDateInput, taskDueLabel, taskDuePreset } from '../web/src/lib/task-date.ts';
 import { workspaceWallTimeToUtc } from '../web/src/lib/mobile-workspace-time.ts';
 import { resolveCapabilityForPath, ROLE_PAGE_CAPABILITIES } from '../web/src/lib/role-shell.ts';
 
@@ -87,4 +87,16 @@ test('inbox can advance conversations without reopening paused, closed or unavai
   assert.deepEqual(options('replied'), ['engaged', 'closed']);
   assert.deepEqual(options('engaged'), ['closed']);
   for (const status of ['paused', 'closed', 'wa_unavailable', 'wa_undelivered', 'unknown']) assert.deepEqual(options(status), []);
+});
+
+test('pending task links accept supported dates and ignore invalid or all-status filters', () => {
+  for (const due of ['overdue', 'today', 'upcoming', 'unscheduled']) {
+    const params = new URLSearchParams({ scope: 'mine', due, page: '3' });
+    assert.equal(pendingTaskDueFilter(params), due);
+    params.set('show', 'all');
+    assert.equal(pendingTaskDueFilter(params), undefined);
+  }
+  for (const query of ['', 'due=', 'due=invalid', 'due=all']) {
+    assert.equal(pendingTaskDueFilter(new URLSearchParams(query)), undefined);
+  }
 });

@@ -1,3 +1,19 @@
+import type { TaskDueFilter } from '@/api/endpoints/tasks'
+
+export const DUE_FILTERS: Array<{ value: TaskDueFilter | ''; label: string }> = [
+  { value: '', label: 'Any due date' },
+  { value: 'overdue', label: 'Overdue' },
+  { value: 'today', label: 'Today' },
+  { value: 'upcoming', label: 'Upcoming' },
+  { value: 'unscheduled', label: 'No due date' },
+]
+
+export function pendingTaskDueFilter(params: URLSearchParams): TaskDueFilter | undefined {
+  if (params.get('show') === 'all') return undefined
+  const value = params.get('due')
+  return DUE_FILTERS.find((item) => item.value === value)?.value || undefined
+}
+
 /** Format an instant for datetime-local without substituting the browser's zone. */
 export function taskDateInput(value: string | null, timeZone: string): string {
   if (!value) return ''
