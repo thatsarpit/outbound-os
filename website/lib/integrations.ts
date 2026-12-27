@@ -89,7 +89,7 @@ export const integrations: Integration[] = [
       },
       {
         title: 'Point Meta’s webhook at your server',
-        body: 'Set META_APP_SECRET and META_WEBHOOK_VERIFY_TOKEN, then in Meta add https://your-host/webhook/meta and subscribe to messages. Every delivery is signature-checked.',
+        body: 'Set META_APP_SECRET and META_WEBHOOK_VERIFY_TOKEN, then subscribe to messages. Use https://your-host/webhook/meta for the primary installation. For a secondary workspace, enable callbacks and copy the workspace path from Integrations → WhatsApp → Delivery & credentials.',
       },
       {
         title: 'Choose a first-contact template',
