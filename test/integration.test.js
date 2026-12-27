@@ -6098,3 +6098,82 @@ test('suppression center requires an admin and current duplicate review, preserv
     await db.user.deleteMany({where:{id:{in:users.map(user=>user.id)}}});
   }
 });
+
+test('sender warmup is admin-only and campaign preflight observes consent, verification and automated capacity without sending', () =>
+  withDeliveryFixture(async ({ prisma: db, lead, accounts, createMessage }) => {
+    const { signToken } = await import('../src/auth/rbac.js');
+    const { default: email } = await import('../src/services/emailService.js');
+    const users = await Promise.all(['admin', 'manager', 'agent'].map(role => db.user.create({ data: {
+      name: 'Warmup fixture', role, email: `warmup-${role}@example.test`, passwordHash: 'fixture',
+    } })));
+    const [admin, manager, agent] = users.map((user, index) => ({
+      Authorization: `Bearer ${signToken(user)}`, 'X-Forwarded-For': `198.51.100.${212 + index}`,
+    }));
+    const sender = await db.emailAccount.update({ where: { id: accounts[0].id }, data: {
+      enabled: true, status: 'verified', provider: 'custom', dailyLimit: 20, hourlyLimit: 10,
+    } });
+    const postal = '12 Fixture Road';
+    const link = 'https://example.test/unsubscribe';
+    const campaign = await db.campaign.create({ data: {
+      name: 'Warmup preflight fixture', channel: 'email', emailSenderAccountId: sender.id,
+      messageTemplate: 'Product information\n' + postal + '\n' + link,
+      campaignLeads: { create: { leadId: lead.id } },
+    } });
+    const settings = { enabled: true, initial: 2, increment: 1, ceiling: 5, startHour: 0, endHour: 24, restDays: [] };
+    const endpoint = '/api/email/warmup';
+    const save = (body, headers = admin) => request('PUT', endpoint + '/' + sender.id, { body, headers });
+    const report = (headers = admin) => request('GET', endpoint, { headers });
+    const preflight = (headers = manager) => request('GET', '/api/campaigns/' + campaign.id + '/preflight', { headers });
+    const original = process.env;
+    try {
+      process.env = { ...original, OUTBOUNDOS_WORKSPACE_ID: 'primary', OUTBOUNDOS_REVENUE_TOOLS: 'true',
+        OUTBOUNDOS_VERIFIED_EMAIL_DOMAINS: 'example.test', OUTBOUNDOS_POSTAL_ADDRESS: postal, OUTBOUNDOS_UNSUBSCRIBE_URL: link };
+      assert.deepEqual((await report()).body, { available: false });
+      assert.equal((await save(settings)).status, 404);
+      assert.deepEqual((await preflight()).body, { enabled: false, issues: [] });
+      process.env.OUTBOUNDOS_WORKSPACE_ID = 'sales';
+      assert.equal((await report(manager)).status, 403);
+      assert.equal((await save(settings, manager)).status, 403);
+      assert.equal((await preflight(agent)).status, 403);
+      assert.equal((await save({ ...settings, initial: 6 })).status, 400);
+      assert.deepEqual((await save(settings)).body, { saved: true });
+      const initial = await report();
+      assert.equal(initial.status, 200);
+      assert.match(initial.headers['cache-control'], /no-store/);
+      assert.doesNotMatch(JSON.stringify(initial.body), /smtpPass|smtpUser|imapPass|fake-no-network-credential/);
+      const current = initial.body.senders.find(row => row.id === sender.id);
+      assert.equal(current.limit, 2);
+      assert.equal(current.reason, null);
+      assert.equal(initial.body.senders.find(row => row.id === accounts[1].id).plan.enabled, false);
+      assert.equal((await save({ ...settings, increment: 2 })).status, 200);
+      const revised = (await report()).body.senders.find(row => row.id === sender.id);
+      assert.equal(revised.plan.startedAt, current.plan.startedAt);
+      assert.equal(revised.plan.increment, 2);
+      const missing = await preflight();
+      assert.equal(missing.status, 200);
+      assert.match(missing.headers['cache-control'], /no-store/);
+      for (const code of ['email_consent', 'verification']) assert.ok(missing.body.issues.some(issue => issue.code === code));
+      await db.lead.update({ where: { id: lead.id }, data: {
+        emailMarketingConsent: true, emailMarketingConsentAt: new Date(), emailMarketingConsentSource: 'fixture',
+      } });
+      await db.emailVerification.create({ data: { email: lead.email, status: 'ready', reason: 'fixture',
+        result: '{}', checkedAt: new Date(), expiresAt: new Date(Date.now() + 3600000) } });
+      assert.deepEqual((await preflight()).body, { enabled: true, issues: [] });
+      await createMessage({ sentAt: new Date(Date.now() - 60000), status: 'bounced' });
+      const held = (await report()).body.senders.find(row => row.id === sender.id);
+      assert.match(held.reason, /bounce/i);
+      assert.ok((await preflight()).body.issues.some(issue => issue.code === 'email_capacity'));
+      const capacity = await email._reserveSendCapacity(sender.id, { automated: true });
+      assert.equal(capacity.ok, false);
+      assert.equal(capacity.reason, 'email_warmup_hold');
+      assert.equal((await db.emailAccount.findUnique({ where: { id: sender.id } })).sentToday, 0);
+      assert.equal((await db.campaign.findUnique({ where: { id: campaign.id } })).status, 'draft');
+      assert.equal(await db.message.count({ where: { leadId: lead.id } }), 1, 'only the synthetic bounce exists');
+    } finally {
+      process.env = original;
+      await db.systemConfig.deleteMany({ where: { key: 'email.warmup.' + sender.id } });
+      await db.emailVerification.deleteMany({ where: { email: lead.email } });
+      await db.campaign.delete({ where: { id: campaign.id } });
+      await db.user.deleteMany({ where: { id: { in: users.map(user => user.id) } } });
+    }
+  }));

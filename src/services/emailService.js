@@ -488,11 +488,11 @@ class EmailService {
     await prisma.systemConfig.upsert({ where: { key }, update: { value }, create: { key, value } });
   }
 
-  async getBrevoAccountGroups(accountIds) {
-    const accounts = await prisma.emailAccount.findMany({
+  async getBrevoAccountGroups(accountIds, db = prisma) {
+    const accounts = await db.emailAccount.findMany({
       where: { provider: 'brevo', id: { in: accountIds.map(Number) } },
     });
-    const rows = await prisma.systemConfig.findMany({
+    const rows = await db.systemConfig.findMany({
       where: { key: { in: accounts.map(account => `email.brevo.identity.${account.id}`) } },
     });
     const config = new Map(rows.map(row => [row.key, row.value]));
@@ -507,12 +507,12 @@ class EmailService {
     }));
   }
 
-  async getBrevoDailyCapacity({ readOnly = false } = {}) {
-    const accounts = await prisma.emailAccount.findMany({ where: { provider: 'brevo' } });
+  async getBrevoDailyCapacity({ readOnly = false, db = prisma } = {}) {
+    const accounts = await db.emailAccount.findMany({ where: { provider: 'brevo' } });
     const reset = readOnly
       ? accounts.map(account => isSameZonedDay(account.lastResetAt || new Date(0)) ? account : { ...account, sentToday: 0 })
       : await Promise.all(accounts.map(account => this._resetAccountCounterIfNeeded(account)));
-    const groups = await this.getBrevoAccountGroups(accounts.map(account => account.id));
+    const groups = await this.getBrevoAccountGroups(accounts.map(account => account.id), db);
     return new Map(reset.map(account => {
       const group = groups.get(account.id);
       const used = reset.filter(other => !group || !groups.get(other.id) || groups.get(other.id) === group)
@@ -574,7 +574,7 @@ class EmailService {
    * @param {object} options - { leadId, accountId, subject, body, htmlBody, inReplyTo, existingMessageId }
    * @returns {{ success: boolean, messageId?: string, error?: string }}
    */
-  async sendEmail({ leadId, accountId, subject, body, htmlBody, inReplyTo, existingMessageId, attachments, cc, bcc, scheduledQueue = false, automated = false }) {
+  async sendEmail({ leadId, accountId, subject, body, htmlBody, inReplyTo, existingMessageId, attachments, cc, bcc, scheduledQueue = false, automated = false, beforeSubmit }) {
     const lead = await prisma.lead.findUnique({ where: { id: leadId } });
     if (!lead) throw new Error('Lead not found');
     if (!lead.email) throw new Error('Lead has no email address');
@@ -702,6 +702,16 @@ class EmailService {
       }
     }
 
+    // A sequence may have stopped while DNS and capacity checks were running.
+    if (beforeSubmit) {
+      let approved = false;
+      try { approved = await beforeSubmit(account, lead); }
+      finally {
+        if (!approved) await this._releaseSendCapacity(account.id).catch(() => {});
+      }
+      if (!approved) return { skipped: true, reason: 'dispatch_cancelled' };
+    }
+
     let messageId;
     try {
       if (account.provider === 'brevo') {
@@ -800,8 +810,8 @@ class EmailService {
           where: { id: account.id },
           data: { lastError: null },
         }),
-        prisma.lead.update({
-          where: { id: lead.id },
+        prisma.lead.updateMany({
+          where: { id: lead.id, ...(beforeSubmit && { emailStatus: lead.emailStatus, emailOptOut: false, email: lead.email }) },
           data: {
             lastEmailAt: acceptedAt,
             emailStatus: 'sent',

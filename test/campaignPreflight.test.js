@@ -1,0 +1,132 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  campaignPreflight,
+  contactIssue,
+  emailPolicy,
+  enforcePreflight,
+} from '../src/services/campaignPreflight.js';
+
+const sender = {
+  id: 5,
+  email: 'sales@Example.test',
+  enabled: true,
+  status: 'verified',
+  sentToday: 0,
+  lastResetAt: new Date(),
+  dailyLimit: 20,
+  hourlyLimit: 10,
+};
+const lead = {
+  id: 9,
+  status: 'new',
+  email: 'buyer@example.test',
+  emailMarketingConsent: true,
+  emailMarketingConsentAt: new Date(),
+  emailMarketingConsentSource: 'fixture',
+  mobile: '12025550145',
+  tags: 'whatsapp_opt_in_attested',
+};
+const postal = '12 Fixture Rd';
+const link = 'https://example.test/unsubscribe';
+const campaign = {
+  id: 8,
+  channel: 'email',
+  emailSenderAccountId: sender.id,
+  messageTemplate: postal + '\n' + link,
+};
+
+function configure(t) {
+  const original = process.env;
+  process.env = {
+    ...original,
+    OUTBOUNDOS_WORKSPACE_ID: 'sales',
+    OUTBOUNDOS_REVENUE_TOOLS: 'true',
+    OUTBOUNDOS_POSTAL_ADDRESS: postal,
+    OUTBOUNDOS_UNSUBSCRIBE_URL: link,
+    OUTBOUNDOS_VERIFIED_EMAIL_DOMAINS: 'other.test, EXAMPLE.TEST',
+  };
+  t.after(() => {
+    process.env = original;
+  });
+}
+
+test('preflight leaves primary and disabled workspaces untouched', async (t) => {
+  configure(t);
+  for (const [id, flag] of [
+    ['primary', 'true'],
+    ['', 'true'],
+    ['sales', 'false'],
+  ]) {
+    process.env.OUTBOUNDOS_WORKSPACE_ID = id;
+    process.env.OUTBOUNDOS_REVENUE_TOOLS = flag;
+    assert.deepEqual(await campaignPreflight(null, campaign), { enabled: false, issues: [] });
+    await enforcePreflight(null, campaign);
+  }
+});
+
+test('email policy requires exact verified domains, valid HTTPS unsubscribe and a postal address', (t) => {
+  configure(t);
+  assert.deepEqual(emailPolicy(sender), { postal, link });
+  for (const change of [{ status: 'pending' }, { enabled: false }, { email: 'sales@notexample.test' }]) {
+    assert.ok(emailPolicy({ ...sender, ...change }).error);
+  }
+  assert.ok(emailPolicy(null).error);
+  for (const value of ['', 'http://example.test/', 'https://example.test/a b']) {
+    process.env.OUTBOUNDOS_UNSUBSCRIBE_URL = value;
+    assert.ok(emailPolicy(sender).error);
+  }
+  process.env.OUTBOUNDOS_UNSUBSCRIBE_URL = link;
+  process.env.OUTBOUNDOS_POSTAL_ADDRESS = '  ';
+  assert.ok(emailPolicy(sender).error);
+});
+
+test('channel consent and suppression are independent of a usable destination', () => {
+  for (const channel of ['email', 'whatsapp']) {
+    assert.equal(contactIssue(lead, channel), null);
+    for (const change of [
+      { status: 'paused' },
+      { status: 'closed' },
+      { status: 'replied' },
+      { repliedAt: new Date() },
+      { convertedAt: new Date() },
+      { emailOptOut: true },
+      { emailStatus: 'bounced' },
+      { tags: 'dnc' },
+    ]) {
+      assert.ok(contactIssue({ ...lead, ...change }, channel));
+    }
+  }
+  for (const change of [
+    { emailMarketingConsent: false },
+    { emailMarketingConsentAt: null },
+    { emailMarketingConsentSource: '  ' },
+  ]) {
+    assert.ok(contactIssue({ ...lead, ...change }, 'email'));
+  }
+  assert.ok(contactIssue({ ...lead, tags: null }, 'whatsapp'));
+  assert.ok(contactIssue({ ...lead, mobile: 'no-phone:fixture' }, 'whatsapp'));
+});
+
+test('preflight checks both variants, duplicate destinations, verification, pause and hourly capacity before launch', async (t) => {
+  configure(t);
+  const db = {
+    $queryRaw: async () => [],
+    systemConfig: { findUnique: async () => null },
+    campaignLead: { findMany: async () => [{ lead }] },
+    emailAccount: { findUnique: async () => sender },
+    message: { count: async () => 0 },
+    emailVerification: { count: async () => 1 },
+  };
+  assert.deepEqual(await campaignPreflight(db, campaign), { enabled: true, issues: [] });
+  db.systemConfig.findUnique = async ({ where }) => (where.key === 'sending_paused' ? { value: 'true' } : null);
+  db.campaignLead.findMany = async () => [{ lead }, { lead: { ...lead, id: 10, email: 'BUYER@example.test' } }];
+  db.message.count = async () => 9;
+  db.emailVerification.count = async () => 0;
+  const bad = { ...campaign, variantBTemplate: 'Missing footer' };
+  const result = await campaignPreflight(db, bad);
+  const codes = result.issues.map((issue) => issue.code);
+  for (const code of ['paused', 'email_duplicate', 'email_capacity', 'email_footer', 'verification'])
+    assert.ok(codes.includes(code), code);
+  await assert.rejects(enforcePreflight(db, bad), { statusCode: 409 });
+});

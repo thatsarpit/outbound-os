@@ -210,8 +210,10 @@ export default function CapabilitiesPage() {
             <article>
               <h3>WhatsApp, email or both</h3>
               <p>
-                Use supported connected channels and the sender account chosen for the campaign
-                rather than an Outbound OS-owned identity.
+                Choose a connected sender for each channel. Optional secondary workspace checks
+                flag missing consent,
+                sender capacity, email footer and verification issues, and WhatsApp window or
+                template problems before launch.
               </p>
             </article>
             <article>
