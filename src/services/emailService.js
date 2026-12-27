@@ -207,6 +207,8 @@ class EmailService {
     imapHost, imapPort, imapSecure, imapUser, imapPass, senderName, signature, dailyLimit, hourlyLimit,
     whatsappAccountId }) {
 
+    const secondary = Boolean(process.env.OUTBOUNDOS_WORKSPACE_ID);
+    if (secondary && provider === 'brevo') throw new Error('Use verified Brevo sender discovery');
     const preset = PROVIDER_PRESETS[provider] || {};
     const waId = whatsappAccountId != null && Number.isFinite(Number(whatsappAccountId)) && Number(whatsappAccountId) > 0
       ? Number(whatsappAccountId)
@@ -229,7 +231,7 @@ class EmailService {
         imapPass: encrypt(imapPass || smtpPass),
         senderName: senderName || '',
         signature: signature || '',
-        dailyLimit: dailyLimit || 200,
+        dailyLimit: dailyLimit || (secondary ? 25 : 200),
         hourlyLimit: hourlyLimit || 30,
         whatsappAccountId: waId,
         status: 'pending',
@@ -264,6 +266,10 @@ class EmailService {
    */
   async updateAccount(id, updates) {
     const data = {};
+    if (process.env.OUTBOUNDOS_WORKSPACE_ID && updates.provider !== undefined) {
+      const current = await prisma.emailAccount.findUnique({ where: { id } });
+      if (current?.provider !== updates.provider) throw new Error('Connect a new sender to change providers');
+    }
     const allowed = ['name', 'email', 'provider', 'smtpHost', 'smtpPort', 'smtpSecure', 'smtpUser',
       'imapHost', 'imapPort', 'imapSecure', 'imapUser', 'senderName', 'signature',
       'dailyLimit', 'hourlyLimit', 'enabled', 'whatsappAccountId'];
@@ -474,8 +480,8 @@ class EmailService {
     return used < account.hourlyLimit;
   }
 
-  async _rememberBrevoIdentity(account) {
-    const profile = await this._brevoRequest(account, '/account');
+  async _rememberBrevoIdentity(account, verifiedProfile, db = prisma) {
+    const profile = verifiedProfile ?? await this._brevoRequest(account, '/account');
     const email = String(profile?.email || '').trim().toLowerCase();
     if (!email) throw new Error('Brevo account identity is unavailable');
     // API keys can rotate or differ between senders in the same Brevo account.
@@ -485,7 +491,7 @@ class EmailService {
       credential: crypto.createHash('sha256').update(decrypt(account.smtpPass)).digest('hex'),
     });
     const key = `email.brevo.identity.${account.id}`;
-    await prisma.systemConfig.upsert({ where: { key }, update: { value }, create: { key, value } });
+    await db.systemConfig.upsert({ where: { key }, update: { value }, create: { key, value } });
   }
 
   async getBrevoAccountGroups(accountIds, db = prisma) {
@@ -523,6 +529,26 @@ class EmailService {
 
   async _checkBrevoSharedCapacity(account) {
     return ((await this.getBrevoDailyCapacity()).get(account.id)?.remaining || 0) > 0;
+  }
+
+  async importBrevo(rows, key, actor) {
+    const profile = await this._brevoRequest({ smtpPass: key }, '/account');
+    if (!profile?.email) throw new Error('Missing account identity');
+    await prisma.$transaction(async tx => {
+      const existing = await tx.emailAccount.findMany({ select: { email: true } });
+      const used = new Set(existing.map(row => row.email.toLowerCase()));
+      for (const { email, name, dailyLimit } of rows) {
+        if (used.has(email)) throw new Error('Sender already exists');
+        const account = await tx.emailAccount.create({ data: {
+          name: name || email, email, senderName: name, provider: 'brevo',
+          smtpUser: email, smtpPass: encrypt(key), ...PROVIDER_PRESETS.brevo,
+          dailyLimit, hourlyLimit: Math.min(30, dailyLimit), status: 'verified',
+        } });
+        await this._rememberBrevoIdentity(account, profile, tx);
+        await tx.activityLog.create({ data: { type: 'account', message: 'Brevo sender connected',
+          meta: JSON.stringify({ actor, senderId: account.id }) } });
+      }
+    });
   }
 
   async testBrevoConfig(email, apiKey) {
@@ -912,6 +938,7 @@ class EmailService {
       }
     } catch (error) {
       await this._releaseSendCapacity(account.id).catch(() => {});
+      if (tag === 'workspace-test') throw new Error('Provider could not confirm the test');
       await prisma.emailAccount.update({
         where: { id: account.id },
         data: { lastError: error.message, status: 'error' },
@@ -932,6 +959,7 @@ class EmailService {
       logger.error(`📨 Provider accepted system email ${messageId}, but its counter needs repair: ${persistenceError.message}`);
     }
 
+    if (tag === 'workspace-test') return { success: true, accountId: account.id };
     activityLog.add(EVENT_TYPES.EMAIL_SENT, `System email sent to ${to}`, {
       channel: 'email',
       emailAccountId: account.id,
@@ -950,7 +978,7 @@ class EmailService {
       host: account.imapHost,
       port: account.imapPort,
       secure: account.imapSecure,
-      auth: { user: account.imapUser || account.smtpUser, pass: decrypt(account.imapPass || account.smtpPass) },
+      auth: { user: account.imapUser || account.smtpUser, pass: decrypt(account.imapPass || (process.env.OUTBOUNDOS_WORKSPACE_ID && account.provider === 'brevo' ? '' : account.smtpPass)) },
       logger: false,
       connectionTimeout: 15_000,
       socketTimeout: 60_000,

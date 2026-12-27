@@ -2,6 +2,7 @@ import { recordReaction } from '../services/messageReactions.js';
 import { recordMetaReceipt } from '../services/whatsappDelivery.js';
 import { Router } from 'express';
 import crypto from 'node:crypto';
+import { scopedMetaAccounts } from '../utils/workspaceWhatsApp.js';
 import prisma from '../utils/prismaClient.js';
 import logger from '../utils/logger.js';
 import replyDetector from '../services/replyDetector.js';
@@ -12,6 +13,10 @@ import { metaInboundText } from '../utils/metaWebhook.js';
 import ycloudRoutes from './ycloud.js';
 
 const router = Router();
+router.use(['/webhook/meta', '/webhook/ycloud'], (_req, res, next) => {
+  if (process.env.OUTBOUNDOS_WORKSPACE_ID && process.env.WORKSPACE_WHATSAPP_SETUP !== 'true') return res.sendStatus(404);
+  next();
+});
 router.use(ycloudRoutes);
 
 function parsePositiveInt(value) {
@@ -83,12 +88,14 @@ router.post('/webhook/meta', async (req, res) => {
   // Acknowledge only after messages and receipt facts are durable. Failures must be retried by Meta.
 
   try {
+    const scoped = process.env.OUTBOUNDOS_WORKSPACE_ID ? await scopedMetaAccounts(req.body, prisma) : null;
+    if (process.env.OUTBOUNDOS_WORKSPACE_ID && !scoped) return res.sendStatus(422);
     for (const entry of req.body?.entry || []) {
       for (const change of entry?.changes || []) {
         if (change?.field !== 'messages') continue;
         const value = change.value || {};
         const phoneNumberId = value.metadata?.phone_number_id;
-        const account = phoneNumberId
+        const account = scoped ? scoped.get(phoneNumberId) : phoneNumberId
           ? await prisma.whatsAppAccount.findFirst({ where: { cloudApiPhoneId: String(phoneNumberId) } })
           : null;
         const accountId = account?.id || 0;

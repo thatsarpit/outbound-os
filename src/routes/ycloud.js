@@ -26,6 +26,7 @@ router.post('/webhook/ycloud/:accountId', async (req, res) => {
     const event = req.body || {};
     if (event.type === 'whatsapp.message.updated') {
       const message = event.whatsappMessage || {};
+      if (process.env.OUTBOUNDOS_WORKSPACE_ID && (!message.wabaId || !message.from)) return res.sendStatus(422);
       if ((message.wabaId && String(message.wabaId) !== account.ycloudWabaId)
         || (message.from && digits(message.from) !== digits(account.ycloudPhoneNumber))) return res.sendStatus(422);
       // The YCloud id is returned synchronously even before a wamid exists.

@@ -1,3 +1,4 @@
+import { WorkspaceWhatsApp } from '@/components/integrations/workspace-whatsapp'
 import { useDashboardNotifications } from '@/hooks/use-dashboard-notifications'
 import { Fragment, Suspense, lazy, useEffect, useSyncExternalStore } from 'react'
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom'
@@ -214,7 +215,9 @@ const pageRoutes = () =>
   PAGE_ROUTES.map((r) => <Route key={r.path} path={r.path} element={r.element} />)
 
 function PrimaryChannel({ children }: { children: React.ReactNode }) {
+  const { pathname } = useLocation()
   if (!workspaceBase) return children
+  if (pathname.includes('/integrations/whatsapp')) return <WorkspaceWhatsApp>{children}</WorkspaceWhatsApp>
   return (
     <section className="space-y-4 rounded-lg border border-border bg-surface p-5">
       <h2 className="text-base font-semibold">Channel setup</h2>
@@ -228,11 +231,12 @@ const configurationRoutes = () => (
     <Route path="integrations" element={<IntegrationsLayout />}>
       <Route index element={<Navigate to="all" replace />} />
       <Route path="all" element={<IntegrationCataloguePage />} />
+      <Route path="health" element={<IntegrationCataloguePage healthOnly />} />
       <Route path="whatsapp" element={<PrimaryChannel><ChannelWorkspace channel="whatsapp" /></PrimaryChannel>}>
         <Route index element={<WhatsAppIntegrationPage />} />
         <Route path="configure" element={<WhatsAppSettingsPage />} />
       </Route>
-      <Route path="email" element={<PrimaryChannel><ChannelWorkspace channel="email" /></PrimaryChannel>}>
+      <Route path="email" element={<ChannelWorkspace channel="email" />}>
         <Route index element={<EmailIntegrationPage />} />
         <Route path="defaults" element={<EmailSettingsPage />} />
       </Route>

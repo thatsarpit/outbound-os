@@ -1,3 +1,4 @@
+import { workspaceBase } from '@/lib/workspace-path'
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/api/client'
@@ -95,15 +96,15 @@ export default function WhatsAppSection() {
             Manage your numbers and monitor delivery capacity.
           </p>
         </div>
-        <div className="flex gap-2">
-          <Button
+        <div className="flex flex-wrap gap-2">
+          {!workspaceBase && <Button
             variant="secondary"
             size="sm"
             onClick={() => resetMutation.mutate()}
             leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
           >
             Reset Legacy Counters
-          </Button>
+          </Button>}
           <Button
             size="sm"
             onClick={() => setShowAdd(true)}
@@ -235,6 +236,7 @@ function AddWhatsAppModal({ onClose }: { onClose: () => void }) {
     mutationFn: () => api.post('/whatsapp/accounts', form),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['wa-accounts'] })
+      queryClient.invalidateQueries({ queryKey: ['settings-wa-accounts'] })
       onClose()
     },
   })

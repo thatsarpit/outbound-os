@@ -1,5 +1,7 @@
 import { SuppressionCenter } from '@/components/integrations/suppression-center'
 import { EmailWarmup } from '@/components/integrations/email-warmup'
+import { workspaceBase } from '@/lib/workspace-path'
+import { WorkspaceBrevo, TestToSelf } from './workspace-brevo'
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/api/client'
@@ -59,6 +61,13 @@ export default function EmailSection() {
     refetchInterval: 30_000,
   })
 
+  const setup = useQuery({
+    queryKey: ['workspace-email-setup', dashboardScope],
+    enabled: !!workspaceBase && canConfigure,
+    queryFn: () => api.get<{ enabled: boolean }>('/email/setup'),
+    retry: false,
+  })
+  const setupEnabled = !workspaceBase || setup.data?.enabled
   const accounts = Array.isArray(rawAccounts) ? rawAccounts : []
   const summary = emailHealthSummary(accounts)
 
@@ -103,6 +112,13 @@ export default function EmailSection() {
 
   return (
     <div className="space-y-4">
+      {workspaceBase && canConfigure && setup.isError && (
+        <p role="alert" className="rounded-lg border border-border p-4 text-sm">
+          Email setup is unavailable. Ask your operator to enable email setup and configure encryption for this workspace.{' '}
+          <button className="underline" onClick={() => void setup.refetch()}>Check again</button>
+        </p>
+      )}
+      {workspaceBase && setupEnabled && canConfigure && <WorkspaceBrevo refresh={() => void refetch()} />}
       {accountsError && (
         <div role="alert" className="rounded-lg border border-danger/30 bg-surface p-4">
           <p className="text-sm text-text-secondary">
@@ -125,11 +141,11 @@ export default function EmailSection() {
           </div>
           <Button
             size="sm"
-            disabled={!canConfigure}
+            disabled={!canConfigure || !setupEnabled}
             onClick={() => setShowAdd(true)}
             leftIcon={<Plus className="w-3.5 h-3.5" />}
           >
-            Add Account
+            {workspaceBase ? 'Add SMTP account' : 'Add Account'}
           </Button>
         </div>
       </div>
@@ -218,6 +234,7 @@ export default function EmailSection() {
                 </div>
               </div>
               <div className="p-5">
+                {workspaceBase && setupEnabled && canConfigure && acc.enabled && health.sending === 'verified' && <TestToSelf id={acc.id} />}
                 <dl className="mb-4 space-y-2 text-xs">
                   <div className="flex flex-wrap justify-between gap-2">
                     <dt className="text-text-muted">Sending provider</dt>
@@ -507,7 +524,7 @@ function AddEmailModal({ onClose }: { onClose: () => void }) {
   })
 
   const providerList = providers
-    ? Object.entries(providers).map(([id, config]) => ({
+    ? Object.entries(providers).filter(([id]) => !workspaceBase || id !== 'brevo').map(([id, config]) => ({
         id,
         name:
           id === 'gmail'
