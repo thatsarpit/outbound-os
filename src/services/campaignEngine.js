@@ -1,3 +1,5 @@
+import { enforcePreflight, contactIssue } from './campaignPreflight.js';
+import { revenueEnabled } from '../utils/revenueTools.js';
 import { whatsappQuotaMessage } from './whatsappDispatch.js';
 import { campaignFilter } from '../utils/campaignFilter.js';
 import { guidedWhatsAppSuppressed, suppressedWhatsAppLeads } from './whatsappSuppression.js';
@@ -22,6 +24,11 @@ import { noRecordedOutreach } from './leadListFilters.js';
 import {
   campaignChannels, campaignChannelEligibility, campaignSenderId, hasAllLeadTags,
 } from '../utils/campaignAudience.js';
+
+// The launch transaction captures the reviewed destination and personalization.
+// Delivery and reply states remain live checks throughout a run.
+const contactFingerprint = lead => campaignDigest([lead.id, lead.mobile, lead.waUserId,
+  lead.email, lead.name, lead.company, lead.quantity, lead.country, lead.product]);
 
 function firstNameOf(name) {
   const value = String(name || '').trim();
@@ -177,8 +184,8 @@ export class CampaignEngine {
         throw Object.assign(new Error('The approved WhatsApp template changed. Create a new review before sending.'), { statusCode: 409 });
       }
     }
-    const { campaign, pending, overrideSendingHours, startedAt } = await this.db.$transaction(tx => this._claimCampaign(tx, campaignId, options));
-    this._executeCampaign(campaign, { overrideSendingHours, startedAt }).catch((error) => logger.error(`Campaign ${campaignId}: ${error.message}`));
+    const { campaign, pending, overrideSendingHours, startedAt, contacts } = await this.db.$transaction(tx => this._claimCampaign(tx, campaignId, options));
+    this._executeCampaign(campaign, { overrideSendingHours, startedAt, contacts }).catch((error) => logger.error(`Campaign ${campaignId}: ${error.message}`));
     return { status: 'running', pending };
   }
 
@@ -195,6 +202,7 @@ export class CampaignEngine {
     const overrideSendingHours = typeof hoursOverrideBy === 'string' && !!hoursOverrideBy &&
       campaign.channel === 'whatsapp' && !expectedSchedule && requireReview;
     if (!overrideSendingHours && !this.businessHours()) throw Object.assign(new Error('Outside configured sending hours. Resume during the sending window.'), { statusCode: 409, reason: 'outside_business_hours' });
+    await enforcePreflight(db, campaign);
     if (requireReview) await requireCampaignLaunchReview(db, campaign, reviewToken);
     if (campaign.waTemplateConfig) {
       const { senderFingerprint } = JSON.parse(campaign.waTemplateConfig);
@@ -234,7 +242,12 @@ export class CampaignEngine {
         meta: JSON.stringify({ campaignId, actorId: hoursOverrideBy, pending }),
       } });
     }
-    return { campaign, pending, overrideSendingHours, startedAt };
+    let contacts;
+    if (revenueEnabled() && campaign.channel !== 'imessage') {
+      const approved = await db.campaignLead.findMany({where:{campaignId,status:'pending'}, select:{lead:true}});
+      contacts = new Map(approved.map(({lead}) => [lead.id,contactFingerprint(lead)]));
+    }
+    return { campaign, pending, overrideSendingHours, startedAt, contacts };
   }
 
   /** Re-read after any previous recipient/channel's delay, and again after staging a message. */
@@ -245,7 +258,9 @@ export class CampaignEngine {
     if (run.startedAt && current.startedAt?.getTime() !== run.startedAt.getTime()) return { halt: true, reason: 'campaign_run_changed' };
     if (!run.overrideSendingHours && !this.businessHours()) return { halt: true, reason: 'outside_business_hours' };
     const lead = await this.db.lead.findUnique({ where: { id: leadId } });
+    if (run.contacts && (!lead || run.contacts.get(leadId) !== contactFingerprint(lead))) return { reason:'reviewed_contact_changed' };
     if (campaign.poolId && lead?.poolId !== campaign.poolId) return { reason: 'lead_left_campaign_pool' };
+    if (revenueEnabled() && ['whatsapp','email'].includes(channel) && contactIssue(lead, channel)) return { reason: 'consent_or_suppression_changed' };
     const eligibility = campaignChannelEligibility(lead, channel);
     let personalized = null;
     if (eligibility.eligible && channel === 'whatsapp' && run.templateConfig) {
@@ -275,7 +290,7 @@ export class CampaignEngine {
     return eligibility.eligible ? { lead, personalized } : { reason: eligibility.reason };
   }
 
-  async _executeCampaign(campaign, { overrideSendingHours = false, startedAt } = {}) {
+  async _executeCampaign(campaign, { overrideSendingHours = false, startedAt, contacts } = {}) {
     const ownedCampaign = { id: campaign.id, ...(startedAt ? { startedAt } : {}) };
     const runningCampaign = { ...ownedCampaign, status: 'running' };
     let billingBlocked = false;
@@ -287,7 +302,7 @@ export class CampaignEngine {
         where: { campaignId: campaign.id, status: 'pending' }, orderBy: { id: 'asc' },
       });
       for (const recipient of pending) {
-        const run = { overrideSendingHours, startedAt, templateConfig, approvedRecipientHash: recipient.approvedRecipientHash };
+        const run = { overrideSendingHours, startedAt, contacts, templateConfig, approvedRecipientHash: recipient.approvedRecipientHash };
         const claim = await this.db.campaignLead.updateMany({
           where: { id: recipient.id, status: 'pending', campaign: runningCampaign },
           data: { status: 'sending', skipReason: null },
@@ -327,7 +342,7 @@ export class CampaignEngine {
             const result = await this._sendChannel(campaign, context.lead, channel, body, subject, run, context.personalized);
             if (result.halt) {
               halted = true;
-              if (whatsappQuotaMessage(result.reason)) quotaBlocked = result;
+              if (whatsappQuotaMessage(result.reason) || result.reason === 'email_warmup_hold') quotaBlocked = result;
               break;
             }
             if (result.success) {
@@ -373,7 +388,7 @@ export class CampaignEngine {
         data: { status: unfinished || billingBlocked ? 'paused' : 'completed',
           completedAt: unfinished || billingBlocked ? null : new Date(),
           ...(billingBlocked ? { scheduleError: 'The provider rejected payment. Check the sending account balance before resuming.' } : {}),
-          ...(quotaBlocked ? { scheduleError: `${whatsappQuotaMessage(quotaBlocked.reason)} Resume the campaign when capacity is available.` } : {}) },
+          ...(quotaBlocked ? { scheduleError: `${whatsappQuotaMessage(quotaBlocked.reason) || 'Email warmup is on hold.'} Resume the campaign when capacity is available.` } : {}) },
       });
       if (terminal.count) await refreshCampaignMetrics(this.db, campaign.id);
     } catch (error) {
@@ -438,11 +453,16 @@ export class CampaignEngine {
       if (channel === 'email') {
         result = await this.email.sendEmail({ leadId: lead.id, accountId,
           subject: this.personalizeMessage(subjectTemplate || `Re: ${live.lead.product || 'Your inquiry'}`, live.lead),
-          body: liveBody, htmlBody: liveBody.includes('<') ? liveBody : null, existingMessageId: message.id, automated: true });
+          body: liveBody, htmlBody: liveBody.includes('<') ? liveBody : null, existingMessageId: message.id, automated: true,
+          ...(revenueEnabled() && { beforeSubmit: async (account, destination) => {
+            const latest = await this._dispatchContext(campaign, lead.id, channel, run);
+            return !!latest.lead && latest.lead.email === destination.email && destination.email === live.lead.email &&
+              account.id === accountId;
+          } }) });
       } else if (channel === 'whatsapp') {
         let denied;
         const beforeSubmit = async () => {
-          if (!run.templateConfig) return !await isOutreachPaused(this.db);
+          if (!run.templateConfig && !revenueEnabled()) return !await isOutreachPaused(this.db);
           const context = await this._dispatchContext(campaign, lead.id, channel, run);
           if (!context.lead) {
             denied = context;
@@ -482,7 +502,7 @@ export class CampaignEngine {
       result = { success: false, reason: 'confirmation_unknown' };
     }
     const reason = result.reason || result.error || 'send_failed';
-    if (reason === OUTREACH_PAUSED || whatsappQuotaMessage(reason)) {
+    if (reason === OUTREACH_PAUSED || reason === 'email_warmup_hold' || whatsappQuotaMessage(reason)) {
       // A local denial made no provider request. Resume can try this channel
       // again without replaying any other channel already accepted.
       await this.db.message.updateMany({ where: { id: message.id, status: 'sending' },

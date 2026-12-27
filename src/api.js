@@ -61,6 +61,7 @@ import productRoutes from './routes/products.js';
 import telegramRoutes from './routes/telegram.js';
 import emailInboxRoutes from './routes/emailInbox.js';
 import emailIngressRoutes from './routes/emailIngress.js';
+import emailOptOut from './routes/emailOptOut.js';
 import emailReceiptRoutes from './routes/emailReceipts.js';
 import emailVerificationRoutes from './routes/emailVerification.js';
 import notificationRoutes from './routes/notifications.js';
@@ -555,6 +556,7 @@ app.use('/api/config/env', bulkLimiter);
 
 // Public website intake has its own opt-in origin and rate-limit boundary.
 app.use('/api/public/request-access', websiteEnquiries);
+app.use('/api/public/email-opt-out', emailOptOut);
 app.use('/api/webhooks/connector', connectorIntake);
 app.use('/api/webhooks/whatsapp-handoff', websiteWhatsAppHandoff);
 app.use('/api/webhooks/indiamart', indiamartIntake);

@@ -1,3 +1,5 @@
+import { SuppressionCenter } from '@/components/integrations/suppression-center'
+import { EmailWarmup } from '@/components/integrations/email-warmup'
 import { workspaceBase } from '@/lib/workspace-path'
 import { WorkspaceBrevo, TestToSelf } from './workspace-brevo'
 import { useState } from 'react'
@@ -188,7 +190,9 @@ export default function EmailSection() {
         />
       </div>
 
+      {canConfigure && <EmailWarmup key={dashboardScope} />}
       {canConfigure && <SenderOutcomes key={dashboardScope} />}
+      {canConfigure && <SuppressionCenter key={dashboardScope} />}
       {canConfigure && <EmailVerificationPanel />}
       {canConfigure && <EmailReceipts key={dashboardScope} accounts={accounts} />}
 

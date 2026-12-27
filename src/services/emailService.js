@@ -1,3 +1,5 @@
+import { oneClickHeaders } from '../utils/oneClick.js';
+import { loadWarmup, warmupCapacity } from './emailWarmup.js';
 import { encrypt, decrypt } from '../utils/mailPassword.js';
 import { openBrevo, sealBrevo } from '../utils/brevoCredential.js';
 import { isOutreachPaused, OUTREACH_PAUSED } from './outreachPause.js';
@@ -127,11 +129,21 @@ class EmailService {
     }
   }
 
-  async _reserveSendCapacity(accountId, { excludeMessageId = null } = {}) {
+  async _reserveSendCapacity(accountId, { excludeMessageId = null, automated = false } = {}) {
     return this._withCapacityLock(async () => {
       let account = await prisma.emailAccount.findUnique({ where: { id: accountId } });
       if (!account?.enabled) return { ok: false, error: 'Email account is disabled' };
       account = await this._resetAccountCounterIfNeeded(account);
+      let limit = account.dailyLimit;
+      if (automated) {
+        try {
+          const capacity = await warmupCapacity(prisma, account);
+          if (capacity.reason) return { ok: false, reason: 'email_warmup_hold', error: capacity.reason };
+          limit = capacity.limit;
+        } catch {
+          return { ok: false, reason: 'email_warmup_hold', error: 'Could not verify sender warmup.' };
+        }
+      }
       if (account.sentToday >= account.dailyLimit) {
         return { ok: false, error: 'Daily email limit reached' };
       }
@@ -142,9 +154,12 @@ class EmailService {
         return { ok: false, error: 'Brevo shared daily limit reached' };
       }
       const claimed = await prisma.emailAccount.updateMany({
-        where: { id: account.id, enabled: true, sentToday: { lt: account.dailyLimit } },
+        where: { id: account.id, enabled: true, sentToday: { lt: limit } },
         data: { sentToday: { increment: 1 } },
       });
+      if (claimed.count !== 1 && limit < account.dailyLimit) {
+        return { ok: false, reason: 'email_warmup_hold', error: 'Warmup capacity changed.' };
+      }
       if (claimed.count !== 1) return { ok: false, error: 'Daily email limit reached' };
       return { ok: true, account: { ...account, sentToday: account.sentToday + 1 } };
     });
@@ -420,6 +435,11 @@ class EmailService {
     if (!account) throw new Error('Brevo email account not found');
     if (account.provider !== 'brevo') throw new Error('Selected email account is not a Brevo sender');
     if (!account.enabled) throw new Error('Brevo email account is disabled');
+    // Marketing batches bypass per-message reservations. Block their writes
+    // while this sender has a ramp, including a previously prepared sendNow.
+    if (options.method === 'POST' && await loadWarmup(prisma, account.id)) {
+      throw new Error('Brevo marketing batches are unavailable during sender warmup.');
+    }
     return this._brevoRequest(account, path, options);
   }
 
@@ -457,16 +477,16 @@ class EmailService {
     await db.systemConfig.upsert({ where: { key }, update: { value }, create: { key, value } });
   }
 
-  async getBrevoAccountGroups(accountIds) {
-    const accounts = await prisma.emailAccount.findMany({
+  async getBrevoAccountGroups(accountIds, db = prisma) {
+    const accounts = await db.emailAccount.findMany({
       where: { provider: 'brevo', id: { in: accountIds.map(Number) } },
     });
-    const rows = await prisma.systemConfig.findMany({
+    const rows = await db.systemConfig.findMany({
       where: { key: { in: accounts.map(account => `email.brevo.identity.${account.id}`) } },
     });
     const config = new Map(rows.map(row => [row.key, row.value]));
     const ids = accounts.filter(a => !a.smtpPass).map(a => a.id);
-    const keys = ids.length ? await prisma.brevoCredential.findMany({ where: { senderId: { in: ids } } }) : [];
+    const keys = ids.length ? await db.brevoCredential.findMany({ where: { senderId: { in: ids } } }) : [];
     const sealed = new Map(keys.map(row => [row.senderId, row.sealedKey]));
     return new Map(accounts.map(account => {
       let identity = null;
@@ -479,12 +499,12 @@ class EmailService {
     }));
   }
 
-  async getBrevoDailyCapacity({ readOnly = false } = {}) {
-    const accounts = await prisma.emailAccount.findMany({ where: { provider: 'brevo' } });
+  async getBrevoDailyCapacity({ readOnly = false, db = prisma } = {}) {
+    const accounts = await db.emailAccount.findMany({ where: { provider: 'brevo' } });
     const reset = readOnly
       ? accounts.map(account => isSameZonedDay(account.lastResetAt || new Date(0)) ? account : { ...account, sentToday: 0 })
       : await Promise.all(accounts.map(account => this._resetAccountCounterIfNeeded(account)));
-    const groups = await this.getBrevoAccountGroups(accounts.map(account => account.id));
+    const groups = await this.getBrevoAccountGroups(accounts.map(account => account.id), db);
     return new Map(reset.map(account => {
       const group = groups.get(account.id);
       const used = reset.filter(other => !group || !groups.get(other.id) || groups.get(other.id) === group)
@@ -567,7 +587,7 @@ class EmailService {
    * @param {object} options - { leadId, accountId, subject, body, htmlBody, inReplyTo, existingMessageId }
    * @returns {{ success: boolean, messageId?: string, error?: string }}
    */
-  async sendEmail({ leadId, accountId, subject, body, htmlBody, inReplyTo, existingMessageId, attachments, cc, bcc, scheduledQueue = false, automated = false }) {
+  async sendEmail({ leadId, accountId, subject, body, htmlBody, inReplyTo, existingMessageId, attachments, cc, bcc, scheduledQueue = false, automated = false, beforeSubmit }) {
     const lead = await prisma.lead.findUnique({ where: { id: leadId } });
     if (!lead) throw new Error('Lead not found');
     if (!lead.email) throw new Error('Lead has no email address');
@@ -582,8 +602,8 @@ class EmailService {
     }
     await emailVerification.assertRecipients(recipients);
 
-    const capacity = await this._reserveSendCapacity(account.id, { excludeMessageId: existingMessageId });
-    if (!capacity.ok) return { success: false, error: capacity.error };
+    const capacity = await this._reserveSendCapacity(account.id, { excludeMessageId: existingMessageId, automated });
+    if (!capacity.ok) return { success: false, error: capacity.error, ...(capacity.reason && { reason: capacity.reason }) };
     account = capacity.account;
 
     const fromName = account.senderName || account.name || account.email;
@@ -609,7 +629,7 @@ class EmailService {
       text: body,
       html: fullHtml,
       headers: {
-        'List-Unsubscribe': listUnsubscribeHeader(account.email, lead.email),
+        ...oneClickHeaders(lead, listUnsubscribeHeader(account.email, lead.email)),
       },
     };
 
@@ -695,6 +715,16 @@ class EmailService {
       }
     }
 
+    // A sequence may have stopped while DNS and capacity checks were running.
+    if (beforeSubmit) {
+      let approved = false;
+      try { approved = await beforeSubmit(account, lead); }
+      finally {
+        if (!approved) await this._releaseSendCapacity(account.id).catch(() => {});
+      }
+      if (!approved) return { skipped: true, reason: 'dispatch_cancelled' };
+    }
+
     let messageId;
     try {
       if (account.provider === 'brevo') {
@@ -702,7 +732,7 @@ class EmailService {
         const headers = {
           'X-Mailin-custom': `lead_id:${lead.id}|outboundos_message_id:${existingMessageId || ''}`,
           'Idempotency-Key': stableBrevoIdempotencyKey(`outboundos:email:${existingMessageId || `${lead.id}:${normalizedSubject}`}`),
-          'List-Unsubscribe': listUnsubscribeHeader(account.email, lead.email),
+          ...oneClickHeaders(lead, listUnsubscribeHeader(account.email, lead.email)),
           ...(inReplyTo ? { 'In-Reply-To': inReplyTo, References: inReplyTo } : {}),
         };
         const result = await this._brevoRequest(account, '/smtp/email', {
@@ -793,8 +823,8 @@ class EmailService {
           where: { id: account.id },
           data: { lastError: null },
         }),
-        prisma.lead.update({
-          where: { id: lead.id },
+        prisma.lead.updateMany({
+          where: { id: lead.id, ...(beforeSubmit && { emailStatus: lead.emailStatus, emailOptOut: false, email: lead.email }) },
           data: {
             lastEmailAt: acceptedAt,
             emailStatus: 'sent',
@@ -1413,6 +1443,13 @@ class EmailService {
           bcc: msg.emailBcc || undefined,
         });
 
+        if (result.reason === 'email_warmup_hold') {
+          await prisma.message.updateMany({
+            where: { id: msg.id, status: 'sending' },
+            data: { status: 'queued', scheduledAt: new Date(Date.now() + 15 * 60_000), providerStatusReason: result.reason },
+          });
+          continue;
+        }
         if (result.reason === OUTREACH_PAUSED) {
           await prisma.message.updateMany({
             where: { id: msg.id, status: 'sending' },

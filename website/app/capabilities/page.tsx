@@ -212,13 +212,17 @@ export default function CapabilitiesPage() {
                 can plan up to 12 email and WhatsApp steps and preview them with sample data.
                 They can also preview eligibility and personalized text for selected leads,
                 approve a manual review queue and track each step. These reviews send no messages.
+                In opted-in secondary workspaces, managers can separately approve timed email
+                and WhatsApp template delivery and review per-step results.
               </p>
             </article>
             <article>
               <h3>WhatsApp, email or both</h3>
               <p>
-                Use supported connected channels and the sender account chosen for the campaign
-                rather than an Outbound OS-owned identity.
+                Choose a connected sender for each channel. Optional secondary workspace checks
+                flag missing consent,
+                sender capacity, email footer and verification issues, and WhatsApp window or
+                template problems before launch.
               </p>
             </article>
             <article>
@@ -344,6 +348,10 @@ export default function CapabilitiesPage() {
                   as the verified cause of revenue. Admins can compare recorded deliveries, bounces,
                   complaints and unsubscribes by sender or domain for the last 7 or 30 days.
                   Coverage depends on the events available from each provider.
+                  Opted-in secondary workspaces can cap automated email by active day and hold
+                  sends when recent bounce or complaint rates cross the warmup thresholds.
+                  Admins can review suppressed contacts and record email opt-outs. Supported
+                  authenticated SMTP reports can block matching addresses.
                 </p>
               </article>
             </div>

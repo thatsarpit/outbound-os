@@ -6451,3 +6451,460 @@ test('admin deliverability reports count distinct outbound messages and isolate 
     await db.user.deleteMany({ where: { id: { in: users.map(user => user.id) } } });
   }
 });
+
+test('automated sequence binds approval, checks the final recipient and advances only confirmed submissions', () =>
+  withSequenceQueue(async ({ db, agent, admin, managerId, draft, call, add }) => {
+    const { SequenceDelivery } = await import('../src/services/sequenceDelivery.js');
+    const env = {
+      OUTBOUNDOS_REVENUE_TOOLS: 'true', OUTBOUNDOS_WORKSPACE_ID: 'development-sales',
+      OUTBOUNDOS_VERIFIED_EMAIL_DOMAINS: 'example.test', OUTBOUNDOS_POSTAL_ADDRESS: '12 Sample Street',
+      OUTBOUNDOS_UNSUBSCRIBE_URL: 'https://example.test/unsubscribe',
+    };
+    const prior = Object.fromEntries(Object.keys(env).map(k => [k, process.env[k]]));
+    Object.assign(process.env, env);
+    const account = await db.emailAccount.create({ data: {
+      name: 'Sales', email: 'sequence-sender@example.test', smtpHost: 'smtp.example.test',
+      smtpUser: 'fixture', smtpPass: 'fixture', enabled: true, status: 'verified',
+    } });
+    const wa = await db.whatsAppAccount.create({ data: {
+      name: 'Sales', cloudApiToken: 'fixture', cloudApiPhoneId: '1234', enabled: true,
+    } });
+    const ids = [];
+    try {
+      process.env.OUTBOUNDOS_WORKSPACE_ID = 'primary';
+      assert.deepEqual(await call('GET', '/delivery'), { enabled: false });
+      await call('POST', '/delivery/preview', { version: 1 }, 403);
+      Object.assign(process.env, env);
+      await call('GET', '/delivery', undefined, 403, agent);
+      assert.equal((await call('GET', '/delivery')).enabled, true);
+      let clock = Date.parse('2030-01-07T16:00Z');
+      let open = true;
+      const now = () => new Date(clock);
+      const provider = { listApprovedTemplates: async () => ({ ok: true, templates: [{
+        name: 'sample_followup', language: 'en_US', category: 'MARKETING', body: 'Follow-up for {{1}}',
+        bodyVariables: ['1'], manualSupported: true,
+      }] }) };
+      for (let i = 0; i < 6; i++) ids.push(await add());
+      const [first, replied, stopped, uncertain, optedOut, held] = ids;
+      const sent = [];
+      let hold = true;
+      const email = { sendEmail: async ({ leadId, beforeSubmit }) => {
+        if (leadId === held && hold) return { success: false, reason: 'email_warmup_hold' };
+        const lead = await db.lead.findUnique({ where: { id: leadId } });
+        if (leadId === optedOut) await db.lead.update({ where: { id: leadId }, data: { emailOptOut: true } });
+        if (!await beforeSubmit(account, lead)) return { success: false };
+        sent.push(leadId);
+        if (leadId === uncertain) throw new Error('lost response');
+        return { success: true, messageId: '<sample-' + leadId + '@example.test>' };
+      } };
+      const whatsapp = { sendCampaignTemplate: async (phone, name, params, senderId, options) => {
+        if (!await options.beforeSubmit(senderId)) return { success: false };
+        sent.push(params[0]);
+        return { success: true, waMessageId: 'wa-' + phone };
+      } };
+      const options = { db, email, provider, whatsapp, businessHours: () => open, now, reconcile: async () => {} };
+      const worker = new SequenceDelivery(options);
+      const input = { version: 1, leadIds: ids, variant: 'B', emailId: account.id, whatsappId: wa.id };
+      const review = (row, actor = managerId) => worker.review(draft.id, actor, row, true);
+      const preview = await worker.review(draft.id, managerId, input);
+      assert.equal(preview.recipients[0].steps[0].subject, 'For Paper Studio');
+      assert.match(preview.recipients[0].steps[0].body, /12 Sample Street/);
+      assert.equal(preview.recipients[0].steps[1].body, 'Follow-up for Casey Buyer 0');
+      const approval = { ...input, reviewToken: preview.reviewToken };
+      await assert.rejects(review(approval, 'other'), /changed/);
+      await assert.rejects(review({ ...approval, variant: 'A' }), /changed/);
+      await assert.rejects(review({ ...approval, leadIds: [first] }), /changed/);
+      assert.equal((await review(approval)).count, ids.length);
+      await assert.rejects(review(approval), /already/);
+      const duplicate = await add({email:'SEQUENCE-QUEUE-0@example.test'});
+      await assert.rejects(worker.review(draft.id,managerId,{...input,leadIds:[duplicate]}),/duplicate destinations/);
+      const entries = () => db.sequenceEnrollment.findMany({ where: { draftId: draft.id }, orderBy: { id: 'asc' } });
+      const item = (await entries())[2];
+      assert.equal(item.leadId, stopped);
+      await call('POST', '/delivery/' + item.id + '/stop', { version: item.version }, 403, agent);
+      await call('POST', '/delivery/' + item.id + '/stop', { version: item.version }, 200, admin);
+      await call('POST', '/delivery/' + item.id + '/stop', { version: item.version }, 409);
+      await call('DELETE', '', { version: 1 }, 409);
+      assert.deepEqual((await call('GET', '/queue')).entries, []);
+      await worker.tick();
+      clock += 86400000;
+      open = false;
+      await worker.tick();
+      assert.equal(sent.length, 0);
+      open = true;
+      await Promise.all([worker.tick(), new SequenceDelivery(options).tick()]);
+      assert.deepEqual(sent.sort((a,b) => a-b), [first, replied, uncertain]);
+      assert.deepEqual((await entries()).map(r => r.status),
+        ['scheduled', 'scheduled', 'stopped', 'uncertain', 'stopped', 'scheduled']);
+      await db.lead.update({ where: { id: replied }, data: { repliedAt: now() } });
+      hold = false;
+      clock += 900000;
+      await worker.tick();
+      assert.equal(sent.at(-1), held);
+      await db.lead.update({ where: { id: held }, data: { emailStatus: 'bounced' } });
+      clock += 172800000;
+      await worker.tick();
+      await worker.tick();
+      assert.deepEqual(sent, [first, replied, uncertain, held, 'Casey Buyer 0']);
+      await db.message.updateMany({ where: { leadId: first, channel: 'whatsapp' }, data: { status: 'delivered' } });
+      const report = await call('GET', '/delivery');
+      assert.deepEqual(report.stats.map(s => [s.accepted,s.delivered,s.replied]), [[3,0,1],[1,1,0]]);
+      assert.equal('deliveryConfig' in report.entries[0], false);
+      assert.deepEqual((await entries()).map(r => r.status),
+        ['completed', 'stopped', 'stopped', 'uncertain', 'stopped', 'stopped']);
+    } finally {
+      for (const [key, value] of Object.entries(prior)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+      await db.message.deleteMany({ where: { leadId: { in: ids } } });
+      await db.emailAccount.delete({ where: { id: account.id } });
+      await db.whatsAppAccount.delete({ where: { id: wa.id } });
+    }
+  }));
+
+test('SMTP suppression needs a trusted complete IMAP delivery report and stops only the matching address once', async () => {
+  const { default: db } = await import('../src/utils/prismaClient.js');
+  const { InboundEmailIngestion } = await import('../src/services/inboundEmailIngestion.js');
+  const env = { OUTBOUNDOS_WORKSPACE_ID: 'primary', OUTBOUNDOS_REVENUE_TOOLS: 'true' };
+  const spool = { store: async () => 'synthetic-smtp-report' };
+  const service = new InboundEmailIngestion({ db, env, spool });
+  const sender = 'smtp-sales@example.test', daemon = 'mailer-daemon@example.test', recipient = 'smtp-buyer@example.test';
+  const account = await db.emailAccount.create({ data: {
+    name: 'SMTP fixture', email: sender, smtpHost: 'smtp.example.test', smtpUser: sender, smtpPass: 'fixture',
+    imapHost: 'imap.example.test', imapUser: sender, imapSecure: true, status: 'verified', enabled: true,
+  } });
+  const leadIds = [];
+  const prefix = 'imap-inbound:smtp-fixture-';
+  try {
+    for (const [index, email] of [recipient, recipient.toUpperCase(), recipient, 'unrelated-smtp@example.test'].entries()) {
+      const lead = await db.lead.create({ data: { name: 'SMTP fixture', email, mobile: 'no-phone:smtp-' + index,
+        status: 'contacted', emailStatus: index === 2 ? 'complained' : 'sent', emailOptOut: index === 2 } });
+      leadIds.push(lead.id);
+    }
+    const message = { channel: 'email', emailAccountId: account.id, direction: 'outbound', content: 'Sample' };
+    const sent = await db.message.create({ data: { ...message, leadId: leadIds[0], status: 'sent', emailRecipient: recipient,
+      sentAt: new Date('2026-10-23T11:58:00Z'), emailMessageId: '<smtp-original@example.test>' } });
+    for (const leadId of leadIds) await db.message.create({ data: { ...message, leadId, status: 'queued' } });
+    const unrelated = await db.message.create({ data: { ...message, leadId: leadIds[0], channel: 'whatsapp', status: 'queued' } });
+    const rawMime = Buffer.from([
+      'Return-Path: <>', 'Authentication-Results: imap.example.test; dkim=pass header.d=example.test',
+      'Received: from smtp.example.test by imap.example.test with ESMTPS; Fri, 23 Oct 2026 12:00:00 +0000',
+      'From: ' + daemon, 'To: ' + sender, 'Message-ID: <smtp-report@example.test>', 'Subject: Failed delivery',
+      'MIME-Version: 1.0', 'Content-Type: multipart/report; report-type=delivery-status; boundary=fixture', '',
+      '--fixture', 'Content-Type: text/plain', '', 'Recipient not found.', '',
+      '--fixture', 'Content-Type: message/delivery-status', '', 'Reporting-MTA: dns; smtp.example.test', '',
+      'Final-Recipient: rfc822; ' + recipient, 'Action: failed', 'Status: 5.1.1', 'Diagnostic-Code: smtp; 550 No such user', '',
+      '--fixture', 'Content-Type: message/rfc822', '', 'From: ' + sender, 'To: ' + recipient,
+      'Message-ID: <smtp-original@example.test>', '', 'Sample', '', '--fixture--', '',
+    ].join('\r\n'));
+    const deliver = (key, options = {}) => service.ingest({ rawMime, provider: 'imap', accountId: account.id,
+      envelopeFrom: daemon, envelopeTo: [sender], dedupeKey: prefix + key, receivedAt: new Date('2026-10-23T12:00:00Z'), ...options });
+    const status = async id => (await db.message.findUniqueOrThrow({ where: { id } })).status;
+    await deliver('primary');
+    env.OUTBOUNDOS_WORKSPACE_ID = 'fixture-secondary';
+    env.OUTBOUNDOS_REVENUE_TOOLS = 'false';
+    await deliver('disabled');
+    env.OUTBOUNDOS_REVENUE_TOOLS = 'true';
+    await deliver('cloudflare', { provider: 'cloudflare' });
+    await deliver('partial', { complete: false });
+    await deliver('wrong-from', { envelopeFrom: 'another@example.test' });
+    await deliver('wrong-to', { envelopeTo: ['other@example.test'] });
+    await deliver('wrong-account', { accountId: account.id + 1 });
+    assert.equal(await status(sent.id), 'sent');
+    const saved = await deliver('valid');
+    assert.equal(saved.receipt.state, 'matched');
+    assert.equal(saved.humanReply, false);
+    assert.equal(saved.inbound.emailInboundKind, 'delivery_report');
+    assert.equal((await deliver('valid')).duplicate, true);
+    await deliver('repeat');
+    assert.equal(await status(sent.id), 'bounced');
+    assert.equal(await status(unrelated.id), 'queued');
+    const leads = await db.lead.findMany({ where: { id: { in: leadIds } }, orderBy: { id: 'asc' } });
+    assert.deepEqual(leads.map(lead => lead.emailStatus), ['bounced', 'bounced', 'complained', 'sent']);
+    assert.ok(leads.every(lead => lead.status === 'contacted' && !lead.repliedAt));
+    const queue = await db.message.findMany({ where: { leadId: { in: leadIds }, channel: 'email', direction: 'outbound',
+      id: { not: sent.id } }, orderBy: { id: 'asc' } });
+    assert.deepEqual(queue.map(row => row.status), ['cancelled', 'cancelled', 'cancelled', 'queued']);
+    assert.equal(await db.activityLog.count({ where: { type: 'smtp_bounce', leadId: leadIds[0] } }), 1);
+    const abuseId = '<abuse-original@example.test>';
+    const accepted = await db.message.create({ data: { ...message, leadId:leadIds[0], status:'delivered', emailRecipient:recipient,
+      sentAt:new Date('2026-10-23T11:58:00Z'), emailMessageId:abuseId } });
+    const arf = rawMime.toString().replace('report-type=delivery-status','report-type=feedback-report')
+      .replace(/message\/delivery-status[\s\S]*?--fixture/, [
+        'message/feedback-report','','Feedback-Type: abuse','User-Agent: Fixture','Version: 1',
+        'Reporting-MTA: dns; smtp.example.test', 'Original-Mail-From: <' + sender + '>',
+        'Original-Rcpt-To: rfc822; ' + recipient,'','--fixture',
+      ].join('\r\n')).replace('<smtp-original@example.test>',abuseId);
+    await deliver('wrong-recipient',{rawMime:Buffer.from(arf.replace('rfc822; '+recipient,'rfc822; wrong@example.test'))});
+    assert.equal(await db.activityLog.count({where:{type:'smtp_complaint',leadId:leadIds[0]}}),0);
+    await deliver('complaint',{rawMime:Buffer.from(arf)});
+    await deliver('replay',{rawMime:Buffer.from(arf)});
+    assert.equal(await db.activityLog.count({where:{type:'smtp_complaint',leadId:leadIds[0]}}),1);
+    assert.equal(await db.lead.count({where:{id:{in:leadIds},emailStatus:'complained',emailOptOut:true}}),3);
+    assert.equal(await status(accepted.id),'delivered');
+  } finally {
+    await db.inboundEmailReceipt.deleteMany({ where: { dedupeKey: { startsWith: prefix } } });
+    await db.activityLog.deleteMany({ where: { type: 'smtp_bounce', leadId: { in: leadIds } } });
+    await db.lead.deleteMany({ where: { id: { in: leadIds } } });
+    await db.emailAccount.delete({ where: { id: account.id } });
+  }
+});
+
+test('one-click opt-out requires the exact signed workspace, address and POST, honours duplicates and retries', async () => {
+  const { default: db } = await import('../src/utils/prismaClient.js');
+  const { oneClickHeaders } = await import('../src/utils/oneClick.js');
+  const env = { OUTBOUNDOS_REVENUE_TOOLS:'true', OUTBOUNDOS_WORKSPACE_ID:'sample',
+    OUTBOUNDOS_UNSUBSCRIBE_ORIGIN:'https://sample.example.test', OUTBOUNDOS_UNSUBSCRIBE_SECRET:crypto.randomBytes(32).toString('hex') };
+  const prior = Object.fromEntries(Object.keys(env).map(k => [k, process.env[k]]));
+  Object.assign(process.env, env);
+  const ids = [];
+  try {
+    const email = 'click@example.test';
+    for (const address of [email, email.toUpperCase()]) {
+      ids.push((await db.lead.create({data:{name:'Opt-out fixture',mobile:'click-fixture-'+ids.length,email:address}})).id);
+    }
+    const lead = { id:ids[0], email };
+    const headers = oneClickHeaders(lead, '<mailto:hello@example.test>');
+    const path = new URL(headers['List-Unsubscribe'].match(/<([^>]+)>/)[1]).pathname;
+    const body = headers['List-Unsubscribe-Post'];
+    assert.equal(body, 'List-Unsubscribe=One-Click');
+    const post = (data = body) => fetch(new URL(path, baseUrl), { method:'POST', headers:{'X-Forwarded-For':'192.0.2.213'}, body:new URLSearchParams(data) });
+    await request('GET',path,{headers:{'X-Forwarded-For':'192.0.2.213'}});
+    assert.equal((await post('List-Unsubscribe=no')).status,400);
+    process.env.OUTBOUNDOS_WORKSPACE_ID = 'different';
+    assert.equal((await post()).status,404);
+    Object.assign(process.env, env);
+    const count = () => db.lead.count({where:{id:{in:ids},emailOptOut:true}});
+    assert.equal(await count(),0);
+    assert.equal((await post()).status,204);
+    assert.equal((await post()).status,204);
+    assert.equal(await count(),2);
+    assert.equal(await db.activityLog.count({where:{type:'email_opt_out',leadId:lead.id}}),1);
+    await db.lead.update({where:{id:lead.id},data:{email:'changed@example.test'}});
+    assert.equal((await post()).status,404);
+  } finally {
+    for (const [key, value] of Object.entries(prior)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    await db.lead.deleteMany({where:{id:{in:ids}}});
+  }
+});
+
+test('sender warmup is admin-only and campaign preflight observes consent, verification and automated capacity without sending', () =>
+  withDeliveryFixture(async ({ prisma: db, lead, accounts, createMessage }) => {
+    const { signToken } = await import('../src/auth/rbac.js');
+    const { default: email } = await import('../src/services/emailService.js');
+    const users = await Promise.all(['admin', 'manager', 'agent'].map(role => db.user.create({ data: {
+      name: 'Warmup fixture', role, email: `warmup-${role}@example.test`, passwordHash: 'fixture',
+    } })));
+    const [admin, manager, agent] = users.map((user, index) => ({
+      Authorization: `Bearer ${signToken(user)}`, 'X-Forwarded-For': `198.51.100.${212 + index}`,
+    }));
+    const sender = await db.emailAccount.update({ where: { id: accounts[0].id }, data: {
+      enabled: true, status: 'verified', provider: 'custom', dailyLimit: 20, hourlyLimit: 10,
+    } });
+    const postal = '12 Fixture Road';
+    const link = 'https://example.test/unsubscribe';
+    const campaign = await db.campaign.create({ data: {
+      name: 'Warmup preflight fixture', channel: 'email', emailSenderAccountId: sender.id,
+      messageTemplate: 'Product information\n' + postal + '\n' + link,
+      campaignLeads: { create: { leadId: lead.id } },
+    } });
+    const settings = { enabled: true, initial: 2, increment: 1, ceiling: 5, startHour: 0, endHour: 24, restDays: [] };
+    const endpoint = '/api/email/warmup';
+    const save = (body, headers = admin) => request('PUT', endpoint + '/' + sender.id, { body, headers });
+    const report = (headers = admin) => request('GET', endpoint, { headers });
+    const preflight = (headers = manager) => request('GET', '/api/campaigns/' + campaign.id + '/preflight', { headers });
+    const original = process.env;
+    try {
+      process.env = { ...original, OUTBOUNDOS_WORKSPACE_ID: 'primary', OUTBOUNDOS_REVENUE_TOOLS: 'true',
+        OUTBOUNDOS_VERIFIED_EMAIL_DOMAINS: 'example.test', OUTBOUNDOS_POSTAL_ADDRESS: postal, OUTBOUNDOS_UNSUBSCRIBE_URL: link };
+      assert.deepEqual((await report()).body, { available: false });
+      assert.equal((await save(settings)).status, 404);
+      assert.deepEqual((await preflight()).body, { enabled: false, issues: [] });
+      process.env.OUTBOUNDOS_WORKSPACE_ID = 'sales';
+      assert.equal((await report(manager)).status, 403);
+      assert.equal((await save(settings, manager)).status, 403);
+      assert.equal((await preflight(agent)).status, 403);
+      assert.equal((await save({ ...settings, initial: 6 })).status, 400);
+      assert.deepEqual((await save(settings)).body, { saved: true });
+      const initial = await report();
+      assert.equal(initial.status, 200);
+      assert.match(initial.headers['cache-control'], /no-store/);
+      assert.doesNotMatch(JSON.stringify(initial.body), /smtpPass|smtpUser|imapPass|fake-no-network-credential/);
+      const current = initial.body.senders.find(row => row.id === sender.id);
+      assert.equal(current.limit, 2);
+      assert.equal(current.reason, null);
+      assert.equal(initial.body.senders.find(row => row.id === accounts[1].id).plan.enabled, false);
+      assert.equal((await save({ ...settings, increment: 2 })).status, 200);
+      const revised = (await report()).body.senders.find(row => row.id === sender.id);
+      assert.equal(revised.plan.startedAt, current.plan.startedAt);
+      assert.equal(revised.plan.increment, 2);
+      const missing = await preflight();
+      assert.equal(missing.status, 200);
+      assert.match(missing.headers['cache-control'], /no-store/);
+      for (const code of ['email_consent', 'verification']) assert.ok(missing.body.issues.some(issue => issue.code === code));
+      await db.lead.update({ where: { id: lead.id }, data: {
+        emailMarketingConsent: true, emailMarketingConsentAt: new Date(), emailMarketingConsentSource: 'fixture',
+      } });
+      await db.emailVerification.create({ data: { email: lead.email, status: 'ready', reason: 'fixture',
+        result: '{}', checkedAt: new Date(), expiresAt: new Date(Date.now() + 3600000) } });
+      assert.deepEqual((await preflight()).body, { enabled: true, issues: [] });
+      await createMessage({ sentAt: new Date(Date.now() - 60000), status: 'bounced' });
+      const held = (await report()).body.senders.find(row => row.id === sender.id);
+      assert.match(held.reason, /bounce/i);
+      assert.ok((await preflight()).body.issues.some(issue => issue.code === 'email_capacity'));
+      const capacity = await email._reserveSendCapacity(sender.id, { automated: true });
+      assert.equal(capacity.ok, false);
+      assert.equal(capacity.reason, 'email_warmup_hold');
+      assert.equal((await db.emailAccount.findUnique({ where: { id: sender.id } })).sentToday, 0);
+      assert.equal((await db.campaign.findUnique({ where: { id: campaign.id } })).status, 'draft');
+      assert.equal(await db.message.count({ where: { leadId: lead.id } }), 1, 'only the synthetic bounce exists');
+    } finally {
+      process.env = original;
+      await db.systemConfig.deleteMany({ where: { key: 'email.warmup.' + sender.id } });
+      await db.emailVerification.deleteMany({ where: { email: lead.email } });
+      await db.campaign.delete({ where: { id: campaign.id } });
+      await db.user.deleteMany({ where: { id: { in: users.map(user => user.id) } } });
+    }
+  }));
+
+test('suppression center requires an admin and current duplicate review, preserves complaints and cancels queued email', async () => {
+  const { default: db } = await import('../src/utils/prismaClient.js');
+  const { signToken } = await import('../src/auth/rbac.js');
+  const users = await Promise.all(['admin','manager'].map(role => db.user.create({ data: {
+    name: 'Suppression fixture', role, passwordHash: 'fixture', email: 'suppression-' + role + '@example.test',
+  } })));
+  const [admin, manager] = users.map((user,index) => ({
+    Authorization: 'Bearer ' + signToken(user), 'X-Forwarded-For': '198.51.100.' + (216 + index),
+  }));
+  const endpoint = '/api/email/suppressions';
+  const email = 'suppression-test@example.test';
+  const ids = [];
+  const add = async (data = {}) => {
+    const item = await db.lead.create({ data: {
+      name: 'SuppressionCase ' + ids.length, mobile: 'no-phone:suppression-' + ids.length, email, ...data,
+    } });
+    ids.push(item.id);
+    return item.id;
+  };
+  const original = process.env;
+  try {
+    const first = await add({ tags: 'New, WHATSAPP_OPTED_OUT, internal_only' });
+    await add({ email: email.toUpperCase(), emailStatus: 'complained', emailOptOut: true });
+    const other = await add({ email: 'other-suppression@example.test', tags: 'not_dnc' });
+    const list = (filter, headers = admin) => request('GET', endpoint + '?q=suppressioncase&filter=' + filter, { headers });
+    const preview = () => request('GET', endpoint + '/' + first + '/preview', { headers: admin });
+    const optOut = (token, confirm = true, headers = admin) => request('POST', endpoint + '/' + first + '/opt-out', {
+      headers, body: { token, confirm },
+    });
+    process.env = { ...original, OUTBOUNDOS_REVENUE_TOOLS: 'true', OUTBOUNDOS_WORKSPACE_ID: 'primary' };
+    assert.deepEqual((await list('all')).body, { available: false });
+    assert.equal((await preview()).status, 404);
+    process.env.OUTBOUNDOS_WORKSPACE_ID = 'sales';
+    assert.equal((await list('all', manager)).status, 403);
+    assert.equal((await list('invalid')).status, 400);
+    const initial = await list('blocked');
+    assert.equal(initial.status, 200);
+    assert.match(initial.headers['cache-control'], /no-store/);
+    assert.equal(initial.body.total, 2);
+    assert.doesNotMatch(JSON.stringify(initial.body), /internal_only|no-phone/);
+    assert.deepEqual((await list('whatsapp')).body.items.map(row => row.id), [first]);
+    assert.equal((await list('all')).body.total, 3);
+    const old = (await preview()).body;
+    assert.equal(old.count, 2);
+    await add({email: ' ' + email + ' '});
+    for (const leadId of ids) await db.message.create({ data: {
+      leadId, direction:'outbound', channel:'email', status:'queued', content:'Synthetic queued email',
+    } });
+    assert.equal((await optOut(old.token)).status, 409);
+    const { token, count } = (await preview()).body;
+    assert.equal(count, 3);
+    assert.equal((await optOut(token, false)).status, 400);
+    assert.equal((await optOut(token, true, manager)).status, 403);
+    assert.equal(await db.message.count({where:{leadId:{in:ids},status:'queued'}}), 4);
+    assert.deepEqual((await optOut(token)).body, {count:3});
+    assert.equal((await list('complained')).body.total, 1);
+    assert.equal((await list('opt-out')).body.total, 3);
+    assert.equal((await list('unsubscribed')).body.total, 2);
+    assert.equal(await db.message.count({where:{leadId:{in:ids},status:'cancelled'}}), 3);
+    assert.equal(await db.message.count({where:{leadId:other,status:'queued'}}), 1);
+    const audit = await db.activityLog.findFirstOrThrow({where:{type:'admin_email_opt_out', leadId:first}});
+    assert.equal(JSON.parse(audit.meta).affectedContacts, 3);
+    assert.doesNotMatch(audit.meta, /example.test/);
+  } finally {
+    process.env = original;
+    await db.activityLog.deleteMany({where:{type:'admin_email_opt_out',leadId:{in:ids}}});
+    await db.message.deleteMany({where:{leadId:{in:ids}}});
+    await db.lead.deleteMany({where:{id:{in:ids}}});
+    await db.user.deleteMany({where:{id:{in:users.map(user=>user.id)}}});
+  }
+});
+
+test('startup holds interrupted sequence emails outside the generic retry queue even when delivery is disabled', async t =>
+  withDeliveryFixture(async ({ prisma, createMessage }) => {
+    const { default: followup } = await import('../src/services/followup.js');
+    const { default: imessage } = await import('../src/services/imessage.js');
+    t.mock.method(imessage, 'recoverStuckMessages', async () => ({ count: 0, requeued: 0 }));
+    const rows = [];
+    for (const providerStatusReason of ['sequence_preparing', 'sequence_submitting', null]) {
+      rows.push(await createMessage({
+        status: 'sending', providerStatusReason, providerCampaignId: null, sentAt: null,
+        scheduledAt: new Date(0), updatedAt: new Date(0),
+      }));
+    }
+    await followup.recoverStuckMessages();
+    await followup.recoverStuckMessages();
+    const recovered = await prisma.message.findMany({
+      where: { id: { in: rows.map(row => row.id) } }, orderBy: { id: 'asc' },
+      select: { status: true, providerStatusReason: true },
+    });
+    assert.deepEqual(recovered.map(row => row.status), ['unconfirmed', 'unconfirmed', 'queued']);
+    assert.ok(recovered.slice(0, 2).every(row => row.providerStatusReason === 'confirmation_unknown'));
+  }));
+
+test('email-only delivery routes bind the reviewer and submit the approved email through the SMTP adapter once', async t =>
+  withSequenceQueue(async ({db, draft, plan, call, add, admin}) => {
+    const { default: email } = await import('../src/services/emailService.js');
+    const { SequenceDelivery } = await import('../src/services/sequenceDelivery.js');
+    const original = process.env;
+    const leadId = await add();
+    const sender = await db.emailAccount.create({data:{
+      email:'example-sales@example.test', name:'Sample', enabled:true, status:'verified',
+      smtpHost:'smtp.example.test',smtpUser:'example-sales@example.test',smtpPass:'fixture',
+    }});
+    try {
+      process.env = { ...original, OUTBOUNDOS_REVENUE_TOOLS:'true', OUTBOUNDOS_WORKSPACE_ID:'sample',
+        OUTBOUNDOS_VERIFIED_EMAIL_DOMAINS:'example.test', OUTBOUNDOS_POSTAL_ADDRESS:'Sample Road',
+        OUTBOUNDOS_UNSUBSCRIBE_URL:'https://example.test/leave', OUTBOUNDOS_UNSUBSCRIBE_ORIGIN:'https://example.test',
+        OUTBOUNDOS_UNSUBSCRIBE_SECRET:crypto.randomBytes(32).toString('hex') };
+      const submitted = [];
+      t.mock.method(email,'_getTransport',() => ({sendMail:async options=>{
+        submitted.push(options);
+        return { messageId:'<accepted@example.test>' };
+      }}));
+      const row = await call('PATCH','',{...plan,steps:[plan.steps[0]],version:1});
+      const selection = {leadIds:[leadId],emailId:sender.id,variant:'A',version:row.version};
+      const review = await call('POST','/delivery/preview',selection);
+      const approved = {...selection,reviewToken:review.reviewToken};
+      await call('POST','/delivery/approve',approved,409,admin);
+      await call('POST','/delivery/approve',approved);
+      assert.equal(submitted.length,0);
+      const worker = new SequenceDelivery({db,email,businessHours:()=>true,now:()=>new Date('2050-01-10T16:00Z')});
+      await worker.tick();
+      await worker.tick();
+      assert.equal(submitted.length,1);
+      assert.equal(submitted[0].text,review.recipients[0].steps[0].body);
+      assert.equal(submitted[0].subject,review.recipients[0].steps[0].subject);
+      assert.equal(submitted[0].headers['List-Unsubscribe-Post'],'List-Unsubscribe=One-Click');
+      assert.equal((await worker.list(draft.id)).entries[0].status,'completed');
+      assert.equal(await db.message.count({where:{leadId,status:'sent'}}),1);
+    } finally {
+      process.env = original;
+      await db.message.deleteMany({where:{leadId}});
+      await db.lead.update({where:{id:leadId},data:{assignedEmailAccountId:null}});
+      await db.emailAccount.delete({where:{id:sender.id}});
+    }
+  }));

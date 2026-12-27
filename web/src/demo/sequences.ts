@@ -33,7 +33,9 @@ export function sequenceFixtures(lookup: Parameters<typeof demoQueue>[0]) {
     { ...initial, id: 1, version: 1, createdAt: date, updatedAt: date },
   ]
   return (path: string, method: string, body: RequestInit['body'], paused: boolean) => {
-    const route = path.match(/^\/api\/sequences\/(\d+)\/(preview|enroll|queue(?:\/(?:sync|\d+))?)$/)
+    const route = path.match(
+      /^\/api\/sequences\/(\d+)\/(preview|enroll|delivery(?:\/(?:preview|approve|\d+\/stop))?|queue(?:\/(?:sync|\d+))?)$/,
+    )
     if (route) {
       const draft = drafts.find((item) => item.id === Number(route[1]))
       return draft
@@ -57,7 +59,8 @@ export function sequenceFixtures(lookup: Parameters<typeof demoQueue>[0]) {
       return Response.json(
         {
           code: 'active_sequence_reviews',
-          error: 'Finish or stop active reviews before editing or deleting this sequence.',
+          error:
+            'Finish or stop active reviews and deliveries before editing or deleting this sequence.',
         },
         { status: 409 },
       )

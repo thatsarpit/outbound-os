@@ -1,3 +1,4 @@
+import sequenceDelivery from '../services/sequenceDelivery.js';
 import { editableDraft, readQueue, reviewAudience, updateQueue } from '../services/sequenceQueue.js';
 import { Router } from 'express';
 import prisma from '../utils/prismaClient.js';
@@ -56,7 +57,7 @@ function handle(action) {
     try {
       await action(req, res);
     } catch (error) {
-      if ([400, 409].includes(error.statusCode)) return res.status(error.statusCode).json({ error: error.message, code: error.code });
+      if ([400, 403, 404, 409].includes(error.statusCode)) return res.status(error.statusCode).json({ error: error.message, code: error.code });
       if (['P2025', 'P2002', 'P2034'].includes(error.code)) {
         return res.status(409).json({ error: 'This draft changed or was removed. Reload the sequence list before continuing.' });
       }
@@ -134,6 +135,29 @@ router.post('/:id/queue/:entryId', handle(async (req, res) => {
   check(exactKeys(req.body, ['version', 'action']) && ['review', 'stop'].includes(req.body.action), 'Choose review or stop.');
   const result = await prisma.$transaction(db => updateQueue(db, req.user.id, id, entryId, req.body));
   res.status(result.error ? 409 : 200).json(result);
+}));
+
+router.get('/:id/delivery', handle(async (req, res) => {
+  const id = Number(req.params.id);
+  check(validId(id) && String(id) === req.params.id, 'Choose a valid draft.');
+  res.json(await sequenceDelivery.list(id));
+}));
+
+for (const action of ['preview', 'approve']) {
+  router.post('/:id/delivery/' + action, handle(async (req, res) => {
+    const { id } = revision(req);
+    const approve = action === 'approve';
+    const allowed = ['version', 'leadIds', 'variant', 'emailId', 'whatsappId', ...(approve ? ['reviewToken'] : [])];
+    check(Object.keys(req.body).every(key => allowed.includes(key)), 'Unexpected delivery fields.');
+    res.json(await sequenceDelivery.review(id, req.user.id, req.body, approve));
+  }));
+}
+
+router.post('/:id/delivery/:entryId/stop', handle(async (req, res) => {
+  const { id, version } = revision(req);
+  const entryId = Number(req.params.entryId);
+  check(exactKeys(req.body, ['version']) && String(entryId) === req.params.entryId, 'Choose a valid delivery.');
+  res.json(await sequenceDelivery.stop(id, entryId, version, req.user.id));
 }));
 
 export default router;

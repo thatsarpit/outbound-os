@@ -12,7 +12,7 @@ const fingerprint = value => createHash('sha256').update(JSON.stringify(value)).
 const current = draft => ({ draftId: draft.id, draftVersion: draft.version });
 
 export async function editableDraft(db, id) {
-  const active = await db.sequenceEnrollment.findFirst({ where: { draftId: id, status: 'active' }, select: { id: true } });
+  const active = await db.sequenceEnrollment.findFirst({ where: { draftId: id, status: { in: ['active', 'scheduled', 'submitting'] } }, select: { id: true } });
   if (active) conflict('Finish or stop active reviews before editing or deleting this sequence. You can save a copy.', 'active_sequence_reviews');
 }
 
@@ -104,7 +104,7 @@ async function advance(db, actorId, row, data) {
 export async function readQueue(db, actorId, id, sync) {
   const draft = await loadDraft(db, id);
   const rows = await db.sequenceEnrollment.findMany({
-    where: current(draft), orderBy: [{ dueAt: 'asc' }, { id: 'asc' }],
+    where: { ...current(draft), deliveryConfig: null }, orderBy: [{ dueAt: 'asc' }, { id: 'asc' }],
   });
   const leads = await loadAudience(db, rows.map(row => row.leadId));
   const entries = [];
@@ -129,7 +129,7 @@ export async function readQueue(db, actorId, id, sync) {
 
 export async function updateQueue(db, actorId, id, entryId, { version, action }) {
   const draft = await loadDraft(db, id);
-  const row = await db.sequenceEnrollment.findFirst({ where: { ...current(draft), id: entryId, version, status: 'active' } });
+  const row = await db.sequenceEnrollment.findFirst({ where: { ...current(draft), id: entryId, version, deliveryConfig: null, status: 'active' } });
   if (!row) conflict('The review changed. Refresh the queue.');
   if (action === 'stop') {
     await advance(db, actorId, row, { status: 'stopped', reason: 'Stopped by a manager.' });
@@ -152,3 +152,5 @@ export async function updateQueue(db, actorId, id, entryId, { version, action })
   } : { status: 'completed' });
   return { ok: true };
 }
+
+export { loadDraft, loadAudience, evaluate, audit, fingerprint, current };
