@@ -88,3 +88,10 @@ Open the conversation’s **Lead details** on desktop or mobile. Under **Pipelin
 From an active stage, you can move forward to **Replied**, **Engaged** or **Closed**. These stages stop automated follow-ups. Changing the stage leaves the conversation’s resolution and read state alone. Use the dedicated deal action to record revenue. Paused, closed and unavailable leads retain their stage in Inbox.
 
 If someone else changes the stage or tags while you edit, cancel and reopen the editor to review the latest values before saving.
+
+
+## Review pipeline deal values
+
+Each stage counts recorded and missing deal values across its loaded cards before filtering. Select **Deal value → Missing** to find gaps or **Recorded** to inspect the saved amounts. The age filter can narrow either view. Use **Load more leads** to expand the review. Stage totals still cover all leads in that stage.
+
+A recorded zero counts as a value. Empty, negative and invalid amounts appear as missing. Imported leads can carry amounts in different currencies and the lead record has no currency field. Pipeline displays each amount as saved, without converting or adding values. Check the original source for the currency.

@@ -9,6 +9,7 @@ import {
   PIPELINE_STAGES,
   PIPELINE_STALE_DAYS,
   stalePipelineDays,
+  pipelineDealCoverage,
   OUTSIDE_PIPELINE_STAGES,
   loadedPipelineLeads,
   nextPipelinePage,
@@ -35,6 +36,7 @@ interface PipelineLead {
   status: string
   leadTier: string | null
   score: number | null
+  dealValue?: number | null
   product: string | null
   updatedAt: string
 }
@@ -66,6 +68,7 @@ export default function PipelinePage() {
   const [draggedLead, setDraggedLead] = useState<PipelineLead | null>(null)
   const [dragOverStage, setDragOverStage] = useState<string | null>(null)
   const [activeStage, setActiveStage] = useState<PipelineStageKey>('new')
+  const [dealFilter, setDealFilter] = useState('all')
   const [staleOnly, setStaleOnly] = useState(false)
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
@@ -231,8 +234,21 @@ export default function PipelinePage() {
           />
           Only open leads with no update for {PIPELINE_STALE_DAYS}+ days
         </label>
-        <p className="text-xs text-text-secondary">
-          Filters loaded cards only. Stage totals include all leads.
+        <label className="flex items-center gap-2 text-sm font-medium">
+          Deal value
+          <select
+            className="min-h-11 rounded-md border border-border bg-surface px-3 text-sm"
+            value={dealFilter}
+            onChange={(event) => setDealFilter(event.target.value)}
+          >
+            <option value="all">All cards</option>
+            <option value="recorded">Recorded</option>
+            <option value="missing">Missing</option>
+          </select>
+        </label>
+        <p className="w-full text-xs leading-5 text-text-secondary">
+          Filters apply to loaded cards. Stage totals stay unchanged. Deal values appear
+          individually because imports can use different currencies.
         </p>
       </div>
       {!online && (
@@ -280,8 +296,13 @@ export default function PipelinePage() {
         {PIPELINE_STAGES.map((stage) => {
           const query = stageQueries[stage.key]
           const leads = loadedPipelineLeads(query.data?.pages ?? [])
-          const cards = leads
-            .map((lead) => ({ lead, days: stalePipelineDays(lead, now) }))
+          const coverage = pipelineDealCoverage(leads)
+          const cards = coverage.rows
+            .filter(
+              ({ amount }) =>
+                dealFilter === 'all' || dealFilter === (amount === null ? 'missing' : 'recorded'),
+            )
+            .map(({ lead, amount }) => ({ lead, amount, days: stalePipelineDays(lead, now) }))
             .filter(({ days }) => !staleOnly || days !== null)
           const total = query.data?.pages[0]?.total
           const isTarget =
@@ -327,6 +348,12 @@ export default function PipelinePage() {
               <p className="px-4 py-3 text-xs leading-5 text-text-muted">
                 {isTarget ? `Drop to move to ${stage.label}` : stage.hint}
               </p>
+              {leads.length > 0 && (
+                <p className="px-4 pb-3 text-xs tabular-nums text-text-secondary">
+                  Loaded deal values · {coverage.recorded.toLocaleString()} recorded ·{' '}
+                  {coverage.missing.toLocaleString()} missing
+                </p>
+              )}
               <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-2 pb-2">
                 {query.isPending ? (
                   <p role="status" className="px-3 py-8 text-center text-xs text-text-muted">
@@ -355,14 +382,14 @@ export default function PipelinePage() {
                     No leads in this stage.
                   </div>
                 ) : null}
-                {staleOnly && leads.length > 0 && cards.length === 0 && (
+                {leads.length > 0 && cards.length === 0 && (
                   <p className="px-3 py-4 text-center text-xs text-text-muted">
-                    {stage.key === 'closed'
+                    {staleOnly && stage.key === 'closed'
                       ? 'Closed leads are hidden by this filter.'
                       : 'No matches among loaded leads.'}
                   </p>
                 )}
-                {cards.map(({ lead, days }) => (
+                {cards.map(({ lead, days, amount }) => (
                   <article
                     key={lead.id}
                     draggable={canMove}
@@ -407,6 +434,12 @@ export default function PipelinePage() {
                     {lead.product && (
                       <p className="mt-2 truncate text-xs text-text-secondary">{lead.product}</p>
                     )}
+                    <p className="mt-2 break-words text-xs tabular-nums text-text-secondary">
+                      Deal value ·{' '}
+                      {amount === null
+                        ? 'Missing'
+                        : amount.toLocaleString(undefined, { maximumSignificantDigits: 17 })}
+                    </p>
                     {days !== null ? (
                       <p className="mt-2 w-fit rounded bg-warning-muted px-2 py-1 text-xs font-medium text-warning">
                         No update for {days} days
@@ -462,7 +495,8 @@ export default function PipelinePage() {
                 ))}
                 {total !== undefined && (
                   <p className="px-2 pt-2 text-center text-[11px] tabular-nums text-text-muted">
-                    {staleOnly && `${cards.length.toLocaleString()} shown · `}
+                    {(staleOnly || dealFilter !== 'all') &&
+                      `${cards.length.toLocaleString()} shown · `}
                     {leads.length.toLocaleString()} of {total.toLocaleString()} loaded
                   </p>
                 )}

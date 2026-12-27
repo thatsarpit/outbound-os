@@ -71,3 +71,15 @@ export function inboxStageOptions(status: string) {
   const current = PIPELINE_STAGES.findIndex(stage => stage.key === status)
   return current < 0 ? [] : PIPELINE_STAGES.slice(Math.max(current + 1, 2))
 }
+
+// Imported values can be in different currencies. Count coverage without
+// aggregating amounts or inferring a currency from the workspace.
+export function pipelineDealCoverage<T extends { dealValue?: number | null }>(leads: readonly T[]) {
+  const rows = leads.map((lead) => {
+    const amount = lead.dealValue
+    const recorded = typeof amount === 'number' && Number.isFinite(amount) && amount >= 0
+    return { lead, amount: recorded ? amount : null }
+  })
+  const recorded = rows.filter(({ amount }) => amount !== null).length
+  return { rows, recorded, missing: rows.length - recorded }
+}

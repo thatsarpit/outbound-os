@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { inboxStageOptions, stalePipelineDays, pipelinePage, loadedPipelineLeads, nextPipelinePage } from '../web/src/lib/pipeline-data.ts';
+import { pipelineDealCoverage, inboxStageOptions, stalePipelineDays, pipelinePage, loadedPipelineLeads, nextPipelinePage } from '../web/src/lib/pipeline-data.ts';
 import { pendingTaskDueFilter, taskDateInput, taskDueLabel, taskDuePreset } from '../web/src/lib/task-date.ts';
 import { workspaceWallTimeToUtc } from '../web/src/lib/mobile-workspace-time.ts';
 import { resolveCapabilityForPath, ROLE_PAGE_CAPABILITIES } from '../web/src/lib/role-shell.ts';
@@ -99,4 +99,18 @@ test('pending task links accept supported dates and ignore invalid or all-status
   for (const query of ['', 'due=', 'due=invalid', 'due=all']) {
     assert.equal(pendingTaskDueFilter(new URLSearchParams(query)), undefined);
   }
+});
+
+test('pipeline counts recorded deal values once per loaded lead without adding currencies', () => {
+  const pages = [
+    { leads: [{ id: 1, dealValue: 0 }, { id: 2, dealValue: null }], total: 600 },
+    { leads: [{ id: 2, dealValue: 14.25 }, { id: 3, dealValue: 9200 }, { id: 4 }], total: 600 },
+  ];
+  const coverage = pipelineDealCoverage(loadedPipelineLeads(pages));
+  assert.equal(coverage.recorded, 3);
+  assert.equal(coverage.missing, 1);
+  assert.deepEqual(coverage.rows.map(row => row.amount), [0, 14.25, 9200, null]);
+  const invalid = [null, undefined, NaN, Infinity, -1, '0'].map(dealValue => ({ dealValue }));
+  assert.equal(pipelineDealCoverage(invalid).missing, invalid.length);
+  assert.deepEqual(pipelineDealCoverage([]), { rows: [], recorded: 0, missing: 0 });
 });
