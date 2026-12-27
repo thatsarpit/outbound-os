@@ -20,7 +20,7 @@ CI runs the same checks, plus the website build and a fresh Docker boot. Use foc
 ## Versioning a release
 
 `VERSION` is the public product version for the dashboard and server. When
-promoting a new revision to production, bump `VERSION` and add the matching
+promoting a new revision to production, bump `VERSION`, update the root package and lockfile versions, update the README source version and add the matching
 changelog entry. Use a patch for fixes and compatible polish, a minor for
 features, and a major for a new incompatible release. Tag the reviewed commit
 with the matching name, such as `v0.5.1` for `VERSION=0.5.1`. The Docker release
