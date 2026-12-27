@@ -208,6 +208,8 @@ export default function CapabilitiesPage() {
                 can plan up to 12 email and WhatsApp steps and preview them with sample data.
                 They can also preview eligibility and personalized text for selected leads,
                 approve a manual review queue and track each step. These reviews send no messages.
+                In opted-in secondary workspaces, managers can separately approve timed email
+                and WhatsApp template delivery and review per-step results.
               </p>
             </article>
             <article>

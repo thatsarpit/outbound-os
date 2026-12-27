@@ -1,3 +1,4 @@
+import { SequenceDelivery } from './sequence-delivery'
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { RefreshCw } from 'lucide-react'
@@ -67,6 +68,8 @@ function Review({ draft, scope }: { draft: SequenceDraft; scope: string }) {
   const path = '/sequences/' + draft.id
   const online = useOnlineStatus()
   const { timezone } = useWorkspaceTimezone()
+  const [deliveryBusy, setDeliveryBusy] = useState(false)
+  const [selectionVersion, setSelectionVersion] = useState(0)
   const [tab, setTab] = useState('audience')
   const [search, setSearch] = useState('')
   const [query, setQuery] = useState('')
@@ -153,6 +156,7 @@ function Review({ draft, scope }: { draft: SequenceDraft; scope: string }) {
     },
     onSuccess: (_, action) => {
       if (action === 'enroll') {
+        setSelectionVersion((value) => value + 1)
         setPicked([])
         setSearch('')
         setEntryId(undefined)
@@ -167,9 +171,10 @@ function Review({ draft, scope }: { draft: SequenceDraft; scope: string }) {
       return queue.refetch().then(() => setNow(Date.now()))
     },
   })
-  const busy = preview.isPending || write.isPending
+  const busy = preview.isPending || write.isPending || deliveryBusy
   const disabled = busy || !online
   const change = (next: Picked[]) => {
+    setSelectionVersion((value) => value + 1)
     setPicked(next)
     setConfirmed(false)
     preview.reset()
@@ -491,6 +496,15 @@ function Review({ draft, scope }: { draft: SequenceDraft; scope: string }) {
           )}
         </TabsContent>
       </Tabs>
+      <SequenceDelivery
+        selectionVersion={selectionVersion}
+        draft={draft}
+        leadIds={payload.leadIds}
+        timezone={timezone}
+        blocked={preview.isPending || write.isPending}
+        setBusy={setDeliveryBusy}
+        clearSelection={() => change([])}
+      />
     </section>
   )
 }

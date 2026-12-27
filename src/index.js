@@ -290,6 +290,10 @@ async function main() {
     const recovery = await recoveryCoordinator.start();
     // Check due campaigns after startup recovery has reconciled inbound replies.
     const runScheduledCampaigns = () => campaignScheduler.processDue().catch(() => logger.warn('Campaign schedule check failed; retrying next minute.'));
+    const { default: sequenceDelivery } = await import('./services/sequenceDelivery.js');
+    const runSequences = () => sequenceDelivery.tick().catch(() => logger.warn('Sequence check failed. Will check again next minute.'));
+    cron.schedule('* * * * *', runSequences);
+    void runSequences();
     await runScheduledCampaigns();
     cron.schedule(`*/${QUEUE_SCAN_INTERVALS.campaigns} * * * *`, runScheduledCampaigns);
     logger.info(`🔁 Runtime recovery: ${recovery?.lastRecoveryStatus || recovery?.summary?.status || 'ready'}`);

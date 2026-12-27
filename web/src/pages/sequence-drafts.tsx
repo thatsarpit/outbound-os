@@ -117,8 +117,8 @@ function DraftWorkspace({ scope }: { scope: string }) {
           <div>
             <h1 className="text-xl font-semibold">Sequence drafts</h1>
             <p className="mt-1 max-w-xl text-sm text-text-secondary">
-              Plan email and WhatsApp follow-ups. Create manual review queues without sending
-              messages. {help}
+              Plan email and WhatsApp follow-ups. Save first, then review leads and delivery
+              options. {help}
             </p>
           </div>
           <Button
@@ -291,7 +291,7 @@ function DraftWorkspace({ scope }: { scope: string }) {
           ? scope === 'demo'
             ? 'Sample consent and delays only. Try Priya Nair. Reload to reset.'
             : 'Times use estimated local hours for each lead. Refresh to check for replies and opt-outs.'
-          : 'Plan up to 12 steps. Save before selecting leads for manual review. ' + help}
+          : 'Plan up to 12 steps. Save before selecting leads for review. ' + help}
       </p>
       {write.error && (
         <p role="alert" className="rounded-lg border border-danger p-3 text-sm text-danger">

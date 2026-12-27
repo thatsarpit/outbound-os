@@ -1526,7 +1526,7 @@ model MessageReaction {
   @@unique([channel, accountId, targetId, actorKey])
 }
 
-// Manual review only. No delivery workers consume these records.
+// Manual review and separately approved automated delivery share a versioned draft.
 model SequenceDraft {
   enrollments SequenceEnrollment[]
   id        Int      @id @default(autoincrement())
@@ -1543,6 +1543,7 @@ model SequenceEnrollment {
   draftId      Int
   draft        SequenceDraft @relation(fields: [draftId], references: [id], onDelete: Cascade)
   draftVersion Int
+  deliveryConfig String? // null for every manual review, including legacy rows
   leadId       Int
   lead         Lead          @relation(fields: [leadId], references: [id], onDelete: Cascade)
   fingerprint  String
@@ -1555,5 +1556,6 @@ model SequenceEnrollment {
   updatedAt    DateTime      @updatedAt
 
   @@unique([draftId, draftVersion, leadId])
+  @@index([status, dueAt])
   @@index([leadId])
 }
