@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { ArrowLeft, ArrowRight, Check, Circle, ListTodo, Pencil } from 'lucide-react'
@@ -6,21 +6,12 @@ import { tasksApi, type TeamTaskRow, type TaskDueFilter } from '@/api/endpoints/
 import { useWorkspaceTimezone } from '@/hooks/use-workspace-timezone'
 import { useAuthStore } from '@/stores/auth-store'
 import { useOnlineStatus } from '@/hooks/use-online-status'
-import { workspaceWallTimeToUtc } from '@/lib/mobile-workspace-time'
-import { taskDateInput, taskDueLabel, taskDuePreset } from '@/lib/task-date'
+import { taskDueLabel } from '@/lib/task-date'
 import { cn } from '@/lib/utils'
 import { toast } from '@/stores/toast-store'
 import { Button } from '@/components/ui/button'
 import { PageHeader } from '@/components/ui/page-header'
-import {
-  Dialog,
-  DialogBody,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
+import { TaskDialog } from '@/components/tasks/task-dialog'
 
 const DUE_FILTERS: Array<{ value: TaskDueFilter | ''; label: string }> = [
   { value: '', label: 'Any due date' },
@@ -41,7 +32,6 @@ export default function TasksPage() {
   const [due, setDue] = useState<TaskDueFilter | ''>('')
   const [page, setPage] = useState(1)
   const [editing, setEditing] = useState<TeamTaskRow | null>(null)
-  const [saving, setSaving] = useState(false)
   const canEdit = Boolean(role && role !== 'viewer' && online)
   const result = useQuery({
     queryKey: ['workspace-tasks', scope, page, showAll, due, ownership],
@@ -321,153 +311,8 @@ export default function TasksPage() {
           </Button>
         </nav>
       )}
-      <Dialog
-        open={Boolean(editing)}
-        onOpenChange={(open) => {
-          if (!open && !saving) setEditing(null)
-        }}
-      >
-        <DialogContent size="md">
-          <DialogHeader>
-            <DialogTitle>Edit follow-up</DialogTitle>
-            <DialogDescription>
-              Update its next action and due time in {zone.timezone}.
-            </DialogDescription>
-          </DialogHeader>
-          {editing && (
-            <TaskEditor
-              key={editing.id}
-              task={editing}
-              timezone={zone.timezone}
-              canEdit={canEdit && zone.ready}
-              onSaving={setSaving}
-              onSaved={() => {
-                void refreshTasks()
-                setEditing(null)
-              }}
-              onCancel={() => setEditing(null)}
-            />
-          )}
-        </DialogContent>
-      </Dialog>
+      <TaskDialog editing={editing} timezone={zone.timezone} canEdit={canEdit && zone.ready}
+        onSaved={() => void refreshTasks()} onClose={() => setEditing(null)} />
     </div>
-  )
-}
-
-function TaskEditor({
-  task,
-  timezone,
-  canEdit,
-  onSaved,
-  onSaving,
-  onCancel,
-}: {
-  task: TeamTaskRow
-  timezone: string
-  canEdit: boolean
-  onSaved: () => void
-  onSaving: (saving: boolean) => void
-  onCancel: () => void
-}) {
-  const [title, setTitle] = useState(task.title)
-  const [initialDueAt] = useState(() => taskDateInput(task.dueAt, timezone))
-  const [dueAt, setDueAt] = useState(initialDueAt)
-  const [error, setError] = useState('')
-  const save = useMutation({
-    networkMode: 'always',
-    retry: false,
-    onMutate: () => onSaving(true),
-    onSettled: () => onSaving(false),
-    mutationFn: () => {
-      if (!canEdit) throw new Error('Reconnect before saving this follow-up.')
-      return tasksApi.update(task.leadId, task.id, {
-        title: title.trim(),
-        ...(dueAt === initialDueAt
-          ? {}
-          : { dueAt: dueAt ? workspaceWallTimeToUtc(dueAt, timezone) : null }),
-      })
-    },
-    onSuccess: () => {
-      toast.success('Follow-up updated')
-      onSaved()
-    },
-    onError: (cause: Error) => setError(cause.message),
-  })
-  function submit(event: FormEvent) {
-    event.preventDefault()
-    setError('')
-    save.mutate()
-  }
-  return (
-    <form onSubmit={submit}>
-      <DialogBody className="space-y-4">
-        <label className="block text-xs font-medium text-text-secondary">
-          Next action
-          <input
-            autoFocus
-            className="mt-1 min-h-11 w-full rounded-md border border-border bg-surface px-3 text-base text-text-primary focus:outline-none focus:ring-2 focus:ring-focus sm:text-sm"
-            value={title}
-            maxLength={500}
-            required
-            disabled={save.isPending}
-            onChange={(event) => setTitle(event.target.value)}
-          />
-        </label>
-        <label className="block text-xs font-medium text-text-secondary">
-          Due date and time
-          <input
-            className="mt-1 min-h-11 w-full rounded-md border border-border bg-surface px-3 text-base text-text-primary focus:outline-none focus:ring-2 focus:ring-focus sm:text-sm"
-            type="datetime-local"
-            value={dueAt}
-            disabled={save.isPending}
-            onChange={(event) => setDueAt(event.target.value)}
-          />
-          <span className="mt-1 block text-xs font-normal text-text-muted">
-            {timezone}. Clear this field to remove the due date.
-          </span>
-        </label>
-        {!task.done && (
-          <div role="group" aria-label="Quick due times" className="flex flex-wrap gap-2">
-            {([
-              ['hour', 'In 1 hour'],
-              ['tomorrow', 'Tomorrow 9 AM'],
-              ['monday', 'Next Monday 9 AM'],
-            ] as const).map(([preset, label]) => (
-              <Button
-                key={preset}
-                type="button"
-                variant="secondary"
-                size="sm"
-                disabled={!canEdit || save.isPending}
-                onClick={() => {
-                  setError('')
-                  setDueAt(taskDuePreset(preset, timezone))
-                }}
-              >
-                {label}
-              </Button>
-            ))}
-          </div>
-        )}
-        {error && (
-          <p role="alert" className="text-xs leading-5 text-danger">
-            {error}
-          </p>
-        )}
-      </DialogBody>
-      <DialogFooter>
-        <Button variant="secondary" onClick={onCancel} disabled={save.isPending}>
-          Cancel
-        </Button>
-        <Button
-          type="submit"
-          pending={save.isPending}
-          pendingLabel="Saving…"
-          disabled={!title.trim() || !canEdit}
-        >
-          Save follow-up
-        </Button>
-      </DialogFooter>
-    </form>
   )
 }

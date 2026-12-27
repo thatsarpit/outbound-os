@@ -90,7 +90,7 @@ export default function CapabilitiesPage() {
               <h3>Activity timeline</h3>
               <p>
                 Keep messages, notes, tasks and record changes in chronological context instead of
-                reconstructing the customer history from several apps. In the dashboard, reschedule
+                reconstructing the customer history from several apps. On desktop or mobile, reschedule
                 a pending task for tomorrow or next Monday at 9 AM in your workspace time zone.
               </p>
             </article>

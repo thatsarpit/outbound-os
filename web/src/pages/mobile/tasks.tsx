@@ -1,8 +1,9 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Check, ChevronRight } from 'lucide-react'
-import { tasksApi } from '@/api/endpoints/tasks'
+import { Check, ChevronRight, Pencil } from 'lucide-react'
+import { TaskDialog } from '@/components/tasks/task-dialog'
+import { tasksApi, type TeamTaskRow } from '@/api/endpoints/tasks'
 import { useWorkspaceTimezone } from '@/hooks/use-workspace-timezone'
 import { useAuthStore } from '@/stores/auth-store'
 import { useOnlineStatus } from '@/hooks/use-online-status'
@@ -22,7 +23,10 @@ import {
 export default function MobileTasksPage() {
   const { dashboardScope, user } = useAuthStore()
   const online = useOnlineStatus()
-  const { timezone } = useWorkspaceTimezone()
+  const zone = useWorkspaceTimezone()
+  const { timezone } = zone
+  const [editing, setEditing] = useState<TeamTaskRow | null>(null)
+  const canEdit = Boolean(user && user.role !== 'viewer' && online && zone.ready)
   const client = useQueryClient()
   const [params, setParams] = useSearchParams()
   const ownership = params.get('scope') === 'mine' && user?.role !== 'viewer' ? 'mine' : 'workspace'
@@ -66,6 +70,7 @@ export default function MobileTasksPage() {
     mutationFn: ({ leadId, id, done }: { leadId: number; id: number; done: boolean }) =>
       tasksApi.update(leadId, id, { done: !done }),
     onSuccess: (_, task) => {
+      client.invalidateQueries({ queryKey: ['workspace-tasks'] })
       client.invalidateQueries({ queryKey: ['mobile-tasks'] })
       client.invalidateQueries({ queryKey: ['lead-tasks'] })
       toast.success(task.done ? 'Follow-up reopened' : 'Follow-up completed')
@@ -79,6 +84,18 @@ export default function MobileTasksPage() {
   const total = firstPage?.total ?? rows.length
   return (
     <div className="space-y-3">
+      {!zone.ready && !zone.pending && user && user.role !== 'viewer' && (
+        <button type="button" className={mobileButton} onClick={() => void zone.retry()}>
+          Retry loading workspace time zone to edit dates
+        </button>
+      )}
+      <TaskDialog editing={editing} timezone={timezone} canEdit={canEdit}
+        onClose={() => setEditing(null)}
+        onSaved={() => {
+          for (const name of ['workspace-tasks', 'mobile-tasks', 'lead-tasks']) {
+            void client.invalidateQueries({ queryKey: [name] })
+          }
+        }} />
       <div
         className="flex rounded-xl bg-surface-raised p-0.5"
         role="group"
@@ -171,6 +188,14 @@ export default function MobileTasksPage() {
                     </span>
                     <ChevronRight className="h-4 w-4 shrink-0 text-text-muted" />
                   </Link>
+                  {user && user.role !== 'viewer' && !task.done && (
+                    <button type="button" aria-label={`Edit follow-up ${task.title}`}
+                      className={`${mobileButton} w-11 shrink-0 px-0`}
+                      disabled={!canEdit || complete.isPending}
+                      onClick={() => setEditing(task)}>
+                      <Pencil className="size-4" aria-hidden />
+                    </button>
+                  )}
                 </li>
               ))}
             </ul>
