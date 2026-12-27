@@ -641,6 +641,7 @@ export const integrations: Integration[] = [
       'Merging by phone and email, including within the same file',
       'A source column becomes a tag, so each list can be targeted later',
       'Import history showing the batch each lead came from',
+      'Secondary workspaces can enable freshness tiers for new contacts using the lead date. Missing dates start as Warm. Matching an existing contact keeps its tier.',
       'Export back to CSV at any time — your data is never locked in',
       'Imports never trigger outreach on their own',
     ],
