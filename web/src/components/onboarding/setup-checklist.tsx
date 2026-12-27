@@ -2,8 +2,7 @@ import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowRight, Check, X } from 'lucide-react'
 import { onboardingApi, onboardingStatusQuery } from '@/api/endpoints/onboarding'
-import { campaignsApi } from '@/api/endpoints/campaigns'
-import { inboxApi } from '@/api/endpoints/inbox'
+import { useCampaignProgress } from './campaign-progress'
 import { Button } from '@/components/ui/button'
 import { useAuthStore } from '@/stores/auth-store'
 import { cn } from '@/lib/utils'
@@ -17,50 +16,27 @@ export function SetupChecklist() {
       state.hasCapability('page.campaigns') &&
       state.hasCapability('page.import'),
   )
-  const scope = useAuthStore((state) => state.dashboardScope)
   const queryClient = useQueryClient()
-  const { data: status } = useQuery({
+  const statusQuery = useQuery({
     ...onboardingStatusQuery,
     enabled: canSetUp,
     refetchOnMount: 'always',
   })
-  const progress = useQuery({
-    queryKey: ['first-campaign', scope],
-    enabled: canSetUp && !!status && !status.dismissed,
-    refetchOnMount: 'always',
-    retry: false,
-    meta: { silent: true },
-    queryFn: async () => {
-      const result = await campaignsApi.list({ limit: 1 })
-      if (
-        !result ||
-        !Array.isArray(result.campaigns) ||
-        typeof result.total !== 'number' ||
-        (result.total > 0 && !result.campaigns[0]?.id)
-      )
-        throw new Error('Campaign status unavailable')
-      const latest = result.campaigns[0]
-      if (
-        latest &&
-        (latest.status !== 'draft' ||
-          result.total > (result.summary?.byStatus.draft ?? result.total))
-      )
-        return null
-      const health = await inboxApi.channelHealth()
-      if (!health?.whatsapp || !health.email) throw new Error('Channel status unavailable')
-      return {
-        latest,
-        emailVerified: health.email.verified ?? 0,
-        whatsappConfigured: health.whatsapp.campaignReady ?? 0,
-      }
-    },
-  })
+  const status = statusQuery.data
+  const progress = useCampaignProgress(canSetUp && !!status && !status.dismissed)
   const dismiss = useMutation({
     mutationFn: () => onboardingApi.dismiss(true),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: onboardingStatusQuery.queryKey }),
   })
 
-  if (!canSetUp || !status || status.dismissed || progress.isPending) return null
+  if (!canSetUp || status?.dismissed) return null
+  if (statusQuery.isError)
+    return (
+      <Button asChild variant="secondary" size="sm">
+        <Link to="/setup?step=campaign">Check first campaign setup</Link>
+      </Button>
+    )
+  if (!status || progress.isPending) return null
   if (progress.isError)
     return (
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border p-4 text-sm">
@@ -70,11 +46,13 @@ export function SetupChecklist() {
         </Button>
       </div>
     )
-  if (!progress.data) return null
+  if (!progress.data || progress.data.hasLaunch || progress.data.campaign?.reviewedAt) return null
   const plan = firstCampaign({
     profile: status.steps.profile,
-    leads: status.counts.leads,
-    ...progress.data,
+    leads: progress.data.leads,
+    whatsappConfigured: progress.data.whatsapp,
+    emailVerified: progress.data.email,
+    latest: progress.data.campaign ? { id: progress.data.campaign.id, status: 'draft' } : undefined,
   })
   if (!plan) return null
   const next = plan.steps[plan.next]
@@ -138,12 +116,15 @@ export function SetupChecklist() {
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
         <p className="max-w-xl text-[13px] leading-5 text-text-secondary">{next.detail}</p>
         <Button asChild size="sm">
-          <Link to={next.to}>
+          <Link to={plan.next === 3 ? next.to + '&setup=campaign' : next.to}>
             {next.action}
             <ArrowRight className="size-3.5" aria-hidden="true" />
           </Link>
         </Button>
       </div>
+      <Link className="mt-3 inline-block text-xs text-accent underline" to="/setup?step=campaign">
+        See channel checks and review progress
+      </Link>
       {dismiss.isError && (
         <p role="alert" className="mt-2 text-xs text-danger">
           Could not hide this checklist. Try again.

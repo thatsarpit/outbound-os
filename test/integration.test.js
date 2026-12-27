@@ -7038,3 +7038,83 @@ test('campaign analytics respects manager access and counts unique contacts acro
       await db.user.deleteMany({ where: { id: { in: users.map(user => user.id) } } });
     }
   }));
+
+
+test('setup verifies channels and records only a current human draft review without scheduling or sending', async () => {
+  const { default: db } = await import('../src/utils/prismaClient.js');
+  const { signToken } = await import('../src/auth/rbac.js');
+  const people = await Promise.all(['admin','manager','agent'].map(role => db.user.create({ data: {
+    name: 'Onboarding reviewer', role, email: 'onboarding-review-' + role + '@example.test', passwordHash: 'fixture',
+  } })));
+  const [admin, manager, agent] = people.map((user,index) => ({
+    Authorization:'Bearer '+signToken(user), 'X-Forwarded-For':'198.51.100.'+(125+index),
+  }));
+  const endpoint = '/api/onboarding/progress';
+  const key = 'onboarding.campaign-review';
+  const get = (headers = admin) => request('GET',endpoint,{headers});
+  const before = await db.systemConfig.findUnique({where:{key}});
+  const lead = await db.lead.create({data:{name:'Setup fixture',mobile:'no-phone:setup-review',email:'setup-buyer@example.test'}});
+  const email = await db.emailAccount.create({data:{
+    email:'setup-sender@example.test',name:'Demo',smtpHost:'smtp.example.test',smtpUser:'fixture',smtpPass:'secret-fixture',
+    enabled:true,status:'pending',
+  }});
+  const campaign = await db.campaign.create({data:{
+    name:'Setup draft',channel:'email',emailSenderAccountId:email.id,messageTemplate:'Hello',
+  }});
+  const submit = (reviewToken,confirmed=true,headers=admin) => request('POST',endpoint+'/'+campaign.id+'/review',{
+    headers,body:{confirmed,reviewToken},
+  });
+  const snapshot = async () => {
+    const result = await request('GET','/api/campaigns/'+campaign.id+'/leads?launchReview=1',{headers:admin});
+    assert.equal(result.status,200);
+    return result.body.launchReview.token;
+  };
+  try {
+    for(const headers of [manager,agent,{...authHeader(),'X-Forwarded-For':'198.51.100.128'}]) {
+      assert.equal((await get(headers)).status,403);
+      assert.equal((await submit('invalid',true,headers)).status,403);
+    }
+    const first = await get();
+    assert.equal(first.status,200);
+    assert.match(first.headers['cache-control'],/no-store/);
+    assert.equal(first.body.campaign.id,campaign.id);
+    assert.equal(first.body.campaign.pending,0);
+    assert.equal((await submit(await snapshot())).status,409);
+    await db.emailAccount.update({where:{id:email.id},data:{status:'verified'}});
+    await db.campaignLead.create({data:{campaignId:campaign.id,leadId:lead.id}});
+    const old = await snapshot();
+    assert.equal((await submit(old,false)).status,400);
+    await db.lead.update({where:{id:lead.id},data:{email:'new-setup@example.test'}});
+    assert.equal((await submit(old)).status,409);
+    const token = await snapshot();
+    const saved = await submit(token);
+    assert.equal(saved.status,200);
+    assert.deepEqual((await submit(token)).body,saved.body);
+    const report = (await get()).body;
+    assert.equal(report.email,first.body.email+1);
+    assert.equal(report.campaign.pending,1);
+    assert.equal(report.campaign.reviewedAt,saved.body.reviewedAt);
+    const log = await db.activityLog.findMany({where:{type:'onboarding_campaign_review'}});
+    assert.equal(log.length,1);
+    const stored = await db.systemConfig.findUnique({where:{key}});
+    const evidence = JSON.stringify([stored,log,report]);
+    assert.doesNotMatch(evidence,/secret-fixture|new-setup@example.test|setup-sender@example.test/);
+    assert.ok(!evidence.includes(token));
+    const latest = await db.campaign.findUnique({where:{id:campaign.id}});
+    assert.equal(latest.status,'draft');
+    assert.equal(latest.scheduledAt,null);
+    assert.equal(latest.reviewedAudienceHash,null);
+    assert.equal(await db.message.count({where:{campaignId:campaign.id}}),0);
+    await db.campaign.update({where:{id:campaign.id},data:{messageTemplate:'Edited'}});
+    assert.equal((await get()).body.campaign.reviewedAt,null);
+    assert.equal((await submit(token)).status,409);
+  } finally {
+    await db.activityLog.deleteMany({where:{type:'onboarding_campaign_review',meta:{contains:'"campaignId":'+campaign.id+','}}});
+    if(before) await db.systemConfig.update({where:{key},data:{value:before.value}});
+    else await db.systemConfig.deleteMany({where:{key}});
+    await db.campaign.delete({where:{id:campaign.id}});
+    await db.lead.delete({where:{id:lead.id}});
+    await db.emailAccount.delete({where:{id:email.id}});
+    await db.user.deleteMany({where:{id:{in:people.map(user=>user.id)}}});
+  }
+});
