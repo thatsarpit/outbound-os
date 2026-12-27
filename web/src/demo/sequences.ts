@@ -1,3 +1,4 @@
+import { demoQueue } from './sequence-queue'
 import type { SequenceDraft, SequencePlan } from '@/lib/sequences'
 
 const initial: SequencePlan = {
@@ -24,13 +25,21 @@ const initial: SequencePlan = {
   ],
 }
 
-export function sequenceFixtures() {
+export function sequenceFixtures(lookup: Parameters<typeof demoQueue>[0]) {
+  const queue = demoQueue(lookup)
   const date = new Date().toISOString()
   let next = 2
   const drafts: SequenceDraft[] = [
     { ...initial, id: 1, version: 1, createdAt: date, updatedAt: date },
   ]
-  return (path: string, method: string, body: RequestInit['body']) => {
+  return (path: string, method: string, body: RequestInit['body'], paused: boolean) => {
+    const route = path.match(/^\/api\/sequences\/(\d+)\/(preview|enroll|queue(?:\/(?:sync|\d+))?)$/)
+    if (route) {
+      const draft = drafts.find((item) => item.id === Number(route[1]))
+      return draft
+        ? queue.request(draft, route[2], body, paused)
+        : Response.json({ error: 'Draft missing.' }, { status: 404 })
+    }
     const match = path.match(/^\/api\/sequences(?:\/(\d+))?$/)
     if (!match) return
     if (method === 'GET') return Response.json({ drafts })
@@ -44,6 +53,11 @@ export function sequenceFixtures() {
     const index = drafts.findIndex((d) => d.id === Number(match[1]))
     if (index === -1 || drafts[index].version !== version)
       return Response.json({ error: 'Draft changed.' }, { status: 409 })
+    if (!queue.reset(drafts[index].id))
+      return Response.json(
+        { error: 'Finish or stop active reviews before editing or deleting this sequence.' },
+        { status: 409 },
+      )
     if (method === 'DELETE') {
       drafts.splice(index, 1)
       return Response.json({ ok: true })
