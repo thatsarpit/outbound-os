@@ -6,20 +6,12 @@ import { tasksApi, type TeamTaskRow, type TaskDueFilter } from '@/api/endpoints/
 import { useWorkspaceTimezone } from '@/hooks/use-workspace-timezone'
 import { useAuthStore } from '@/stores/auth-store'
 import { useOnlineStatus } from '@/hooks/use-online-status'
-import { taskDueLabel } from '@/lib/task-date'
+import { DUE_FILTERS, taskDueLabel } from '@/lib/task-date'
 import { cn } from '@/lib/utils'
 import { toast } from '@/stores/toast-store'
 import { Button } from '@/components/ui/button'
 import { PageHeader } from '@/components/ui/page-header'
 import { TaskDialog } from '@/components/tasks/task-dialog'
-
-const DUE_FILTERS: Array<{ value: TaskDueFilter | ''; label: string }> = [
-  { value: '', label: 'Any due date' },
-  { value: 'overdue', label: 'Overdue' },
-  { value: 'today', label: 'Today' },
-  { value: 'upcoming', label: 'Upcoming' },
-  { value: 'unscheduled', label: 'No due date' },
-]
 
 export default function TasksPage() {
   const scope = useAuthStore((state) => state.dashboardScope)
