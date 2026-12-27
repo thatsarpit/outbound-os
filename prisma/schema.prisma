@@ -165,6 +165,7 @@ model Lead {
   poolId Int?
   pool   LeadPool? @relation(fields: [poolId], references: [id])
 
+  sequenceEnrollments SequenceEnrollment[]
   messages      Message[]
   browserChats  BrowserChat[]
   campaignLeads CampaignLead[]
@@ -1551,12 +1552,34 @@ model LeadResearch {
   updatedAt         DateTime @updatedAt
 }
 
-// Design only. No audience, enrollment, scheduler or delivery state.
+// Manual review only. No delivery workers consume these records.
 model SequenceDraft {
+  enrollments SequenceEnrollment[]
   id        Int      @id @default(autoincrement())
   name      String
   steps     String   // JSON array of validated steps
   version   Int      @default(1)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+// Keep only references and a snapshot fingerprint. Never copy contact details or message text.
+model SequenceEnrollment {
+  id           Int           @id @default(autoincrement())
+  draftId      Int
+  draft        SequenceDraft @relation(fields: [draftId], references: [id], onDelete: Cascade)
+  draftVersion Int
+  leadId       Int
+  lead         Lead          @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  fingerprint  String
+  stepIndex    Int           @default(0)
+  status       String        @default("active")
+  reason       String?
+  dueAt        DateTime
+  version      Int           @default(1)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  @@unique([draftId, draftVersion, leadId])
+  @@index([leadId])
 }

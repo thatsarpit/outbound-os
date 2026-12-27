@@ -210,7 +210,8 @@ export default function CapabilitiesPage() {
                 Create campaigns against a defined lead filter, preview the matching audience and
                 keep the campaign in draft until it is ready. In Sequences, managers and admins
                 can plan up to 12 email and WhatsApp steps and preview them with sample data.
-                Sequence drafts cannot enroll leads or send messages.
+                They can also preview eligibility and personalized text for selected leads,
+                approve a manual review queue and track each step. These reviews send no messages.
               </p>
             </article>
             <article>

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { campaignInput } from '../src/services/campaignInput.js';
+import { nextDue, planSequence } from '../src/services/sequencePlan.js';
 
 test('sequence drafts validate each step and keep new plans independent', async () => {
   const { blankPlan, planIssues } = await import('../web/src/lib/sequences.ts');
@@ -92,4 +93,80 @@ test('WhatsApp review searches eligible fields locally and keeps preview on the 
   assert.equal(find('Private text').recipient, undefined);
   assert.equal(find('   ').count, 23);
   assert.equal(find('', 0, 22).recipient, rows[0]);
+});
+
+const sequenceLead = {
+  status: 'new', name: 'Maya Singh', company: '$& Studio', country: 'India', product: 'Sample',
+  email: 'maya@example.test', emailMarketingConsent: true, mobile: 'no-phone:fixture',
+  waUserId: 'IN.DEMO42', tags: 'whatsapp_opt_in_attested', hasInbound: false,
+};
+const sequenceEmail = {
+  channel: 'email', delayHours: 0, subject: 'Hello {{ firstName }}', subjectB: 'For {{company}}',
+  body: '{{name}} in {{country}}', templateName: '', language: 'en',
+};
+const sequenceWa = {
+  channel: 'whatsapp', delayHours: 9, subject: '', subjectB: '',
+  body: 'About {{product}}', templateName: 'sample_quote', language: 'en_US',
+};
+const sequenceStart = new Date('2026-10-23T02:00:00.000Z');
+
+test('sequence reviews render literal values and compound delays from adjusted due times', () => {
+  const plan = planSequence([sequenceEmail, sequenceWa], sequenceLead, sequenceStart);
+  assert.deepEqual(plan, { reasons: [], steps: [
+    { channel: 'email', subject: 'Hello Maya', subjectB: 'For $& Studio', body: 'Maya Singh in India',
+      templateName: '', language: '', dueAt: '2026-10-23T04:00:00.000Z' },
+    { channel: 'whatsapp', subject: '', subjectB: '', body: 'About Sample',
+      templateName: 'sample_quote', language: 'en_US', dueAt: '2026-10-24T04:00:00.000Z' },
+  ] });
+  assert.equal(sequenceStart.toISOString(), '2026-10-23T02:00:00.000Z');
+});
+
+test('sequence due times use fixed country offsets, including fractional hours and UTC fallback', () => {
+  const time = (iso, country) => nextDue(new Date(iso), 0, country).toISOString();
+  assert.equal(time('2026-10-23T04:00Z', 'IN'), '2026-10-23T04:00:00.000Z');
+  assert.equal(time('2026-10-23T12:29Z', 'India'), '2026-10-23T12:29:00.000Z');
+  assert.equal(time('2026-10-23T12:30Z', 'India'), '2026-10-24T04:00:00.000Z');
+  assert.equal(time('2026-10-23T03:00Z', 'Nepal'), '2026-10-23T03:45:00.000Z');
+  assert.equal(time('2026-10-23T01:00Z', null), '2026-10-23T09:30:00.000Z');
+  assert.throws(() => nextDue(sequenceStart, -1, 'India'), RangeError);
+  assert.throws(() => nextDue(sequenceStart, 0.5, 'India'), RangeError);
+});
+
+test('sequence reviews enforce each destination and consent before offering any steps', () => {
+  for (const change of [
+    { email: null }, { email: 'maya@-example.test' }, { email: 'maya,other@example.test' }, { emailMarketingConsent: false },
+    { emailMarketingConsent: 'true' }, { tags: null }, { isOnWhatsApp: false },
+    { waUserId: null }, { mobile: '123456' }, { status: 'wa_undelivered' },
+  ]) {
+    const result = planSequence([sequenceEmail, sequenceWa], { ...sequenceLead, ...change }, sequenceStart);
+    assert.ok(result.reasons.length, JSON.stringify(change));
+    assert.deepEqual(result.steps, []);
+  }
+  assert.equal(planSequence([sequenceEmail], { ...sequenceLead, tags: null }, sequenceStart).steps.length, 1);
+  assert.equal(planSequence([sequenceWa], { ...sequenceLead, emailMarketingConsent: false }, sequenceStart).steps.length, 1);
+});
+
+test('a reply, opt-out, bounce or stop state blocks the entire review', () => {
+  for (const change of [
+    { hasInbound: true }, { repliedAt: sequenceStart }, { emailOptOut: true },
+    { tags: 'whatsapp_opt_in_attested, dnc' }, { tags: 'whatsapp_opt_in_attested, whatsapp_opted_out' },
+    { imessageStatus: 'replied' }, { telegramStatus: 'replied' },
+    ...['bounced', 'suppressed', 'unsubscribed', 'complained', 'replied'].map(emailStatus => ({ emailStatus })),
+    ...['replied', 'engaged', 'paused', 'closed'].map(status => ({ status })),
+  ]) {
+    const result = planSequence([sequenceWa], { ...sequenceLead, ...change }, sequenceStart);
+    assert.ok(result.reasons.length, JSON.stringify(change));
+    assert.deepEqual(result.steps, []);
+  }
+});
+
+test('sequence personalization blocks missing fields, malformed tokens and unsafe rendered subjects', () => {
+  for (const company of ['  ', null, 'A\r\nBcc: demo@example.test', 'A\u2028B', 'x'.repeat(201), '{{name}}']) {
+    const result = planSequence([sequenceEmail], { ...sequenceLead, company }, sequenceStart);
+    assert.ok(result.reasons.length);
+    assert.deepEqual(result.steps, []);
+  }
+  for (const body of ['{{constructor}}', '{{unknown}}', '{{name}', '{{{name}}}', '{{company}}'.repeat(500)]) {
+    assert.ok(planSequence([{ ...sequenceEmail, body }], sequenceLead, sequenceStart).reasons.length);
+  }
 });

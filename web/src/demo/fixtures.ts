@@ -2568,7 +2568,10 @@ function sampleListData(url: string, value: unknown): unknown {
 }
 
 export function installFixtureFetch() {
-  const sequenceRequest = sequenceFixtures()
+  const sequenceRequest = sequenceFixtures(id => {
+    const lead = FIXTURE_LEADS.find(row => row.id === id)
+    return lead && { ...lead, attested: fixtureWhatsAppOptedIn(lead) }
+  })
   const original = window.fetch.bind(window)
   let sendingPaused = false
   const researchById = new Map<string, { version: number }>()
@@ -2806,7 +2809,7 @@ export function installFixtureFetch() {
       sendingPaused = pathname.endsWith('/pause')
       return Response.json({ sendingPaused })
     }
-    const sequenceResponse = sequenceRequest(pathname, method, init?.body)
+    const sequenceResponse = sequenceRequest(pathname, method, init?.body, sendingPaused)
     if (sequenceResponse) return sequenceResponse
     if (pathname === '/api/campaigns' && method === 'GET') {
       const campaigns = fixtureCampaigns()
