@@ -85,7 +85,7 @@ export const integrations: Integration[] = [
       },
       {
         title: 'Connect the sending account',
-        body: 'Integrations → WhatsApp: add the Meta phone number ID, WhatsApp Business Account ID and access token. Test the connection to read the number’s identity.',
+        body: 'Choose a sender name in workspace setup for introductions. You can override it for each number. In Integrations → WhatsApp, add the Meta phone number ID, WhatsApp Business Account ID and access token. Test the connection to read the number’s identity.',
       },
       {
         title: 'Point Meta’s webhook at your server',

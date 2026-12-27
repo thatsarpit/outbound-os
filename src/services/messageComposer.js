@@ -12,7 +12,6 @@
  * per-account persona resolution, which exists so a message never goes out
  * signed with the wrong brand.
  */
-import logger from '../utils/logger.js';
 import { getMessage } from '../templates/messages.js';
 import globalProfile from '../businessProfile.js';
 import { normalizeEmailSubject } from '../utils/email-subject.js';
@@ -39,8 +38,8 @@ export function resolveProfile(accountProfile, { strict = false } = {}) {
     return globalProfile;
   }
 
-  if (!accountProfile.personaName || !accountProfile.companyName) {
-    logger.warn('⚠️ Account profile has empty personaName or companyName — using account values as-is to prevent persona leak');
+  if (strict && (!accountProfile.personaName?.trim() || !accountProfile.companyName?.trim())) {
+    throw new Error('Set the sender name and company on the linked WhatsApp account before drafting email.');
   }
 
   return {
