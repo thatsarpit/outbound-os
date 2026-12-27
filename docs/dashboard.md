@@ -20,3 +20,9 @@ Widget options include table view, CSV download and expansion. Layout backups ar
 Pipeline highlights open leads once seven full 24-hour periods have passed since the last record update. An automated edit can reset the age. Check the lead’s history for the last customer conversation.
 
 Select **Only open leads with no update for 7+ days** to narrow the loaded cards. Each column keeps its full stage total and shows how many loaded cards match. Use **Load more leads** in a stage to check older pages, even if the current page has no matches. Closed leads stay hidden while the filter is on. Filtering leaves stages and outreach unchanged.
+
+## Review pipeline deal values
+
+Each stage counts recorded and missing deal values across its loaded cards before filtering. Select **Deal value → Missing** to find gaps or **Recorded** to inspect the saved amounts. The age filter can narrow either view. Use **Load more leads** to expand the review. Stage totals still cover all leads in that stage.
+
+A recorded zero counts as a value. Empty, negative and invalid amounts appear as missing. Imported leads can carry amounts in different currencies and the lead record has no currency field. Pipeline displays each amount as saved, without converting or adding values. Check the original source for the currency.
