@@ -1,3 +1,4 @@
+import { LeadResearch } from '@/components/leads/lead-research'
 import { ScoreDetails } from './score-details'
 import { LeadCallLink } from './lead-call-link'
 /** The lead detail drawer. Extracted from leads.tsx. */
@@ -520,6 +521,7 @@ export function LeadDetailDrawer({
                   </div>
                 </div>
 
+                {canManage && <div className="px-4 pt-3 sm:px-6"><LeadResearch key={lead.id} id={lead.id} /></div>}
                 {canManage && <ScoreDetails key={"score-" + lead.id} id={lead.id} />}
 
                 <div className="grid grid-cols-2 gap-3 border-b border-border px-4 py-4 sm:grid-cols-4 sm:px-6">

@@ -1,3 +1,4 @@
+import { LeadResearch } from '@/components/leads/lead-research'
 import { ScoreDetails } from '@/components/leads/score-details'
 import { LeadCallLink } from '@/components/leads/lead-call-link'
 import { leadPhoneHref } from '../../../../shared/leadPhone.js'
@@ -155,6 +156,7 @@ export function MobileLeadPanel({
           )}
         </div>
       </section>
+      {canReviewScore && <LeadResearch key={leadId} id={leadId} />}
       {canReviewScore && (
         <div className="rounded-xl border border-border bg-surface [&>section]:border-b-0 [&>section>button]:min-h-11">
           <p className="px-4 pt-4 text-sm font-semibold sm:px-6">Saved score {data.score ?? '—'}</p>

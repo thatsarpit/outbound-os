@@ -169,6 +169,7 @@ model Lead {
   browserChats  BrowserChat[]
   campaignLeads CampaignLead[]
   leadNotes     LeadNote[]
+  research      LeadResearch?
   leadTasks     LeadTask[]
   salesOrders   SalesOrder[]
   customer      Customer?
@@ -1530,4 +1531,22 @@ model MessageReaction {
   emoji String
   eventAt DateTime
   @@unique([channel, accountId, targetId, actorKey])
+}
+
+model LeadResearch {
+  leadId            Int      @id
+  lead              Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  version           Int      @default(1)
+  researchNotes     String?
+  decisionMaker     String?
+  decisionMakerRole String?
+  website           String?
+  instagram         String?
+  linkedIn          String?
+  googleRating      Float?
+  googleReviewCount Int?
+  angle             String?
+  competitor        String?
+  competitorGap     String?
+  updatedAt         DateTime @updatedAt
 }
