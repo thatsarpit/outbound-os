@@ -6,6 +6,8 @@ import { leadsApi } from '@/api/endpoints/leads'
 import { useMobileListScroll } from '@/hooks/use-mobile-list-scroll'
 import { loadedMobileRows, nextMobilePage } from '@/lib/mobile-list'
 import { useAuthStore } from '@/stores/auth-store'
+import { LeadQuality } from '@/components/leads/lead-quality'
+import { useOnlineStatus } from '@/hooks/use-online-status'
 import { MobileLeadPanel } from '@/components/mobile/lead-panel'
 import { MobileListSkeleton } from '@/components/mobile/loading-skeletons'
 import {
@@ -20,6 +22,7 @@ import {
 
 export default function MobileLeadsPage() {
   const { dashboardScope, user } = useAuthStore()
+  const online = useOnlineStatus()
   const canManageCampaigns = user?.role === 'admin' || user?.role === 'manager'
   const [params, setParams] = useSearchParams()
   const status = params.get('status') || ''
@@ -132,6 +135,17 @@ export default function MobileLeadsPage() {
         <MobileError message="Could not load leads." retry={() => result.refetch()} />
       ) : (
         <>
+          {canManageCampaigns && online && !result.isError && rows.length > 0 && deferred === search.trim() && (
+            <LeadQuality
+              key={JSON.stringify([dashboardScope, deferred, page, status])}
+              loadedList
+              leads={rows}
+              onOpen={(lead) => {
+                rememberScroll()
+                setParams(mobileSearchParams({ leadId: String(lead.id) }))
+              }}
+            />
+          )}
           {rows.length ? (
             <ul
               role="list"
