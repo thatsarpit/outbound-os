@@ -2104,7 +2104,7 @@ app.post('/api/leads/:id/ai-outreach/draft', requireRole('agent'), async (req, r
       accountPhone: account?.phone || '',
     });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    res.status(error.code === 'SENDER_REQUIRED' ? 409 : 500).json({ error: error.message });
   }
 });
 
@@ -2970,7 +2970,7 @@ app.get('/api/onboarding/status', requireRole('manager'), async (_req, res) => {
       imessage: imessageAccounts > 0,
     };
     const steps = {
-      profile: Boolean(profile.BUSINESS_NAME),
+      profile: Boolean(profile.BUSINESS_NAME.trim() && profile.AI_PERSONA_NAME.trim()),
       channel: Object.values(channels).some(Boolean),
       leadSource: leadSources > 0 || leads > 0,
       team: users > 1,

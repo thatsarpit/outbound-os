@@ -125,6 +125,13 @@ export function getMessage(tier = 'WARM', step, lead, resolvedProfile = null) {
   const business = resolvedProfile?.businessName             || profile.businessName;
   const certs    = resolvedProfile?.businessCertifications   || profile.businessCertifications;
 
+  // Validate the whole variant pool so missing setup never fails at random.
+  if (!persona?.trim() && pool.some(template => template.includes('{{persona}}'))) {
+    const error = new Error('Set a sender name in Settings → Workspace or on the WhatsApp account before drafting.');
+    error.code = 'SENDER_REQUIRED';
+    throw error;
+  }
+
   const filled = raw
     .replace(/\{\{persona\}\}/g,        persona)
     .replace(/\{\{business\}\}/g,       business)
