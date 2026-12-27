@@ -1,3 +1,4 @@
+import "./workspaceEmail.test.js";
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { generateKeyPairSync } from 'node:crypto';

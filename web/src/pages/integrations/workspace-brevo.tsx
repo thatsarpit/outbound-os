@@ -1,0 +1,176 @@
+import { useState } from 'react'
+import { api } from '@/api/client'
+import { Button } from '@/components/ui'
+import { MailCheck } from 'lucide-react'
+
+type Sender = {
+  email: string
+  mx: 'found' | 'missing' | 'unknown'
+  dailyLimit: number
+  selected: boolean
+}
+
+export function WorkspaceBrevo({ refresh }: { refresh: () => void }) {
+  const [key, setKey] = useState('')
+  const [rows, setRows] = useState<Sender[]>([])
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState('')
+  const chosen = rows.filter((row) => row.selected)
+  async function connect() {
+    setBusy(true)
+    setMessage('')
+    try {
+      if (rows.length) {
+        const selection = chosen.map(({ email, dailyLimit }) => ({ email, dailyLimit }))
+        await api.post('/email/setup/brevo', { key, selection })
+        setKey('')
+        setRows([])
+        setMessage('Senders connected. Send a test to your sign-in address below.')
+        refresh()
+      } else {
+        const result = await api.post<{ senders: Sender[] }>('/email/setup/brevo', { key })
+        if (!result?.senders.length)
+          setMessage(
+            'No new verified senders. Verify an address in Brevo or check existing accounts below.',
+          )
+        setRows((result?.senders ?? []).map((row) => ({ ...row, selected: true, dailyLimit: 25 })))
+      }
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Check your Brevo access and try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  function change(email: string, patch: Partial<Sender>) {
+    setRows(rows.map((row) => (row.email === email ? { ...row, ...patch } : row)))
+  }
+  return (
+    <section className="space-y-4 rounded-lg border border-border bg-surface p-5 text-sm">
+      <h2 className="flex items-center gap-2 font-semibold">
+        <MailCheck size={18} />
+        Connect Brevo
+      </h2>
+      <p className="text-text-secondary">
+        Use a separate Brevo account for this workspace. Only email people who opted in. Brevo may
+        require account approval before sending.
+      </p>
+      <form
+        className="space-y-3"
+        onSubmit={(e) => {
+          e.preventDefault()
+          void connect()
+        }}
+      >
+        <label className="block font-medium">
+          Brevo API key
+          <input
+            type="password"
+            autoComplete="off"
+            required
+            disabled={busy}
+            value={key}
+            className="mt-1 block w-full rounded-md border border-border bg-transparent px-3 py-2"
+            onChange={(e) => {
+              setKey(e.target.value)
+              setRows([])
+              setMessage('')
+            }}
+          />
+        </label>
+        {rows.length > 0 && (
+          <p className="text-xs text-text-secondary">
+            Choose senders and daily limits. Your provider’s shared account limit still applies.
+          </p>
+        )}
+        {rows.map((row) => (
+          <div
+            key={row.email}
+            className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3"
+          >
+            <label className="flex min-w-0 items-center gap-2">
+              <input
+                type="checkbox"
+                disabled={busy}
+                checked={row.selected}
+                onChange={(e) => change(row.email, { selected: e.target.checked })}
+              />
+              <span className="break-all">{row.email}</span>
+            </label>
+            <label className="flex items-center gap-2 text-xs">
+              <input
+                aria-label={row.email + ' daily limit'}
+                type="number"
+                required
+                min={1}
+                max={300}
+                disabled={busy || !row.selected}
+                value={row.dailyLimit || ''}
+                className="w-20 rounded-md border border-border bg-transparent p-2"
+                onChange={(e) => change(row.email, { dailyLimit: Number(e.target.value) })}
+              />
+              per day
+            </label>
+            {row.mx !== 'found' && (
+              <p className="w-full text-xs text-danger">
+                {row.mx === 'missing' ? 'No MX record found.' : 'Could not check MX records.'}{' '}
+                Replies may bounce. Add a mailbox or Cloudflare Email Routing before sending.
+              </p>
+            )}
+          </div>
+        ))}
+        <Button type="submit" disabled={busy || (!!rows.length && !chosen.length)}>
+          {busy ? 'Checking…' : rows.length ? 'Connect selected senders' : 'Find verified senders'}
+        </Button>
+        {rows.length > 0 && (
+          <button
+            type="button"
+            disabled={busy}
+            className="ml-3 underline"
+            onClick={() => {
+              setRows([])
+              setKey('')
+            }}
+          >
+            Cancel
+          </button>
+        )}
+      </form>
+      {message && <p role="status">{message}</p>}
+      <p className="text-xs leading-5 text-text-secondary">
+        Sending only. Confirm replies reach a real mailbox, even if MX records exist. Connect an
+        inbox separately for reply detection. Brevo delivery, bounce and opt-out events are
+        unavailable here. Check suppressions manually before outreach.
+      </p>
+    </section>
+  )
+}
+
+export function TestToSelf({ id }: { id: number }) {
+  const [state, setState] = useState('')
+  async function send() {
+    setState('Sending…')
+    try {
+      await api.post('/email/setup/test', { id })
+      setState('Provider accepted the test. Check your inbox.')
+    } catch (error) {
+      setState(error instanceof Error ? error.message : 'Unable to confirm the test.')
+    }
+  }
+  return (
+    <div className="mb-3 space-y-2">
+      <Button
+        size="sm"
+        variant="secondary"
+        disabled={state === 'Sending…'}
+        onClick={() => void send()}
+      >
+        Send test to my sign-in email
+      </Button>
+      {state && (
+        <p className="text-xs" role="status">
+          {state}
+        </p>
+      )}
+    </div>
+  )
+}
