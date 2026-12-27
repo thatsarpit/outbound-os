@@ -194,7 +194,6 @@ describe('Dashboard inbox email contract', () => {
   test.todo('POST /api/inbox/send accepts channel-aware reply payload with leadId, channel, accountId, subject, body/htmlBody, and replyToMessageId');
   test.todo('POST /api/inbox/send rejects email sends from disallowed sender accounts for non-admin roles');
   test.todo('POST /api/inbox/send preserves threaded replies by mapping replyToMessageId to the stored emailMessageId');
-  test.todo('GET /api/inbox threads exposes channel, subject, sender metadata, unread state, and reply-needed state');
 });
 
 // ── 3. A/B Split — deterministic parity logic ─────────────────────────────────

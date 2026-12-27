@@ -2847,6 +2847,52 @@ async function withDeliveryFixture(run) {
   }
 }
 
+test('GET /api/inbox/threads shows email sender metadata and separates unread from reply needed', async () => withDeliveryFixture(async ({ prisma, lead, accounts, createMessage }) => {
+  const { signToken } = await import('../src/auth/rbac.js');
+  const viewer = await prisma.user.create({ data: {
+    name: 'Thread Viewer', email: 'thread-viewer@example.test', passwordHash: 'fixture', role: 'agent',
+  } });
+  const headers = { Authorization: `Bearer ${signToken(viewer)}`, 'X-Forwarded-For': '192.0.2.226' };
+  const thread = async () => {
+    const response = await request('GET', `/api/inbox/threads?leadId=${lead.id}&channel=email`, { headers });
+    assert.equal(response.status, 200);
+    assert.deepEqual(response.body.threads.map(row => row.leadId), [lead.id]);
+    return response.body.threads[0];
+  };
+  try {
+    const sender = accounts[1];
+    await prisma.emailAccount.update({ where: { id: sender.id }, data: { senderName: 'Taylor Chen', enabled: true } });
+    await createMessage({ emailAccountId: sender.id, emailSubject: 'Your quotation', sentAt: new Date(Date.now() - 60000) });
+    const outbound = await thread();
+    assert.equal(outbound.channel, 'email');
+    assert.equal(outbound.subject, 'Your quotation');
+    assert.equal(outbound.senderAccountId, sender.id);
+    assert.equal(outbound.senderDisplay, 'Taylor Chen');
+    assert.equal(outbound.unread, false);
+    assert.equal(outbound.replyNeeded, false);
+
+    const reply = await prisma.message.create({ data: {
+      leadId: lead.id, emailAccountId: sender.id, channel: 'email', direction: 'inbound',
+      status: 'received', emailSubject: 'Re: Your quotation', content: 'Can you include shipping?',
+    } });
+    const inbound = await thread();
+    assert.equal(inbound.channel, 'email');
+    assert.equal(inbound.subject, 'Re: Your quotation');
+    assert.equal(inbound.senderAccountId, sender.id);
+    assert.equal(inbound.senderDisplay, null, 'incoming mail must not display the staff sender');
+    assert.equal(inbound.unread, true);
+    assert.equal(inbound.replyNeeded, true);
+
+    const read = await request('POST', `/api/inbox/threads/${lead.id}/read`, { headers, body: { messageId: reply.id } });
+    assert.equal(read.status, 200);
+    const afterRead = await thread();
+    assert.equal(afterRead.unread, false);
+    assert.equal(afterRead.replyNeeded, true);
+  } finally {
+    await prisma.user.delete({ where: { id: viewer.id } });
+  }
+}));
+
 test('scheduled inbox email keeps the original payload and holds missing files or interrupted submissions', async t => {
   const { default: db } = await import('../src/utils/prismaClient.js');
   const { default: email, SCHEDULED_EMAIL_SUBMITTING } = await import('../src/services/emailService.js');
