@@ -654,7 +654,7 @@ export const integrations: Integration[] = [
       },
       {
         title: 'Start a campaign when ready',
-        body: 'Campaigns → New, filtered to the leads you just imported.',
+        body: 'On Overview, follow the first campaign checklist or open Campaigns. Choose opted-in leads and save a draft. Review the recipients, exclusions and content before starting.',
       },
     ],
     faq: [

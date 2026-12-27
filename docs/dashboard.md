@@ -27,3 +27,18 @@ Analytics offers 7-, 14- and 30-day reporting periods, including today. The date
 - Overview's pipeline remains the current pipeline across all time; its activity charts have their own selected period.
 
 Widget options include table view, CSV download and expansion. Layout backups are part of the normal SQLite database backup. This release adds a migration; normal Docker startup applies it, and source installs should run `npx prisma migrate deploy` before starting the API.
+
+## First campaign checklist
+
+On Overview, administrators can continue after setup. The checklist uses
+the saved business and sender identity, WhatsApp credential configuration
+or a verified email sender, the number of leads and the newest campaign
+draft. A connected form with no leads still needs an enquiry or a CSV import.
+
+Choose **Create draft** to open the campaign form. After saving, **Review
+draft** opens the newest draft in this workspace. Check the reply route,
+consent, audience, exclusions and message before launching. These links
+never start or schedule a campaign. Sender configuration does not prove
+delivery. The checklist disappears after a campaign leaves draft status.
+Use the close button to hide it earlier. Finish setup returns to Overview
+without hiding the checklist.
