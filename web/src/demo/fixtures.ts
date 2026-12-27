@@ -2569,6 +2569,7 @@ function sampleListData(url: string, value: unknown): unknown {
 export function installFixtureFetch() {
   const original = window.fetch.bind(window)
   let sendingPaused = false
+  const researchById = new Map<string, { version: number }>()
   const sampleSources = new Map<string, string>()
   const pausedStages = new Map<number, (typeof FIXTURE_LEADS)[number]['status']>()
   window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -2671,6 +2672,17 @@ export function installFixtureFetch() {
 
     const method = (init?.method || 'GET').toUpperCase()
     const pathname = new URL(url, location.origin).pathname
+    if (/^\/api\/leads\/\d+\/research$/.test(pathname)) {
+      const current = researchById.get(pathname) ?? { version: 0 }
+      if (method === 'GET') return Response.json(current)
+      if (method === 'PATCH') {
+        const change = JSON.parse(String(init?.body))
+        if (current.version !== change.version) return Response.json({ error: 'Reload research' }, { status: 409 })
+        const next = { ...current, ...change, version: current.version + 1 }
+        researchById.set(pathname, next)
+        return Response.json(next)
+      }
+    }
     if (method === 'GET' && pathname === '/api/export/csv') return sampleLeadsCsv(FIXTURE_LEADS)
     if (method === 'POST' && pathname === '/api/leads/export') {
       const { selection } = JSON.parse(String(init?.body)) as { selection: BulkLeadSelection }

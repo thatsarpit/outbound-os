@@ -5861,3 +5861,46 @@ test('manager score explanation is read-only, bounded and excludes contact data'
   }
   assert.equal((await request('GET', path, { headers })).status, 404);
 });
+
+test('research is manager-only, versioned and isolated from lead data and other contacts', async () => {
+  const { default: db } = await import('../src/utils/prismaClient.js');
+  const { signToken } = await import('../src/auth/rbac.js');
+  const agent = await db.user.create({ data: { email: 'research-agent@example.test', name: 'Agent', passwordHash: 'fixture', role: 'agent' } });
+  const headers = { ...authHeader(), 'X-Forwarded-For': '192.0.2.213' };
+  const limited = { Authorization: 'Bearer ' + signToken(agent), 'X-Forwarded-For': '192.0.2.214' };
+  const lead = await db.lead.create({ data: { name: 'Research fixture', mobile: 'no-phone:research-fixture', product: 'Original', score: 21 } });
+  const second = await db.lead.create({ data: { name: 'Second fixture', mobile: 'no-phone:research-second' } });
+  const url = '/api/leads/' + lead.id + '/research';
+  const patch = (body) => request('PATCH', url, { headers, body });
+  try {
+    assert.equal((await request('GET', url, { headers: limited })).status, 403);
+    assert.equal((await request('PATCH', url, { headers: limited, body: { version: 0, angle: 'Hidden' } })).status, 403);
+    assert.deepEqual((await request('GET', url, { headers })).body, { version: 0 });
+    for (const change of [{ googleRating: 6 }, { googleReviewCount: -1 }, { website: 'javascript:alert(1)' },
+      { website: 'https://user:secret@example.test' }, { score: 100 }, { leadId: second.id }, { angle: 'a'.repeat(601) }]) {
+      assert.equal((await patch({ version: 0, ...change })).status, 400);
+    }
+    const created = await patch({ version: 0, decisionMaker: ' Alex ', googleRating: 4.6,
+      googleReviewCount: 0, website: 'https://example.test', researchNotes: 'internal sample' });
+    assert.equal(created.status, 200);
+    assert.equal(created.body.decisionMaker, 'Alex');
+    assert.equal(created.body.googleReviewCount, 0);
+    assert.equal((await patch({ version: 0, angle: 'stale' })).status, 409);
+    const updated = await patch({ version: 1, angle: 'Local delivery', website: '' });
+    assert.equal(updated.body.version, 2);
+    assert.equal(updated.body.website, null);
+    assert.equal(updated.body.decisionMaker, 'Alex');
+    assert.equal((await patch({ version: 1, angle: 'stale' })).status, 409);
+    assert.equal((await request('GET', url, { headers })).body.angle, 'Local delivery');
+    assert.deepEqual((await request('GET', '/api/leads/' + second.id + '/research', { headers })).body, { version: 0 });
+    assert.deepEqual(await db.lead.findUnique({ where: { id: lead.id } }), lead);
+    const detail = await request('GET', '/api/leads/' + lead.id, { headers });
+    assert.equal(detail.status, 200);
+    assert.doesNotMatch(JSON.stringify(detail.body), /internal sample/);
+  } finally {
+    await db.lead.deleteMany({ where: { id: { in: [lead.id, second.id] } } });
+    await db.user.delete({ where: { id: agent.id } });
+  }
+  assert.equal(await db.leadResearch.count({ where: { leadId: lead.id } }), 0);
+  assert.equal((await request('GET', url, { headers })).status, 404);
+});
