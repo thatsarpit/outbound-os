@@ -2847,6 +2847,142 @@ async function withDeliveryFixture(run) {
   }
 }
 
+test('POST /api/inbox/send immediate email replies', async t => {
+  const { default: db } = await import('../src/utils/prismaClient.js');
+  const { default: email } = await import('../src/services/emailService.js');
+  const { signToken } = await import('../src/auth/rbac.js');
+  const agent = await db.user.create({ data: {
+    name: 'Inbox agent', email: 'inbox-agent@example.test', passwordHash: 'fixture', role: 'agent',
+  } });
+  const [sender, other] = await Promise.all(['assigned', 'unassigned'].map(name => db.emailAccount.create({ data: {
+    name, email: name + '@example.test', smtpHost: 'smtp.example.test', smtpUser: name,
+    smtpPass: 'smtp-fixture-only', status: 'verified', enabled: true,
+  } })));
+  const lead = await db.lead.create({ data: {
+    name: 'Inbox email fixture', mobile: 'no-phone:immediate-email', email: 'recipient@example.test',
+    assignedEmailAccountId: sender.id, status: 'replied',
+  } });
+  t.after(async () => {
+    await db.lead.delete({ where: { id: lead.id } });
+    await db.emailAccount.deleteMany({ where: { id: { in: [sender.id, other.id] } } });
+    await db.user.delete({ where: { id: agent.id } });
+  });
+  const parent = await db.message.create({ data: {
+    leadId: lead.id, channel: 'email', direction: 'inbound', status: 'received',
+    content: 'Can you confirm delivery?', emailSubject: 'Re: Delivery',
+    emailMessageId: '<original@example.test>', emailAccountId: sender.id,
+  } });
+  const headers = { Authorization: 'Bearer ' + signToken(agent), 'X-Forwarded-For': '192.0.2.247' };
+  const send = fields => request('POST', '/api/inbox/send', { headers, body: {
+    leadId: lead.id, channel: 'email', accountId: sender.id, ...fields,
+  } });
+  const submissions = [];
+  t.mock.method(email, '_getTransport', account => ({
+    async sendMail(options) {
+      submissions.push({ accountId: account.id, ...options });
+      return { messageId: '<outbound-' + submissions.length + '@example.test>' };
+    },
+  }));
+
+  await t.test('accepts the assigned mailbox and preserves plain and HTML message bodies', async () => {
+    const body = 'Delivery is confirmed.';
+    const htmlBody = '<strong>Delivery is confirmed.</strong>';
+    const response = await send({ subject: 'Your delivery date', body, htmlBody, replyToMessageId: parent.id });
+    assert.equal(response.status, 200, JSON.stringify(response.body));
+    assert.equal(response.body.success, true);
+    assert.equal(response.body.channel, 'email');
+    assert.equal(response.body.sender.id, sender.id);
+    assert.ok(!('smtpPass' in response.body.sender));
+    assert.equal(submissions.length, 1);
+    const [mail] = submissions;
+    assert.equal(mail.accountId, sender.id);
+    assert.equal(mail.to, lead.email);
+    assert.equal(mail.subject, 'Re: Your delivery date');
+    assert.equal(mail.text, body);
+    assert.equal(mail.html, htmlBody);
+    const saved = await db.message.findUniqueOrThrow({ where: { id: response.body.message.id } });
+    assert.equal(saved.leadId, lead.id);
+    assert.equal(saved.channel, 'email');
+    assert.equal(saved.direction, 'outbound');
+    assert.equal(saved.emailAccountId, sender.id);
+    assert.equal(saved.emailHtmlBody, htmlBody);
+    assert.equal(saved.content, body);
+    assert.equal(saved.status, 'sent');
+  });
+
+  await t.test('rejects an agent using an unrelated verified mailbox before dispatch', async () => {
+    const count = await db.message.count({ where: { leadId: lead.id } });
+    const attempts = submissions.length;
+    const denied = await send({ accountId: other.id, subject: 'Wrong sender', body: 'Must not send' });
+    assert.equal(denied.status, 403);
+    assert.match(denied.body.error, /not available for this lead/);
+    assert.equal(submissions.length, attempts);
+    assert.equal(await db.message.count({ where: { leadId: lead.id } }), count);
+    assert.equal((await db.emailAccount.findUniqueOrThrow({ where: { id: other.id } })).sentToday, 0);
+  });
+
+  await t.test('uses the stored email Message-ID and subject even with a conflicting client header', async () => {
+    const attempts = submissions.length;
+    const result = await send({ replyToMessageId: parent.id, inReplyTo: '<override@example.test>', body: 'Thank you.' });
+    assert.equal(result.status, 200);
+    assert.equal(result.body.success, true);
+    assert.equal(submissions.length, attempts + 1);
+    const mail = submissions.at(-1);
+    assert.equal(mail.subject, parent.emailSubject);
+    assert.equal(mail.headers['In-Reply-To'], parent.emailMessageId);
+    assert.equal(mail.headers.References, parent.emailMessageId);
+    const saved = await db.message.findUniqueOrThrow({ where: { id: result.body.message.id } });
+    assert.equal(saved.emailInReplyTo, parent.emailMessageId);
+    assert.equal(saved.emailMessageId, '<outbound-' + submissions.length + '@example.test>');
+  });
+});
+
+test('GET /api/inbox/threads shows email sender metadata and separates unread from reply needed', async () => withDeliveryFixture(async ({ prisma, lead, accounts, createMessage }) => {
+  const { signToken } = await import('../src/auth/rbac.js');
+  const viewer = await prisma.user.create({ data: {
+    name: 'Thread Viewer', email: 'thread-viewer@example.test', passwordHash: 'fixture', role: 'agent',
+  } });
+  const headers = { Authorization: `Bearer ${signToken(viewer)}`, 'X-Forwarded-For': '192.0.2.226' };
+  const thread = async () => {
+    const response = await request('GET', `/api/inbox/threads?leadId=${lead.id}&channel=email`, { headers });
+    assert.equal(response.status, 200);
+    assert.deepEqual(response.body.threads.map(row => row.leadId), [lead.id]);
+    return response.body.threads[0];
+  };
+  try {
+    const sender = accounts[1];
+    await prisma.emailAccount.update({ where: { id: sender.id }, data: { senderName: 'Taylor Chen', enabled: true } });
+    await createMessage({ emailAccountId: sender.id, emailSubject: 'Your quotation', sentAt: new Date(Date.now() - 60000) });
+    const outbound = await thread();
+    assert.equal(outbound.channel, 'email');
+    assert.equal(outbound.subject, 'Your quotation');
+    assert.equal(outbound.senderAccountId, sender.id);
+    assert.equal(outbound.senderDisplay, 'Taylor Chen');
+    assert.equal(outbound.unread, false);
+    assert.equal(outbound.replyNeeded, false);
+
+    const reply = await prisma.message.create({ data: {
+      leadId: lead.id, emailAccountId: sender.id, channel: 'email', direction: 'inbound',
+      status: 'received', emailSubject: 'Re: Your quotation', content: 'Can you include shipping?',
+    } });
+    const inbound = await thread();
+    assert.equal(inbound.channel, 'email');
+    assert.equal(inbound.subject, 'Re: Your quotation');
+    assert.equal(inbound.senderAccountId, sender.id);
+    assert.equal(inbound.senderDisplay, null, 'incoming mail must not display the staff sender');
+    assert.equal(inbound.unread, true);
+    assert.equal(inbound.replyNeeded, true);
+
+    const read = await request('POST', `/api/inbox/threads/${lead.id}/read`, { headers, body: { messageId: reply.id } });
+    assert.equal(read.status, 200);
+    const afterRead = await thread();
+    assert.equal(afterRead.unread, false);
+    assert.equal(afterRead.replyNeeded, true);
+  } finally {
+    await prisma.user.delete({ where: { id: viewer.id } });
+  }
+}));
+
 test('scheduled inbox email keeps the original payload and holds missing files or interrupted submissions', async t => {
   const { default: db } = await import('../src/utils/prismaClient.js');
   const { default: email, SCHEDULED_EMAIL_SUBMITTING } = await import('../src/services/emailService.js');
