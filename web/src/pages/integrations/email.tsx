@@ -21,6 +21,7 @@ import { Loader2, Mail, Plus, TestTube, Trash2 } from 'lucide-react'
 import { InfoTile } from '@/components/integrations/integration-helpers'
 import { emailAccountHealth, emailHealthSummary } from '@/lib/email-health'
 import { toast } from '@/stores/toast-store'
+import { SenderOutcomes } from '@/components/integrations/sender-outcomes'
 import { EmailReceipts } from '@/components/integrations/email-receipts'
 import { EmailVerificationPanel } from '@/components/integrations/email-verification'
 
@@ -187,6 +188,7 @@ export default function EmailSection() {
         />
       </div>
 
+      {canConfigure && <SenderOutcomes key={dashboardScope} />}
       {canConfigure && <EmailVerificationPanel />}
       {canConfigure && <EmailReceipts key={dashboardScope} accounts={accounts} />}
 

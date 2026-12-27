@@ -51,3 +51,19 @@ test('Cloudflare configuration is independent of IMAP timestamps and does not cl
   assert.equal(summary.receivingCurrent, 0);
   assert.equal(summary.lastSyncAt, null);
 });
+
+test('sender review uses absolute counts for domain rates, includes idle senders and checks exact alert boundaries', async () => {
+  const { byDomain, alertsFor, rate } = await import('../web/src/lib/sender-outcomes.ts');
+  const counts = { accepted: 1000, delivered: 900, bounced: 20, complaints: 3, unsubscribed: 5 };
+  const idle = { accepted: 0, delivered: 0, bounced: 0, complaints: 0, unsubscribed: 0 };
+  assert.deepEqual(alertsFor(idle), []);
+  assert.deepEqual(alertsFor(counts), ['Complaints at or above 0.3%']);
+  assert.deepEqual(alertsFor({ ...counts, bounced: 21, complaints: 2 }), ['Bounces above 2%']);
+  assert.equal(rate(0, 0), '—');
+  assert.equal(rate(1, 50000), '<0.01%');
+  const groups = byDomain([{ domain: 'a.test', ...counts }, { domain: 'b.test', ...idle },
+    { domain: 'a.test', ...idle, accepted: 100, delivered: 72, bounced: 10 }]);
+  assert.deepEqual(groups[0], { name: 'a.test', id: 'a.test', accepted: 1100, delivered: 972, bounced: 30, complaints: 3, unsubscribed: 5 });
+  assert.deepEqual(groups[1], { name: 'b.test', id: 'b.test', ...idle });
+  assert.deepEqual(alertsFor(groups[0]), ['Bounces above 2%']);
+});
