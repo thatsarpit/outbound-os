@@ -1,3 +1,4 @@
+import { ScoreDetails } from './score-details'
 import { LeadCallLink } from './lead-call-link'
 /** The lead detail drawer. Extracted from leads.tsx. */
 import { useState, useEffect } from 'react'
@@ -518,6 +519,8 @@ export function LeadDetailDrawer({
                     <p className="mt-1 text-sm font-medium capitalize">{lead.source || '—'}</p>
                   </div>
                 </div>
+
+                {canManage && <ScoreDetails key={"score-" + lead.id} id={lead.id} />}
 
                 <div className="grid grid-cols-2 gap-3 border-b border-border px-4 py-4 sm:grid-cols-4 sm:px-6">
                   <div className="rounded-md border border-border bg-surface-raised p-3">
