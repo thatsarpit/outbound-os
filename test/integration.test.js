@@ -6945,3 +6945,69 @@ test('campaign rotation binds an explicit sender split to the manager, reserves 
     await db.user.deleteMany({where:{id:{in:users.map(u=>u.id)}}});
   }
 });
+
+
+test('campaign analytics respects manager access and counts unique contacts across senders and overlapping outcomes', async () =>
+  withDeliveryFixture(async ({ prisma: db, lead, accounts, recipient, createMessage }) => {
+    const { signToken } = await import('../src/auth/rbac.js');
+    const { zonedDateKey } = await import('../src/utils/workspaceTime.js');
+    const users = await Promise.all(['admin', 'manager', 'agent', 'viewer'].map(role => db.user.create({ data: {
+      name: 'Analytics fixture', role, email: 'analytics-' + role + '@example.test', passwordHash: 'fixture',
+    } })));
+    const [admin, manager, agent, viewer] = users.map((user, index) => ({
+      Authorization: 'Bearer ' + signToken(user), 'X-Forwarded-For': '198.51.100.' + (174 + index),
+    }));
+    const campaign = await db.campaign.create({ data: { name: 'Fixture report', messageTemplate: 'Private copy', channel: 'both' } });
+    const campaignId = campaign.id;
+    const read = (headers = manager, id = campaignId) => request('GET', '/api/campaigns/' + id + '/analytics', { headers });
+    try {
+      for (const denied of [viewer, agent]) assert.equal((await read(denied)).status, 403);
+      for (const invalid of ['1x', '0', '2147483648']) assert.equal((await read(manager, invalid)).status, 400);
+      assert.equal((await read(manager, 2147483647)).status, 404);
+      const empty = await read(admin);
+      assert.equal(empty.status, 200);
+      assert.equal(empty.body.total.attempted, 0);
+      assert.deepEqual(empty.body.groups.sender, []);
+
+      const [legacy, unknown, skipped] = await Promise.all(['legacy', 'uncertain', 'skipped'].map(name =>
+        db.lead.create({ data: { name, mobile: lead.mobile + '-' + name } })));
+      await db.campaignLead.createMany({ data: [
+        { campaignId, leadId: lead.id, status: 'replied', variant: 'B' },
+        { campaignId, leadId: legacy.id, status: 'sent' },
+        { campaignId, leadId: unknown.id, status: 'failed' },
+        { campaignId, leadId: skipped.id, status: 'skipped' },
+      ] });
+      const sentAt = new Date('2026-10-16T22:15:00Z');
+      const email = await createMessage({ campaignId, sentAt });
+      await db.emailDeliveryEvent.createMany({ data: ['first','retry'].map(key => ({
+        eventKey: 'analytics-delivery-' + key, recipient, event: 'delivered', messageId: email.id, outcome: 'applied',
+      })) });
+      await createMessage({ campaignId, sentAt, status: 'bounced', emailAccountId: accounts[1].id });
+      await createMessage({ campaignId, sentAt, status: 'read', channel: 'whatsapp', waAccount: 2147483646, emailAccountId: null });
+      await createMessage({ campaignId, leadId: unknown.id, status: 'unconfirmed', sentAt: null, createdAt: sentAt });
+      await createMessage({ campaignId, leadId: skipped.id, status: 'cancelled', sentAt: null });
+      await createMessage({ campaignId, leadId: skipped.id, direction: 'inbound', status: 'read' });
+      await createMessage({ leadId: skipped.id, status: 'delivered' });
+
+      const res = await read();
+      assert.equal(res.status, 200);
+      assert.match(res.headers['cache-control'], /no-store/);
+      const { total, groups } = res.body;
+      assert.deepEqual(total, { label: 'Campaign', attempted: 3, accepted: 2, delivered: 1, failed: 1, replied: 1, unconfirmed: 1 });
+      assert.equal(groups.channel.find(r => r.label === 'WhatsApp').delivered, 1);
+      assert.equal(groups.channel.find(r => r.label === 'Email').delivered, 1);
+      assert.equal(groups.variant.find(r => r.label === 'Variant B').replied, 1);
+      assert.equal(groups.channel.find(r => r.label === 'Unknown').accepted, 1);
+      assert.equal(groups.sender.find(r => r.label.includes('Receipt Sender 2')).failed, 1);
+      assert.equal(groups.domain.length, 1);
+      assert.equal(groups.domain[0].label, 'example.test');
+      assert.equal(groups.domain[0].accepted, 1);
+      assert.equal(groups.day.find(r => r.label === zonedDateKey(sentAt)).attempted, 2);
+      assert.doesNotMatch(JSON.stringify(res.body), /@|no-phone|Delivery Receipt Fixture|fake-no-network|Private copy|Fictional receipt|leadId/);
+      assert.deepEqual((await read(admin)).body, res.body);
+      assert.equal((await db.campaign.findUnique({ where: { id: campaignId } })).sentCount, 0);
+    } finally {
+      await db.campaign.delete({ where: { id: campaignId } });
+      await db.user.deleteMany({ where: { id: { in: users.map(user => user.id) } } });
+    }
+  }));
