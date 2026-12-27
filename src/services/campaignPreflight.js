@@ -1,3 +1,6 @@
+import { emailPolicy } from './emailPolicy.js';
+import { rotationIssue } from './campaignRotation.js';
+export { emailPolicy } from './emailPolicy.js';
 import { senderPaused } from './senderCenter.js';
 import { revenueEnabled } from '../utils/revenueTools.js';
 import { campaignChannelEligibility, campaignChannels, campaignSenderId } from '../utils/campaignAudience.js';
@@ -10,32 +13,6 @@ import { credentialState } from './whatsappProviders.js';
 import { whatsappDispatchUsage } from './whatsappDispatch.js';
 import { suppressedWhatsAppLeads } from './whatsappSuppression.js';
 import { campaignSenderFingerprint } from './campaignWhatsAppTemplate.js';
-
-export function emailPolicy(account) {
-  const domain = account?.email?.split('@')[1]?.toLowerCase();
-  const domains = (process.env.OUTBOUNDOS_VERIFIED_EMAIL_DOMAINS || '')
-    .toLowerCase()
-    .split(',')
-    .map((d) => d.trim());
-  const postal = process.env.OUTBOUNDOS_POSTAL_ADDRESS?.trim();
-  const link = process.env.OUTBOUNDOS_UNSUBSCRIBE_URL?.trim();
-  if (!account?.enabled || account.status !== 'verified')
-    return { error: 'Choose a verified, enabled email sender.' };
-  if (!domain || !domains.includes(domain))
-    return { error: 'Verify the sender domain and add it to the workspace verified domains.' };
-  if (
-    !postal ||
-    !link ||
-    !URL.canParse(link) ||
-    !link.startsWith('https://') ||
-    new URL(link).username ||
-    new URL(link).password ||
-    /[\s<>"'\\]/.test(link)
-  ) {
-    return { error: 'Configure a postal address and HTTPS unsubscribe page.' };
-  }
-  return { postal, link };
-}
 
 export function contactIssue(lead, channel) {
   if (
@@ -59,6 +36,14 @@ export function contactIssue(lead, channel) {
 }
 
 export async function campaignPreflight(db, campaign) {
+  if (campaign.emailRotation && (!revenueEnabled() || !['email', 'both'].includes(campaign.channel))) {
+    return {
+      enabled: true,
+      issues: [
+        { code: 'rotation_disabled', message: 'Restore the approved email rotation settings before launching.' },
+      ],
+    };
+  }
   if (!revenueEnabled() || campaign.channel === 'imessage') return { enabled: false, issues: [] };
   const issues = new Map();
   const add = (code, message) => issues.set(code, { code, message });
@@ -67,10 +52,21 @@ export async function campaignPreflight(db, campaign) {
     where: { campaignId: campaign.id, status: 'pending' },
     select: { lead: true },
   });
-  const leads = pending.map((row) => row.lead);
-  if (!leads.length) add('empty', 'Populate and review a pending audience.');
+  // Match the engine's resume rule. A non-cancelled attempt consumes the channel,
+  // including uncertain provider responses that must never be replayed.
+  const attempted = new Set();
+  if (campaign.startedAt) {
+    const attempts = await db.message.findMany({
+      where: { campaignId: campaign.id, direction: 'outbound', status: { not: 'cancelled' } },
+      select: { leadId: true, channel: true },
+    });
+    for (const row of attempts) attempted.add(row.channel + ':' + row.leadId);
+  }
+  if (!pending.length) add('empty', 'Populate and review a pending audience.');
   const now = new Date();
   for (const channel of campaignChannels(campaign.channel)) {
+    const leads = pending.map((row) => row.lead).filter((lead) => !attempted.has(channel + ':' + lead.id));
+    if (!leads.length && pending.length) continue;
     const senderId = campaignSenderId(campaign, channel);
     const seen = new Set();
     for (const lead of leads) {
@@ -82,11 +78,45 @@ export async function campaignPreflight(db, campaign) {
       seen.add(key);
     }
     if (channel === 'email') {
-      const sender = senderId && (await db.emailAccount.findUnique({ where: { id: senderId } }));
-      if (sender && await senderPaused(db, channel, senderId)) add('email_paused', 'Resume email automation for this sender or choose another sender.');
-      const policy = emailPolicy(sender || null);
-      if (policy.error) add('email_setup', policy.error);
-      else {
+      let policy;
+      if (campaign.emailRotation) {
+        const problem = await rotationIssue(db, campaign, leads, now);
+        if (problem) add('rotation', problem);
+        else
+          policy = {
+            postal: process.env.OUTBOUNDOS_POSTAL_ADDRESS?.trim(),
+            link: process.env.OUTBOUNDOS_UNSUBSCRIBE_URL?.trim(),
+          };
+      } else {
+        const sender = senderId && (await db.emailAccount.findUnique({ where: { id: senderId } }));
+        if (sender && (await senderPaused(db, channel, senderId)))
+          add('email_paused', 'Resume email automation for this sender or choose another sender.');
+        policy = emailPolicy(sender || null);
+        if (policy.error) add('email_setup', policy.error);
+        else {
+          const capacity = await warmupCapacity(db, sender, now);
+          if (sender.provider === 'brevo') {
+            const { default: service } = await import('./emailService.js');
+            const accounts = await service.getBrevoDailyCapacity({ readOnly: true, db });
+            if ((accounts.get(sender.id)?.remaining || 0) < leads.length) {
+              add('brevo_capacity', 'Reduce the audience or wait for the shared Brevo daily allowance to reset.');
+            }
+          }
+          const used = isSameZonedDay(sender.lastResetAt, now) ? sender.sentToday : 0;
+          const recent = await db.message.count({
+            where: {
+              emailAccountId: senderId,
+              direction: 'outbound',
+              channel,
+              OR: [{ sentAt: { gte: new Date(+now - 3600000) } }, { status: 'sending' }],
+            },
+          });
+          if (capacity.reason || leads.length > Math.min(capacity.limit - used, sender.hourlyLimit - recent)) {
+            add('email_capacity', capacity.reason || 'Reduce the audience or wait for sender capacity.');
+          }
+        }
+      }
+      if (policy && !policy.error) {
         const copies = [campaign.messageTemplate, campaign.variantBTemplate].filter(Boolean);
         if (
           !campaign.messageTemplate?.trim() ||
@@ -96,26 +126,6 @@ export async function campaignPreflight(db, campaign) {
           )
         ) {
           add('email_footer', 'Add the configured unsubscribe URL and postal address to each email variant.');
-        }
-        const capacity = await warmupCapacity(db, sender, now);
-        if (sender.provider === 'brevo') {
-          const { default: service } = await import('./emailService.js');
-          const accounts = await service.getBrevoDailyCapacity({ readOnly: true, db });
-          if ((accounts.get(sender.id)?.remaining || 0) < leads.length) {
-            add('brevo_capacity', 'Reduce the audience or wait for the shared Brevo daily allowance to reset.');
-          }
-        }
-        const used = isSameZonedDay(sender.lastResetAt, now) ? sender.sentToday : 0;
-        const recent = await db.message.count({
-          where: {
-            emailAccountId: senderId,
-            direction: 'outbound',
-            channel,
-            sentAt: { gte: new Date(+now - 3600000) },
-          },
-        });
-        if (capacity.reason || leads.length > Math.min(capacity.limit - used, sender.hourlyLimit - recent)) {
-          add('email_capacity', capacity.reason || 'Reduce the audience or wait for sender capacity.');
         }
       }
       const eligible = [...seen].filter(Boolean);
@@ -141,7 +151,8 @@ export async function campaignPreflight(db, campaign) {
         add('whatsapp_setup', 'Choose an enabled WhatsApp outreach sender with credentials.');
         continue;
       }
-      if (await senderPaused(db, channel, senderId)) add('whatsapp_paused', 'Resume WhatsApp automation for this sender or choose another sender.');
+      if (await senderPaused(db, channel, senderId))
+        add('whatsapp_paused', 'Resume WhatsApp automation for this sender or choose another sender.');
       const quota = await whatsappDispatchUsage(sender, now, db);
       if (leads.length > Math.min(quota.hourlyLimit - quota.hourlyUsed, quota.dailyLimit - quota.dailyUsed)) {
         add('whatsapp_capacity', 'Reduce the audience or wait for WhatsApp capacity.');

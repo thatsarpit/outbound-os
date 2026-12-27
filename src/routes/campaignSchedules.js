@@ -1,3 +1,4 @@
+import campaignRotation from './campaignRotation.js';
 import { campaignPreflight } from '../services/campaignPreflight.js';
 import prisma from '../utils/prismaClient.js';
 import sequences from './sequences.js';
@@ -6,6 +7,7 @@ import { requireRole } from '../auth/index.js';
 import scheduler from '../services/campaignScheduler.js';
 
 const router = Router();
+router.use(campaignRotation);
 router.use('/sequences', requireRole('manager'), sequences);
 router.get('/campaigns/:id/preflight', requireRole('manager'), async (req, res) => {
   res.set('Cache-Control', 'private, no-store');

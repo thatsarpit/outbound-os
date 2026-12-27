@@ -219,6 +219,7 @@ export default function CapabilitiesPage() {
                 flag missing consent,
                 sender capacity, email footer and verification issues, and WhatsApp window or
                 template problems before launch.
+                Opted-in teams can preview a split across 2 to 10 email senders and lock each recipient to the reviewed sender.
               </p>
             </article>
             <article>
