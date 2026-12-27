@@ -189,11 +189,6 @@ describe('Restart and wake recovery contract', () => {
   });
 });
 
-// ── 11. Dashboard inbox email contract — future route targets ────────────────
-describe('Dashboard inbox email contract', () => {
-  test.todo('GET /api/inbox threads exposes channel, subject, sender metadata, unread state, and reply-needed state');
-});
-
 // ── 3. A/B Split — deterministic parity logic ─────────────────────────────────
 describe('A/B split — id parity', () => {
   // The engine uses: clVariant = cl.id % 2 === 0 ? 'A' : 'B'
