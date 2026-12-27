@@ -1,54 +1,73 @@
 import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Check, X } from 'lucide-react'
+import { ArrowRight, Check, X } from 'lucide-react'
 import { onboardingApi, onboardingStatusQuery } from '@/api/endpoints/onboarding'
+import { useCampaignProgress } from './campaign-progress'
 import { Button } from '@/components/ui/button'
 import { useAuthStore } from '@/stores/auth-store'
 import { cn } from '@/lib/utils'
+import { firstCampaign } from '@/lib/first-campaign'
 
-/** A reminder for admins who leave setup with core steps unfinished. */
 export function SetupChecklist() {
   const canSetUp = useAuthStore(
-    (state) => state.user?.role === 'admin' && state.hasCapability('page.settings'),
+    (state) =>
+      state.user?.role === 'admin' &&
+      state.hasCapability('page.settings') &&
+      state.hasCapability('page.campaigns') &&
+      state.hasCapability('page.import'),
   )
   const queryClient = useQueryClient()
-  const { data: status } = useQuery({ ...onboardingStatusQuery, enabled: canSetUp })
-
+  const statusQuery = useQuery({
+    ...onboardingStatusQuery,
+    enabled: canSetUp,
+    refetchOnMount: 'always',
+  })
+  const status = statusQuery.data
+  const progress = useCampaignProgress(canSetUp && !!status && !status.dismissed)
   const dismiss = useMutation({
     mutationFn: () => onboardingApi.dismiss(true),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: onboardingStatusQuery.queryKey }),
   })
 
-  if (!canSetUp || !status || status.dismissed || status.complete) return null
-
-  const items = [
-    { done: status.steps.profile, label: 'Add your business details', to: '/setup?step=business' },
-    {
-      done: status.steps.channel,
-      label: 'Connect WhatsApp, email or another channel',
-      to: '/setup?step=channels',
-    },
-    {
-      done: status.steps.leadSource,
-      label: 'Connect a lead source or import leads',
-      to: '/setup?step=sources',
-    },
-    { done: status.steps.team, label: 'Add your team (optional)', to: '/setup?step=team' },
-  ]
-  const requiredDone = items.slice(0, 3).filter((item) => item.done).length
-
+  if (!canSetUp || status?.dismissed) return null
+  if (statusQuery.isError)
+    return (
+      <Button asChild variant="secondary" size="sm">
+        <Link to="/setup?step=campaign">Check first campaign setup</Link>
+      </Button>
+    )
+  if (!status || progress.isPending) return null
+  if (progress.isError)
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border p-4 text-sm">
+        <span>Could not check first campaign progress.</span>
+        <Button size="sm" variant="secondary" onClick={() => void progress.refetch()}>
+          Check again
+        </Button>
+      </div>
+    )
+  if (!progress.data || progress.data.hasLaunch || progress.data.campaign?.reviewedAt) return null
+  const plan = firstCampaign({
+    profile: status.steps.profile,
+    leads: progress.data.leads,
+    whatsappConfigured: progress.data.whatsapp,
+    emailVerified: progress.data.email,
+    latest: progress.data.campaign ? { id: progress.data.campaign.id, status: 'draft' } : undefined,
+  })
+  if (!plan) return null
+  const next = plan.steps[plan.next]
   return (
     <section
       className="rounded-lg border border-border bg-surface p-4 sm:p-5"
-      aria-label="Finish setting up"
+      aria-label="First campaign"
     >
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h2 className="text-sm font-semibold tracking-tight text-text-primary">
-            Finish setting up
-          </h2>
-          <p className="mt-0.5 text-[12px] text-text-secondary">
-            {requiredDone} of 3 core steps complete. You can pick up where you left off.
+          <h2 className="text-base font-semibold tracking-tight">Prepare your first campaign</h2>
+          <p className="mt-1 text-xs text-text-secondary">
+            {plan.count === 4
+              ? 'Draft saved. Review it before launch.'
+              : plan.count + ' of 4 preparation steps complete'}
           </p>
         </div>
         <Button
@@ -61,31 +80,56 @@ export function SetupChecklist() {
           <X className="h-4 w-4" />
         </Button>
       </div>
-      <ul className="mt-3 grid gap-1 sm:grid-cols-2">
-        {items.map((item) => (
-          <li key={item.label}>
-            <Link
-              to={item.to}
-              className="flex items-center gap-2.5 rounded-md px-2 py-2 text-[13px] transition-colors hover:bg-surface-raised"
+      <ol className="my-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+        {plan.steps.map((item, index) => (
+          <li
+            key={item.label}
+            className={cn(
+              'flex items-center gap-2 rounded-md border p-3 text-xs',
+              index === plan.next
+                ? 'border-accent bg-accent/5 text-text-primary'
+                : 'border-border text-text-secondary',
+            )}
+            aria-current={index === plan.next ? 'step' : undefined}
+          >
+            <span
+              className={cn(
+                'flex size-5 shrink-0 items-center justify-center rounded-full text-xs',
+                item.done
+                  ? 'bg-success-muted text-success'
+                  : 'bg-surface-raised text-text-secondary',
+              )}
             >
-              <span
-                className={cn(
-                  'flex h-4 w-4 shrink-0 items-center justify-center rounded-full border',
-                  item.done ? 'border-success bg-success text-accent-fg' : 'border-border-strong',
-                )}
-                aria-hidden="true"
-              >
-                {item.done && <Check className="h-3 w-3" />}
-              </span>
-              <span
-                className={cn(item.done ? 'text-text-muted line-through' : 'text-text-primary')}
-              >
-                {item.label}
-              </span>
-            </Link>
+              {item.done ? (
+                <>
+                  <Check aria-hidden="true" className="size-3.5" />
+                  <span className="sr-only">Complete</span>
+                </>
+              ) : (
+                index + 1
+              )}
+            </span>
+            {item.label}
           </li>
         ))}
-      </ul>
+      </ol>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
+        <p className="max-w-xl text-[13px] leading-5 text-text-secondary">{next.detail}</p>
+        <Button asChild size="sm">
+          <Link to={plan.next === 3 ? next.to + '&setup=campaign' : next.to}>
+            {next.action}
+            <ArrowRight className="size-3.5" aria-hidden="true" />
+          </Link>
+        </Button>
+      </div>
+      <Link className="mt-3 inline-block text-xs text-accent underline" to="/setup?step=campaign">
+        See channel checks and review progress
+      </Link>
+      {dismiss.isError && (
+        <p role="alert" className="mt-2 text-xs text-danger">
+          Could not hide this checklist. Try again.
+        </p>
+      )}
     </section>
   )
 }

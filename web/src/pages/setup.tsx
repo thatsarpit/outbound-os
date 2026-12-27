@@ -1,6 +1,7 @@
+import { CampaignProgress, useCampaignProgress } from '@/components/onboarding/campaign-progress'
 import { workspaceBase } from '@/lib/workspace-path'
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   ArrowLeft,
@@ -40,6 +41,7 @@ const STEPS = [
   { id: 'business', label: 'Your business', icon: Building2 },
   { id: 'channels', label: 'Channels', icon: Plug },
   { id: 'sources', label: 'Lead sources', icon: Webhook },
+  { id: 'campaign', label: 'First campaign', icon: Send },
   { id: 'team', label: 'Team', icon: Users },
 ] as const
 
@@ -62,10 +64,13 @@ export default function SetupPage() {
     ...onboardingStatusQuery,
     refetchOnMount: 'always',
   })
+  const checks = useCampaignProgress()
+  const evidence = checks.isError ? null : checks.data
   const doneByStep: Record<StepId, boolean> = {
     business: Boolean(status?.steps.profile),
-    channels: Boolean(status?.steps.channel),
-    sources: Boolean(status?.steps.leadSource),
+    channels: Boolean(evidence?.email || evidence?.whatsapp),
+    sources: Boolean(evidence?.leads),
+    campaign: Boolean(evidence?.campaign?.reviewedAt),
     team: Boolean(status?.steps.team),
   }
   const requested = visibleSteps.findIndex((item) => item.id === params.get('step'))
@@ -75,8 +80,8 @@ export default function SetupPage() {
   const step = visibleSteps[stepIndex]
 
   useEffect(() => {
-    if (status && requested < 0) setParams({ step: step.id }, { replace: true })
-  }, [status, requested, step.id, setParams])
+    if (status && !checks.isPending && requested < 0) setParams({ step: step.id }, { replace: true })
+  }, [status, checks.isPending, requested, step.id, setParams])
 
   useEffect(() => {
     if (moveFocus.current) {
@@ -108,6 +113,7 @@ export default function SetupPage() {
                   business: 'Tell us about your business',
                   channels: 'Connect your channels',
                   sources: 'Add a lead source',
+                  campaign: 'Check your first campaign',
                   team: 'Set up your team',
                 }[step.id]}
           </h1>
@@ -128,7 +134,7 @@ export default function SetupPage() {
       )}
       {status && (
         <>
-          <ol className="grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label="Setup steps">
+          <ol className="grid grid-cols-2 gap-2 sm:grid-cols-5" aria-label="Setup steps">
             {visibleSteps.map((s, index) => {
               const Icon = s.icon
               const current = index === stepIndex
@@ -183,9 +189,18 @@ export default function SetupPage() {
                 onNext={() => goTo(stepIndex + 1)}
               />
             )}
+            {step.id === 'campaign' && (
+              <div className="grid gap-5">
+                <CampaignProgress query={checks} dismissed={status.dismissed} profile={status.steps.profile} />
+                <StepFooter>
+                  <Button variant="ghost" onClick={() => goTo(stepIndex - 1)}>Back</Button>
+                  <Button onClick={() => goTo(stepIndex + 1)}>Team options</Button>
+                </StepFooter>
+              </div>
+            )}
             {step.id === 'team' && (
               <TeamStep
-                complete={status.complete && !isError}
+                complete={doneByStep.business && doneByStep.channels && doneByStep.sources && doneByStep.campaign && !isError}
                 checking={isFetching}
                 onBack={() => goTo(stepIndex - 1)}
               />
@@ -266,6 +281,7 @@ function BusinessForm({ saved, onDone }: { saved: WorkspaceProfile; onDone: () =
   const timezones = useMemo(allTimezones, [])
   const form = {
     BUSINESS_NAME: saved.BUSINESS_NAME || '',
+    AI_PERSONA_NAME: saved.AI_PERSONA_NAME || '',
     BUSINESS_WEBSITE: saved.BUSINESS_WEBSITE || '',
     BUSINESS_TIMEZONE: saved.BUSINESS_TIMEZONE || browserTimezone(),
     DEFAULT_COUNTRY_CODE: saved.DEFAULT_COUNTRY_CODE || '',
@@ -305,6 +321,7 @@ function BusinessForm({ saved, onDone }: { saved: WorkspaceProfile; onDone: () =
     save.reset()
     const next: Record<string, string> = {}
     if (!form.BUSINESS_NAME.trim()) next.BUSINESS_NAME = 'Enter your business name.'
+    if (!form.AI_PERSONA_NAME.trim()) next.AI_PERSONA_NAME = 'Enter a sender name.'
     if (form.BUSINESS_WEBSITE && !/^https?:\/\//i.test(form.BUSINESS_WEBSITE.trim())) {
       next.BUSINESS_WEBSITE = 'Start with https://'
     }
@@ -331,6 +348,15 @@ function BusinessForm({ saved, onDone }: { saved: WorkspaceProfile; onDone: () =
           value={form.BUSINESS_NAME}
           onChange={(e) => set('BUSINESS_NAME')(e.target.value)}
           error={errors.BUSINESS_NAME}
+        />
+        <Input
+          label="Sender name"
+          required
+          maxLength={60}
+          value={form.AI_PERSONA_NAME}
+          onChange={(e) => set('AI_PERSONA_NAME')(e.target.value)}
+          error={errors.AI_PERSONA_NAME}
+          description="Used in introductions when a WhatsApp account has no sender name."
         />
         <label className="flex flex-col gap-1.5">
           <span className="text-[12px] font-medium text-text-secondary">Time zone</span>
@@ -366,6 +392,7 @@ function BusinessForm({ saved, onDone }: { saved: WorkspaceProfile; onDone: () =
         />
         <Input
           label="Home country calling code"
+          containerClassName="sm:col-span-2"
           description="Added to numbers typed without one. 1 = US, 44 = UK, 91 = India."
           inputMode="numeric"
           placeholder="e.g. 44"
@@ -442,7 +469,7 @@ const CHANNEL_CARDS = [
     id: 'email' as const,
     name: 'Email',
     icon: Mail,
-    detail: 'Any mailbox over SMTP/IMAP, or Brevo. Replies come back into the inbox.',
+    detail: 'Connect SMTP or Brevo for sending. Set up receiving separately to see replies in Inbox.',
     to: '/integrations/email',
   },
   {
@@ -481,7 +508,7 @@ function ChannelsStep({
   return (
     <div className="grid gap-5">
       <p className="text-[13px] leading-5 text-text-secondary">
-        Add at least one channel. Verify it in its settings before contacting leads.
+        Connect email, WhatsApp or both for campaigns. Verify sending and receiving before contacting leads.
       </p>
       <div className="grid gap-3 sm:grid-cols-2">
         {cards.map((card) => {
@@ -607,8 +634,11 @@ function SourcesStep({
   return (
     <div className="grid gap-5">
       <p className="text-[13px] leading-5 text-text-secondary">
-        Create a source for incoming leads or import a CSV to add leads you already have.
+        Import opted-in contacts from a CSV or create a source for incoming leads. Run a mapping test before enabling live intake.
       </p>
+      {counts.leads === 0 && (
+        <p className="text-sm text-text-secondary">No leads yet. Testing a mapping creates no contacts. Import a spreadsheet or wait for your first submission.</p>
+      )}
       {(counts.leadSources > 0 || counts.leads > 0) && (
         <p className="text-sm text-text-secondary">
           {counts.leadSources} active {counts.leadSources === 1 ? 'source' : 'sources'} ·{' '}
@@ -826,17 +856,7 @@ function TeamStep({
   checking: boolean
   onBack: () => void
 }) {
-  const navigate = useNavigate()
-  const queryClient = useQueryClient()
   const provider = useAuthStore((state) => state.provider)
-  const finish = useMutation({
-    mutationFn: () => onboardingApi.dismiss(true),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: onboardingStatusQuery.queryKey })
-      toast.success('Setup complete.')
-    },
-    meta: { silent: true },
-  })
 
   return (
     <div className="grid gap-5">
@@ -859,35 +879,17 @@ function TeamStep({
           You can leave now and return from the overview checklist to finish the core steps.
         </p>
       )}
-      {finish.isError && (
-        <p role="alert" className="text-sm text-danger">
-          Could not finish setup. Your settings are saved. Try again.
-        </p>
-      )}
       <StepFooter>
         <Button
           variant="ghost"
           onClick={onBack}
-          disabled={finish.isPending}
           leftIcon={<ArrowLeft className="h-4 w-4" />}
         >
           Back
         </Button>
-        {complete ? (
-          <Button
-            onClick={() =>
-              finish.mutate(undefined, { onSuccess: () => navigate(OVERVIEW, { replace: true }) })
-            }
-            pending={finish.isPending || checking}
-            pendingLabel={finish.isPending ? 'Finishing…' : 'Checking progress…'}
-          >
-            Finish setup
-          </Button>
-        ) : (
-          <Button asChild>
-            <Link to={OVERVIEW}>Return to overview</Link>
-          </Button>
-        )}
+        <Button asChild>
+          <Link to={OVERVIEW}>{complete ? 'Finish setup' : 'Return to overview'}</Link>
+        </Button>
       </StepFooter>
     </div>
   )

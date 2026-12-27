@@ -204,7 +204,9 @@ export default function CapabilitiesPage() {
               <h3>Draft and targeted campaigns</h3>
               <p>
                 Create campaigns against a defined lead filter, preview the matching audience and
-                keep the campaign in draft until it is ready. In Sequences, managers and admins
+                keep the campaign in draft until it is ready.
+                Admins can resume setup and record a draft review without sending.
+                In Sequences, managers and admins
                 can plan up to 12 email and WhatsApp steps and preview them with sample data.
                 They can also preview eligibility and personalized text for selected leads,
                 approve a manual review queue and track each step. These reviews send no messages.

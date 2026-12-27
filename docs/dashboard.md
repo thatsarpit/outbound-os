@@ -1,5 +1,18 @@
 # Dashboard layouts and reporting periods
 
+## Sender identity
+
+In Workspace setup → Your business, enter a business name and the name to use
+in introductions. Both are required to complete that step. Edit the sender
+later in Settings → Workspace → Default sender identity. Gender and job title
+are optional. A saved workspace name for the sender overrides AI_PERSONA_NAME.
+
+A sender name on an individual WhatsApp account takes priority. Templates
+that introduce a person need a name on the account or workspace. For email
+drafts that rely on a linked WhatsApp account, configure both the sender
+name and company on that account. The email signature is a separate field.
+Changing workspace setup does not rewrite any saved account or queued message.
+
 Overview and Analytics have layouts saved to your account in this server's database. Each page has its own layout. Signing into the same account on another device restores it. Clerk layouts are also scoped to the active organization. The public demo saves its sample layouts in the current browser only.
 
 Choose **Customize layout** below the headline metrics. Drag a widget's handle onto another widget body to reorder it, or use its up/down buttons with a keyboard or on a touch screen. Choose **Half width** or **Full width** for each widget; mobile screens always use one column. Use the visibility checkboxes to hide or show widgets.
@@ -14,3 +27,18 @@ Analytics offers 7-, 14- and 30-day reporting periods, including today. The date
 - Overview's pipeline remains the current pipeline across all time; its activity charts have their own selected period.
 
 Widget options include table view, CSV download and expansion. Layout backups are part of the normal SQLite database backup. This release adds a migration; normal Docker startup applies it, and source installs should run `npx prisma migrate deploy` before starting the API.
+
+## First campaign checklist
+
+On Overview, administrators can continue after setup. The checklist uses
+the saved business and sender identity, WhatsApp credential configuration
+or a verified email sender, the number of leads and the newest campaign
+draft. A connected form with no leads still needs an enquiry or a CSV import.
+
+Choose **Create draft** to open the campaign form. After saving, **Review
+draft** opens the newest draft in this workspace. Check the reply route,
+consent, audience, exclusions and message before launching. These links
+never start or schedule a campaign. Sender configuration does not prove
+delivery. The checklist disappears after a campaign leaves draft status.
+Use the close button to hide it earlier. Finish setup returns to Overview
+without hiding the checklist.

@@ -1,6 +1,8 @@
-import { CampaignAnalytics } from './campaign-analytics'
 /** The campaign detail drawer. Extracted from campaigns.tsx. */
 import { useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { useAuthStore } from '@/stores/auth-store'
+import { RecordSetupReview } from '@/components/onboarding/campaign-progress'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { BarChart3, Mail, X } from 'lucide-react'
 import { campaignsApi } from '@/api/endpoints/campaigns'
@@ -11,6 +13,7 @@ import { Button, DrawerShell, LoadingState } from '@/components/ui'
 import { ConfirmDialog } from '@/components/ui/dialog'
 import { cn, formatCount, formatDate, formatRelativeTime } from '@/lib/utils'
 import { toast } from '@/stores/toast-store'
+import { CampaignAnalytics } from './campaign-analytics'
 import { CampaignSchedulePanel } from './campaign-schedule-panel'
 import {
   num,
@@ -111,7 +114,10 @@ export function CampaignDetailDrawer({
       : '—'
   const deliveryRate = percent(sentCount, totalLeads)
   const replyRate = percent(replyCount, sentCount)
-  const canTestSend =
+  const [params] = useSearchParams()
+  const admin = useAuthStore((state) => state.user?.role === 'admin')
+  const setupReview = admin && params.get('setup') === 'campaign' && campaign.status === 'draft' && campaign.channel !== 'imessage'
+  const canTestSend = !setupReview &&
     (campaign.channel === 'email' || campaign.channel === 'both') &&
     Boolean(campaign.emailSenderAccountId || campaign.senderAccountId) &&
     normalizeStatus(campaign.status) === 'draft'
@@ -149,11 +155,18 @@ export function CampaignDetailDrawer({
               {populate.error && <p role="alert" className="mt-2 text-sm text-danger">{populate.error.message}</p>}
             </Panel>
           )}
-          <CampaignSchedulePanel
-            campaign={campaign}
-            review={!isError && response?.campaignUpdatedAt === campaign.updatedAt ? response.launchReview ?? null : null}
-            recipientCountries={response?.recipientCountries ?? campaignLeads.map(({ lead }) => lead?.country)}
-          />
+          {setupReview ? (
+            <RecordSetupReview
+              id={campaign.id}
+              review={!isError && response?.campaignUpdatedAt === campaign.updatedAt ? response.launchReview ?? null : null}
+            />
+          ) : (
+            <CampaignSchedulePanel
+              campaign={campaign}
+              review={!isError && response?.campaignUpdatedAt === campaign.updatedAt ? response.launchReview ?? null : null}
+              recipientCountries={response?.recipientCountries ?? campaignLeads.map(({ lead }) => lead?.country)}
+            />
+          )}
           <div className="grid grid-cols-2 gap-px overflow-hidden rounded-md border border-border bg-border sm:grid-cols-3">
             <DrawerStat label="Audience" value={formatCount(totalLeads)} />
             <DrawerStat label="Accepted by provider" value={formatCount(campaign.delivery?.accepted ?? sentCount)} />

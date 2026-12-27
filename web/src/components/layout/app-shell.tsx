@@ -114,6 +114,8 @@ export default function AppShell() {
     ((location.pathname.startsWith('/integrations/') &&
       (setupStep === 'channels' || setupStep === 'sources')) ||
       (location.pathname === '/import' && setupStep === 'sources') ||
+      (setupStep === 'campaign' && (location.pathname.startsWith('/integrations/') ||
+        ['/campaigns', '/leads', '/import'].includes(location.pathname))) ||
       (location.pathname === '/team' && setupStep === 'team'))
   useEffect(() => {
     try {
