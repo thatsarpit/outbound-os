@@ -5,9 +5,11 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createPrismaClient } from '../src/utils/createPrismaClient.js';
+import { CSVImporter } from '../src/services/csvImporter.js';
+import { importTiersEnabled, withImportTier } from '../src/domain/leadTier.js';
 import { importConnectorRecords } from '../src/services/connectorImport.js';
 
-async function fixture(run) {
+async function fixture(run, env = process.env) {
   const directory = mkdtempSync(path.join(tmpdir(), 'outbound-connector-'));
   const filename = path.join(directory, 'fixture.db');
   const sql = new DatabaseSync(filename);
@@ -16,7 +18,7 @@ async function fixture(run) {
     const migration = new URL(`${name}/migration.sql`, root);
     if (existsSync(migration)) sql.exec(readFileSync(migration, 'utf8'));
   }
-  const prisma = createPrismaClient(`file:${filename}`);
+  const prisma = createPrismaClient(`file:${filename}`, env);
   try { await run({ sql, prisma }); }
   finally {
     await prisma.$disconnect();
@@ -136,3 +138,66 @@ test('connector matching quarantines an oversized exceptional email set instead 
   assert.deepEqual(reads.hydrated, []);
   assert.equal(await prisma.lead.count(), 201);
 }));
+
+test('import tiers use one reference time and preserve existing intake decisions', () => {
+  const now = new Date('2026-12-01T12:00:00Z');
+  const row = { source: 'manual', status: 'paused', emailMarketingConsent: false };
+  for (const [hours, expected] of [[0, 'HOT'], [2, 'WARM'], [167, 'WARM'], [168, 'COLD'], [-1, 'WARM']]) {
+    const lead = { ...row, consumedAt: new Date(+now - hours * 3600000) };
+    assert.deepEqual(withImportTier(lead, now), { ...lead, leadTier: expected, leadTierUpdatedAt: now });
+  }
+  assert.equal(withImportTier(row, now).leadTier, 'WARM');
+  const explicit = { ...row, leadTier: 'COLD' };
+  assert.equal(withImportTier(explicit, now), explicit);
+  const reply = { source: 'whatsapp_inbound' };
+  assert.equal(withImportTier(reply, now), reply);
+});
+
+test('primary, invalid and unconfigured runtimes keep the previous tier behavior', async () => {
+  for (const id of ['', 'primary', undefined, 'bad id']) {
+    assert.equal(importTiersEnabled({ OUTBOUNDOS_WORKSPACE_ID: id, WORKSPACE_IMPORT_TIERS: 'true' }), false);
+  }
+  assert.equal(importTiersEnabled({ OUTBOUNDOS_WORKSPACE_ID: 'studio' }), false);
+  await fixture(async ({ prisma }) => {
+    const row = await prisma.lead.create({ data: { name: 'Manual', source: 'manual', mobile: '15550001111' } });
+    assert.equal(row.leadTier, null);
+    await prisma.lead.createMany({ data: [{ name: 'CSV', source: 'csv_import', mobile: '15550001112' }] });
+    assert.equal(await prisma.lead.count({ where: { leadTier: null } }), 2);
+  }, { WORKSPACE_IMPORT_TIERS: 'true' });
+});
+
+test('secondary manual, reviewed CSV, structured imports and connector rows start with a tier', async () => fixture(async ({ prisma }) => {
+  const manual = await prisma.lead.create({ data: { name: 'Manual', source: 'manual', mobile: '15550001111' } });
+  assert.equal(manual.leadTier, 'WARM');
+  assert.ok(manual.leadTierUpdatedAt instanceof Date);
+  const importer = new CSVImporter({ db: prisma });
+  const csv = 'name,email,consumed_at\nOld,old@example.test,2001-01-01T00:00:00Z\nUnknown,unknown@example.test,';
+  const review = await importer.importCSV(csv, 'fixture.csv', { preview: true });
+  assert.ok(review.reviewToken);
+  assert.equal(await prisma.lead.count(), 1);
+  assert.equal((await importer.importCSV(csv, 'fixture.csv', { reviewToken: review.reviewToken })).imported, 2);
+  const old = await prisma.lead.findFirst({ where: { email: 'old@example.test' } });
+  assert.equal(old.leadTier, 'COLD');
+  assert.equal((await prisma.lead.findFirst({ where: { email: 'unknown@example.test' } })).leadTier, 'WARM');
+  const fresh = new Date().toISOString();
+  const result = await importer.importRows([
+    { name: 'Recent', mobile: '15550001112', consumedAt: fresh },
+    { name: 'Manual match', mobile: manual.mobile, consumedAt: fresh, company: 'Fixture' },
+  ], 'batch');
+  assert.equal(result.imported, 1);
+  assert.equal((await prisma.lead.findFirst({ where: { name: 'Recent' } })).leadTier, 'HOT');
+  const matched = await prisma.lead.findUnique({ where: { id: manual.id } });
+  assert.equal(matched.company, 'Fixture');
+  assert.equal(matched.leadTier, 'WARM');
+  assert.deepEqual(matched.leadTierUpdatedAt, manual.leadTierUpdatedAt);
+  const supplier = await prisma.supplier.create({ data: { name: 'Fixture supplier' } });
+  const source = await prisma.webhookSource.create({ data: { name: 'Fixture', source: 'custom-import', apiKey: 'fixture-key', importSupplierId: supplier.id } });
+  const [created] = await importConnectorRecords(prisma, source, [
+    { externalId: 'lead-1', email: 'new@example.test', acquiredAt: fresh },
+  ]);
+  const contact = await prisma.lead.findUnique({ where: { id: created.leadId } });
+  assert.equal(contact.leadTier, 'HOT');
+  assert.equal(contact.status, 'paused');
+  assert.equal(contact.emailMarketingConsent, false);
+  assert.equal(await prisma.message.count(), 0);
+}, { OUTBOUNDOS_WORKSPACE_ID: 'studio', WORKSPACE_IMPORT_TIERS: 'true' }));
