@@ -7,6 +7,8 @@ import { cn, formatRelativeTime, getLeadTierColor } from '@/lib/utils'
 import { invalidateLeadSurfaceQueries } from '@/lib/lead-automation'
 import {
   PIPELINE_STAGES,
+  PIPELINE_STALE_DAYS,
+  stalePipelineDays,
   OUTSIDE_PIPELINE_STAGES,
   loadedPipelineLeads,
   nextPipelinePage,
@@ -64,6 +66,12 @@ export default function PipelinePage() {
   const [draggedLead, setDraggedLead] = useState<PipelineLead | null>(null)
   const [dragOverStage, setDragOverStage] = useState<string | null>(null)
   const [activeStage, setActiveStage] = useState<PipelineStageKey>('new')
+  const [staleOnly, setStaleOnly] = useState(false)
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 60_000)
+    return () => window.clearInterval(timer)
+  }, [])
   const boardRef = useRef<HTMLDivElement | null>(null)
   const stageRefs = useRef<Record<string, HTMLElement | null>>({})
   // Fixed hook calls keep each stage independently pageable and recoverable.
@@ -97,7 +105,7 @@ export default function PipelinePage() {
   }))
   const haveAllTotals = stageTotals.every((stage) => stage.count !== undefined)
   const totalLeads = stageTotals.reduce((sum, stage) => sum + (stage.count ?? 0), 0)
-  const stale = Object.values(stageQueries).some((query) => query.isError)
+  const refreshFailed = Object.values(stageQueries).some((query) => query.isError)
 
   useEffect(() => {
     const container = boardRef.current
@@ -165,7 +173,7 @@ export default function PipelinePage() {
             {haveAllTotals
               ? `${totalLeads.toLocaleString()} leads in the sales path`
               : 'Loading sales-path totals…'}
-            {stale && ' · Showing last received data'}
+            {refreshFailed && ' · Showing last received data'}
           </p>
         </div>
         <div className="flex flex-wrap gap-x-5 gap-y-3">
@@ -213,6 +221,20 @@ export default function PipelinePage() {
           )}
         </div>
       </div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-medium">
+          <input
+            type="checkbox"
+            className="size-4 accent-accent"
+            checked={staleOnly}
+            onChange={(event) => setStaleOnly(event.target.checked)}
+          />
+          Only open leads with no update for {PIPELINE_STALE_DAYS}+ days
+        </label>
+        <p className="text-xs text-text-secondary">
+          Filters loaded cards only. Stage totals include all leads.
+        </p>
+      </div>
       {!online && (
         <p role="status" className="text-xs text-warning">
           You are offline. Showing loaded leads; stage changes will be available after reconnecting.
@@ -258,6 +280,9 @@ export default function PipelinePage() {
         {PIPELINE_STAGES.map((stage) => {
           const query = stageQueries[stage.key]
           const leads = loadedPipelineLeads(query.data?.pages ?? [])
+          const cards = leads
+            .map((lead) => ({ lead, days: stalePipelineDays(lead, now) }))
+            .filter(({ days }) => !staleOnly || days !== null)
           const total = query.data?.pages[0]?.total
           const isTarget =
             canMove && dragOverStage === stage.key && draggedLead?.status !== stage.key
@@ -330,7 +355,14 @@ export default function PipelinePage() {
                     No leads in this stage.
                   </div>
                 ) : null}
-                {leads.map((lead) => (
+                {staleOnly && leads.length > 0 && cards.length === 0 && (
+                  <p className="px-3 py-4 text-center text-xs text-text-muted">
+                    {stage.key === 'closed'
+                      ? 'Closed leads are hidden by this filter.'
+                      : 'No matches among loaded leads.'}
+                  </p>
+                )}
+                {cards.map(({ lead, days }) => (
                   <article
                     key={lead.id}
                     draggable={canMove}
@@ -375,9 +407,15 @@ export default function PipelinePage() {
                     {lead.product && (
                       <p className="mt-2 truncate text-xs text-text-secondary">{lead.product}</p>
                     )}
-                    <p className="mt-2 text-[11px] text-text-muted">
-                      Updated {formatRelativeTime(lead.updatedAt)}
-                    </p>
+                    {days !== null ? (
+                      <p className="mt-2 w-fit rounded bg-warning-muted px-2 py-1 text-xs font-medium text-warning">
+                        No update for {days} days
+                      </p>
+                    ) : (
+                      <p className="mt-2 text-[11px] text-text-muted">
+                        Updated {formatRelativeTime(lead.updatedAt)}
+                      </p>
+                    )}
                     <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2">
                       <div className="flex items-center gap-2">
                         {lead.leadTier && (
@@ -424,6 +462,7 @@ export default function PipelinePage() {
                 ))}
                 {total !== undefined && (
                   <p className="px-2 pt-2 text-center text-[11px] tabular-nums text-text-muted">
+                    {staleOnly && `${cards.length.toLocaleString()} shown · `}
                     {leads.length.toLocaleString()} of {total.toLocaleString()} loaded
                   </p>
                 )}

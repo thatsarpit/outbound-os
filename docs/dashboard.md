@@ -73,3 +73,9 @@ On mobile, the count covers the loaded list. Load more leads to extend it. Choos
 In the campaign audience review, search eligible recipients by name, country, phone digits or exact lead ID such as **#125**. The preview follows the first match on each page. Choose another row to inspect its personalized message.
 
 Search runs in the browser. Approval still covers every eligible recipient, even when the search finds no matches. Clear the search to review the full list. Use **Remove** to change the audience and check the updated totals before approval.
+
+## Review older pipeline cards
+
+Pipeline highlights open leads once seven full 24-hour periods have passed since the last record update. An automated edit can reset the age. Check the lead’s history for the last customer conversation.
+
+Select **Only open leads with no update for 7+ days** to narrow the loaded cards. Each column keeps its full stage total and shows how many loaded cards match. Use **Load more leads** in a stage to check older pages, even if the current page has no matches. Closed leads stay hidden while the filter is on. Filtering leaves stages and outreach unchanged.

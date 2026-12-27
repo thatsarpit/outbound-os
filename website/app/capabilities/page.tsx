@@ -61,7 +61,8 @@ export default function CapabilitiesPage() {
               <h3>Lead records and pipeline</h3>
               <p>
                 Create and update leads, assign ownership, set sales status, add context and keep
-                the record visible through the working pipeline.
+                the record visible through the working pipeline. Filter loaded cards to find open
+                leads with no record update for seven days or more.
               </p>
             </article>
             <article>
