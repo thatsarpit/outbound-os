@@ -7,6 +7,7 @@ import { campaignsApi } from '@/api/endpoints/campaigns'
 import { Button, Input } from '@/components/ui'
 import { workspaceWallTimeToUtc } from '@/lib/mobile-workspace-time'
 import { useAuthStore } from '@/stores/auth-store'
+import { campaignClock, campaignTiming } from '@/lib/campaign-timing'
 import { toast } from '@/stores/toast-store'
 
 const recipientCities: Record<string, string[]> = {
@@ -46,15 +47,17 @@ export function CampaignSchedulePanel({
   review: { token: string; recipientCount: number } | null
   recipientCountries?: Array<string | null | undefined>
 }) {
+  const [later, setLater] = useState(false)
   const [time, setTime] = useState('')
   const [confirmedRevision, setConfirmedRevision] = useState<string | null>(null)
   const [overrideRevision, setOverrideRevision] = useState<string | null>(null)
   const [editing, setEditing] = useState(false)
-  const isPreview = useAuthStore((state) => state.dashboardScope === 'demo')
+  const scope = useAuthStore((state) => state.dashboardScope)
+  const isPreview = scope === 'demo'
   const queryClient = useQueryClient()
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone
   const windowQuery = useQuery({
-    queryKey: ['campaign-sending-window'],
+    queryKey: ['campaign-sending-window', scope],
     queryFn: campaignsApi.sendingWindow,
     enabled: ['draft', 'paused', 'scheduled'].includes(campaign.status),
     refetchInterval: 30_000,
@@ -90,6 +93,7 @@ export function CampaignSchedulePanel({
       toast.success('Campaign scheduled')
       setConfirmedRevision(null)
       setEditing(false)
+      setLater(false)
       setTime('')
       await refresh()
     },
@@ -117,6 +121,7 @@ export function CampaignSchedulePanel({
     onSuccess: async () => {
       toast.success('Schedule cancelled')
       setEditing(false)
+      setLater(false)
       setConfirmedRevision(null)
       setTime('')
       await refresh()
@@ -127,7 +132,17 @@ export function CampaignSchedulePanel({
   if (!['draft', 'scheduled', 'paused'].includes(campaign.status)) return null
   const canStart = campaign.status === 'draft' || campaign.status === 'paused'
   const canSchedule = campaign.status === 'draft' || missed || (scheduled && editing)
-  const date = scheduledAt ? new Date(scheduledAt) : null
+  const { schedule: scheduleOnly, immediate } = campaignTiming(Boolean(canStart), Boolean(canSchedule), later)
+  function resetReview() {
+    setConfirmedRevision(null)
+    setOverrideRevision(null)
+  }
+  function changeTiming(value: boolean) {
+    setLater(value)
+    setTime('')
+    resetReview()
+  }
+  const date = scheduleOnly && scheduledAt ? new Date(scheduledAt) : null
   const validTime = date !== null && date.getTime() > Date.now()
   const scheduleHour = date && sendingWindow ? Number(new Intl.DateTimeFormat('en-GB', {
     hourCycle: 'h23', hour: 'numeric', timeZone: sendingWindow.timezone,
@@ -137,10 +152,10 @@ export function CampaignSchedulePanel({
       ? scheduleHour >= sendingWindow.start && scheduleHour < sendingWindow.end
       : scheduleHour >= sendingWindow.start || scheduleHour < sendingWindow.end)
   const canOverride = campaign.channel === 'whatsapp' && sendingWindow?.canOverride === true
-  const launchOutsideWindow = outsideWindow && canOverride &&
+  const launchOutsideWindow = immediate && outsideWindow && canOverride &&
     revision !== null && overrideRevision === revision
   const nextOpenAt = sendingWindow?.nextOpenAt ? new Date(sendingWindow.nextOpenAt) : null
-  const recipientTime = (validTime && date) || (outsideWindow && !launchOutsideWindow ? nextOpenAt : new Date())
+  const recipientTime = scheduleOnly ? (validTime ? date : null) : (outsideWindow && !launchOutsideWindow ? nextOpenAt : new Date())
   const countries = [...new Set(recipientCountries.map((country) => country?.trim().toLowerCase() ?? ''))]
   const cities = [...new Set(countries.flatMap((country) => recipientCities[country] ?? []))]
   const pending = schedule.isPending || cancel.isPending || start.isPending
@@ -177,7 +192,7 @@ export function CampaignSchedulePanel({
             </p>
           )}
           <div className="flex flex-wrap gap-2">
-            <Button variant="secondary" size="sm" disabled={pending} onClick={() => { setEditing(!editing); setConfirmedRevision(null) }}>
+            <Button variant="secondary" size="sm" disabled={pending} onClick={() => { setEditing(!editing); changeTiming(false) }}>
               {editing ? 'Close rescheduling' : 'Reschedule'}
             </Button>
             <Button variant="secondary" size="sm" pending={cancel.isPending} disabled={pending} onClick={() => cancel.mutate()}>Cancel schedule</Button>
@@ -191,8 +206,31 @@ export function CampaignSchedulePanel({
           )}
           {review && review.recipientCount > 0 ? (
             <>
-              {canSchedule && <Input label="Launch date and time" description={`Optional · ${timezone}`} type="datetime-local" value={time} disabled={pending} onChange={e => { setTime(e.target.value); setConfirmedRevision(null) }} />}
-              {canSchedule && timeError && <p role="alert" className="text-xs text-danger">{timeError}</p>}
+              {canStart && canSchedule && (
+                <fieldset className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
+                  <legend className="mb-1 font-medium">Launch timing</legend>
+                  {['Now', 'Schedule for later'].map((label, index) => (
+                    <label key={label} className="flex min-h-10 items-center gap-2">
+                      <input type="radio" name={`timing-${campaign.id}`} checked={scheduleOnly === (index === 1)}
+                        onChange={() => changeTiming(index === 1)} disabled={pending} className="size-4 accent-accent" />
+                      {label}
+                    </label>
+                  ))}
+                </fieldset>
+              )}
+              {scheduleOnly && (
+                <Input label="Launch date and time" description={timezone} type="datetime-local" value={time}
+                  disabled={pending} onChange={e => { setTime(e.target.value); resetReview() }} />
+              )}
+              {scheduleOnly && time && !validTime && (
+                <p role="alert" className="text-xs text-danger">{timeError || 'Choose a future launch time.'}</p>
+              )}
+              {scheduleOnly && validTime && date && (
+                <div role="status" className="space-y-1 text-sm">
+                  <p>Your time · {campaignClock(date, timezone)}</p>
+                  {sendingWindow && <p>Workspace · {campaignClock(date, sendingWindow.timezone)}</p>}
+                </div>
+              )}
               {canSchedule && validTime && !scheduleInsideWindow && (
                 <p role="alert" className="text-xs text-danger">Choose a launch time inside workspace sending hours.</p>
               )}
@@ -208,12 +246,12 @@ export function CampaignSchedulePanel({
                 </details>
               )}
               <label className="flex items-start gap-2 text-sm text-text-secondary">
-                <input type="checkbox" className="mt-1 h-4 w-4 accent-accent" checked={confirmed} disabled={pending} onChange={e => { setConfirmedRevision(e.target.checked ? revision : null); setOverrideRevision(null) }} />
+                <input type="checkbox" className="mt-1 h-4 w-4 accent-accent" checked={confirmed} disabled={pending || (scheduleOnly && (!validTime || !scheduleInsideWindow))} onChange={e => { setConfirmedRevision(e.target.checked ? revision : null); setOverrideRevision(null) }} />
                 <span>
                   I reviewed the {review.recipientCount} pending recipients, sending account, message and timing.
                 </span>
               </label>
-              {canStart && outsideWindow && canOverride && (
+              {immediate && outsideWindow && canOverride && (
                 <label className="flex items-start gap-2 text-sm text-text-secondary">
                   <input
                     type="checkbox" className="mt-1 h-4 w-4 accent-accent"
@@ -224,7 +262,7 @@ export function CampaignSchedulePanel({
                 </label>
               )}
               <div className="flex flex-wrap gap-2">
-                {canStart && (
+                {immediate && (
                   <Button size="sm" variant={launchOutsideWindow ? 'danger' : 'primary'}
                     disabled={!confirmed || pending || (outsideWindow && !launchOutsideWindow)}
                     pending={start.isPending}
@@ -232,8 +270,8 @@ export function CampaignSchedulePanel({
                     {launchOutsideWindow ? 'Send now outside hours' : campaign.status === 'paused' ? 'Resume campaign' : 'Start now'}
                   </Button>
                 )}
-                {canSchedule && (
-                  <Button size="sm" variant="secondary" disabled={!validTime || !scheduleInsideWindow || !confirmed || pending} pending={schedule.isPending} onClick={() => {
+                {scheduleOnly && (
+                  <Button size="sm" variant="primary" disabled={!validTime || !scheduleInsideWindow || !confirmed || pending} pending={schedule.isPending} onClick={() => {
                     if (scheduledAt) schedule.mutate({ token: review.token, date: scheduledAt })
                   }}>
                     {scheduled ? 'Save new launch time' : `Schedule ${review.recipientCount} ${review.recipientCount === 1 ? 'recipient' : 'recipients'}`}
