@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { receivedEmailText } from '../src/utils/receivedEmailText.js';
 import { simpleParser } from 'mailparser';
 import { classifyInboundEmail, isHumanReply } from '../src/utils/emailInbound.js';
 import { describeEmailDelivery, isReplyableEmail } from '../web/src/lib/email-delivery.ts';
@@ -45,4 +46,12 @@ test('classification controls reply counting and composer parents while legacy r
   assert.equal(isReplyableEmail({ ...human, emailInboundKind: null, status: 'partial' }), false);
   assert.equal(isHumanReply({ channel: 'whatsapp', direction: 'inbound' }), true);
   assert.equal(isHumanReply({ ...human, direction: 'outbound' }), false);
+});
+
+test('HTML-only replies preserve the visible quote request without hidden text or tracking links', async () => {
+  const html = '<style>hidden</style><p>Quote <b>A &amp; B</b> for <a href="https://example.test/tracking">Monday</a>.</p><img alt="tracking"><script>hidden</script>';
+  const parsed = await simpleParser('Content-Type: text/html; charset=utf-8\r\n\r\n' + html);
+  assert.match(parsed.text, /Quote A & B for Monday/);
+  assert.equal(receivedEmailText({ html: parsed.html }), 'Quote A & B for Monday.');
+  assert.equal(classifyInboundEmail(parsed), 'human');
 });
