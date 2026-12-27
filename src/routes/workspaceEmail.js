@@ -1,18 +1,10 @@
 import { brevoReceiver } from './workspaceBrevoEvents.js';
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
-import { resolveMx } from 'node:dns/promises';
+import { previewBrevoSenders } from '../services/brevoDomainChecks.js';
 import validator from 'validator';
 
-async function mailRoute(domain) {
-  try {
-    return (await resolveMx(domain)).some(mx => mx.exchange && mx.exchange !== '.') ? 'found' : 'missing';
-  } catch (error) {
-    return ['ENODATA', 'ENOTFOUND'].includes(error.code) ? 'missing' : 'unknown';
-  }
-}
-
-export function workspaceEmail({ env, guard, service, db, userById, paused, mx = mailRoute }) {
+export function workspaceEmail({ env, guard, service, db, userById, paused, checkDomain }) {
   const router = Router();
   if (!env.OUTBOUNDOS_WORKSPACE_ID || env.OUTBOUNDOS_WORKSPACE_ID === 'primary') return router;
   router.use(guard('admin'), (req, res, next) => {
@@ -57,13 +49,7 @@ export function workspaceEmail({ env, guard, service, db, userById, paused, mx =
       const used = await db.emailAccount.findMany({ select: { email: true } });
       for (const row of used) active.delete(row.email.toLowerCase());
       if (selection === undefined) {
-        const domains = new Map();
-        const rows = [...active.values()].map(async ({ email }) => {
-          const domain = email.split('@').pop();
-          if (!domains.has(domain)) domains.set(domain, mx(domain));
-          return { email, mx: await domains.get(domain) };
-        });
-        return res.json({ senders: await Promise.all(rows) });
+        return res.json({ senders: await previewBrevoSenders([...active.values()], checkDomain) });
       }
       if (!Array.isArray(selection) || !selection.length || selection.length > 20 ||
           new Set(selection.map(row => row?.email)).size !== selection.length ||
