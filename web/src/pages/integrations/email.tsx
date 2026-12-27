@@ -475,6 +475,15 @@ function GmailInboxModal({ account, onClose }: { account: EmailAccount; onClose:
   )
 }
 
+const sesRegions = ['us-east-1', 'us-west-2', 'eu-west-1', 'ap-south-1', 'ap-southeast-1']
+const providerHelp: Record<string, string> = {
+  gmail: 'Use your Google email and an app password. Enable two-step verification and check that your account permits app passwords.',
+  zoho: 'Check the SMTP and IMAP hosts in your Zoho mailbox settings. If the SMTP host differs, choose Custom SMTP and connect replies separately.',
+  outlook: 'Confirm that your account permits manual SMTP and IMAP credentials. This form does not open Microsoft sign-in.',
+  ses: 'Use the SMTP credentials and verified sender for the selected AWS region. For another region, choose Custom SMTP. Set up replies separately.',
+  resend: 'Use an address on a verified domain and your Resend API key. The SMTP username is preset. Connect replies separately.',
+}
+
 function AddEmailModal({ onClose }: { onClose: () => void }) {
   const queryClient = useQueryClient()
   const [form, setForm] = useState({
@@ -486,22 +495,12 @@ function AddEmailModal({ onClose }: { onClose: () => void }) {
     smtpUser: '',
     smtpPass: '',
   })
+  const [region, setRegion] = useState(sesRegions[0])
   const [testResult, setTestResult] = useState<{ success: boolean; error?: string } | null>(null)
 
   const testConfigMutation = useMutation({
     mutationFn: () =>
-      api.post<{ success: boolean; error?: string }>('/email/accounts/test-config', {
-        provider: form.provider,
-        email: form.email,
-        smtpHost: form.provider === 'custom' ? form.smtpHost : providers?.[form.provider]?.smtpHost,
-        smtpPort: form.provider === 'custom' ? form.smtpPort : providers?.[form.provider]?.smtpPort,
-        smtpSecure:
-          form.provider === 'custom'
-            ? Number(form.smtpPort) === 465
-            : providers?.[form.provider]?.smtpSecure,
-        smtpUser: form.smtpUser,
-        smtpPass: form.smtpPass,
-      }),
+      api.post<{ success: boolean; error?: string }>('/email/accounts/test-config', connection),
     onSuccess: (data) => setTestResult(data ?? null),
     onError: (e: Error) => setTestResult({ success: false, error: e.message }),
   })
@@ -518,28 +517,28 @@ function AddEmailModal({ onClose }: { onClose: () => void }) {
     },
   })
 
-  const providerList = providers
-    ? Object.entries(providers).filter(([id]) => !workspaceBase || id !== 'brevo').map(([id, config]) => ({
-        id,
-        name:
-          id === 'gmail'
-            ? 'Gmail · app password'
-            : id === 'outlook'
-              ? 'Outlook · manual credentials'
-              : id.charAt(0).toUpperCase() + id.slice(1),
-        smtpHost: config.smtpHost,
-        smtpPort: config.smtpPort,
-      }))
-    : []
+  const providerLabels: Record<string, string> = {
+    gmail: 'Gmail · app password', outlook: 'Outlook · manual credentials',
+    ses: 'Amazon SES', resend: 'Resend', zoho: 'Zoho Mail', brevo: 'Brevo',
+  }
+  const providerList = Object.keys(providers ?? {})
+    .filter(id => !workspaceBase || id !== 'brevo')
+    .map(id => ({ value: id, label: providerLabels[id] ?? id }))
+  const preset = providers?.[form.provider]
+  const custom = form.provider === 'custom'
+  const connection = {
+    ...form,
+    smtpUser: form.provider === 'resend' ? 'resend' : form.smtpUser,
+    smtpHost: custom ? form.smtpHost.trim() : form.provider === 'ses'
+      ? 'email-smtp.' + region + '.amazonaws.com' : preset?.smtpHost,
+    smtpPort: custom ? Number(form.smtpPort) : preset?.smtpPort,
+    smtpSecure: custom ? Number(form.smtpPort) === 465 : preset?.smtpSecure,
+  }
+  const ready = !!connection.smtpHost && !!connection.smtpPort && !!form.smtpPass &&
+    (form.provider === 'brevo' ? !!form.email : !!connection.smtpUser.trim())
 
   const mutation = useMutation({
-    mutationFn: () =>
-      api.post('/email/accounts', {
-        ...form,
-        ...(form.provider === 'custom'
-          ? { smtpSecure: Number(form.smtpPort) === 465 }
-          : { smtpHost: undefined, smtpPort: undefined }),
-      }),
+    mutationFn: () => api.post('/email/accounts', connection),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['email-accounts'] })
       onClose()
@@ -570,18 +569,28 @@ function AddEmailModal({ onClose }: { onClose: () => void }) {
             label="Provider"
             value={form.provider}
             disabled={pending}
-            onValueChange={(v) => changeForm({ provider: v })}
+            onValueChange={(provider) => changeForm({
+              provider, smtpPass: '', smtpUser: '', smtpHost: '', smtpPort: '587',
+            })}
             options={[
-              ...providerList.map((p) => ({ value: p.id, label: p.name })),
+              ...providerList,
               { value: 'custom', label: 'Custom SMTP' },
             ]}
           />
-          {(form.provider === 'gmail' || form.provider === 'outlook') && (
-            <p className="text-xs leading-5 text-text-secondary">
-              This is a manual SMTP/IMAP connection. It does not open Google or Microsoft OAuth.
-              {form.provider === 'gmail' &&
-                ' Use a Google app password, not your normal account password.'}
-            </p>
+          {form.provider === 'ses' && (
+            <UISelectField label="AWS region" value={region} disabled={pending}
+              onValueChange={value => {
+                setRegion(value)
+                changeForm({ smtpPass: '', smtpUser: '' })
+              }}
+              options={sesRegions.map(value => ({ value, label: value }))}
+            />
+          )}
+          {providerHelp[form.provider] && (
+            <div className="space-y-1 rounded-md border border-border bg-surface-raised p-3 text-xs leading-5 text-text-secondary">
+              {connection.smtpHost && <code className="break-all">{connection.smtpHost}:{connection.smtpPort}</code>}
+              <p>{providerHelp[form.provider]}</p>
+            </div>
           )}
           <Input
             label="Name"
@@ -612,12 +621,13 @@ function AddEmailModal({ onClose }: { onClose: () => void }) {
           {form.provider !== 'brevo' && (
             <Input
               label="SMTP User"
-              value={form.smtpUser}
+              readOnly={form.provider === 'resend'}
+              value={connection.smtpUser}
               onChange={(e) => changeForm({ smtpUser: e.target.value })}
             />
           )}
           <Input
-            label={form.provider === 'brevo' ? 'Brevo API key' : 'SMTP Password'}
+            label={form.provider === 'brevo' ? 'Brevo API key' : form.provider === 'resend' ? 'Resend API key' : 'SMTP Password'}
             description={
               form.provider === 'brevo'
                 ? 'Use an API key from the Brevo account where this sender is verified.'
@@ -653,12 +663,7 @@ function AddEmailModal({ onClose }: { onClose: () => void }) {
           <Button
             variant="secondary"
             size="sm"
-            disabled={
-              mutation.isPending ||
-              !form.smtpPass ||
-              (form.provider === 'brevo' ? !form.email : !form.smtpUser) ||
-              (form.provider !== 'custom' && !providers)
-            }
+            disabled={pending || !ready}
             isLoading={testConfigMutation.isPending}
             onClick={() => {
               setTestResult(null)
@@ -674,12 +679,7 @@ function AddEmailModal({ onClose }: { onClose: () => void }) {
             </Button>
             <Button
               onClick={() => mutation.mutate()}
-              disabled={
-                testConfigMutation.isPending ||
-                !form.email ||
-                !form.smtpPass ||
-                (form.provider !== 'brevo' && !form.smtpUser)
-              }
+              disabled={pending || !ready || !form.email}
               isLoading={mutation.isPending}
             >
               Add

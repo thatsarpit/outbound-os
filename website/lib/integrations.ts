@@ -164,7 +164,7 @@ export const integrations: Integration[] = [
     steps: [
       {
         title: 'Add a mailbox',
-        body: 'Integrations → Email → Add account. Enter the SMTP and IMAP server details and the credentials your provider permits. App passwords depend on the provider and account policy; they are not a universal Microsoft 365 solution.',
+        body: 'Open Integrations → Email. Check the mailbox details for Gmail or Zoho. For sending through Amazon SES, select your region and enter SMTP credentials. Resend uses its API key. Connect a reply mailbox separately for either sending service.',
       },
       {
         title: 'Set a daily limit',

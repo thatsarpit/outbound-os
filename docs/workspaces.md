@@ -124,3 +124,28 @@ workspace's callback URL. WhatsApp requires a separate operator connection.
 To roll back, disable the imported accounts, turn off WORKSPACE_EMAIL_SETUP
 and restart the private runtime. The switch controls setup and self-tests,
 not previously enabled senders. Keep the database and encryption key together.
+
+### SMTP setup
+
+Open Integrations → Email → Add SMTP account in an enabled secondary workspace.
+Choose a provider before entering credentials. Switching providers or changing
+the SES region clears the credential fields. Test connection checks login only.
+Verify the saved account and test delivery to your own address separately.
+
+- **Amazon SES** — Select the AWS region for the verified sender and use its
+  [SMTP credentials](https://docs.aws.amazon.com/ses/latest/dg/smtp-credentials.html).
+  Five common regions are offered. For other regions, choose Custom SMTP and
+  copy the [regional SMTP endpoint](https://docs.aws.amazon.com/general/latest/gr/ses.html)
+  from AWS.
+- **Resend** — Enter the verified sender address and API key. The
+  [SMTP preset](https://resend.com/docs/send-with-smtp) sets the username
+  to `resend` and uses port 465.
+- **Gmail** — Use the full email address and a
+  [Google app password](https://support.google.com/accounts/answer/185833)
+  if your account permits one.
+- **Zoho Mail** — Check that the account uses smtp.zoho.com and imap.zoho.com.
+  If the hosts differ, enter the SMTP endpoint under Custom SMTP and set up
+  a reply inbox separately.
+
+SES and Resend are sending connections. New presets leave the inbox password
+empty. Set up and test a real reply mailbox before contacting anyone.
