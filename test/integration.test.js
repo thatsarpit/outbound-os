@@ -1680,15 +1680,16 @@ describe('Workspace profile and onboarding', () => {
   });
 
   test('a workspace needs an explicit sender before it can complete setup or draft introductions', async () => {
-    const { body: profile } = await request('GET', '/api/workspace/profile', { headers: authHeader() });
+    const headers = { ...authHeader(), 'X-Forwarded-For': '192.0.2.196' };
+    const { body: profile } = await request('GET', '/api/workspace/profile', { headers });
     assert.deepEqual([profile.AI_PERSONA_NAME, profile.AI_PERSONA_GENDER, profile.AI_PERSONA_TITLE], ['', '', '']);
     const { composeInitialMessage, composeInitialEmail } = await import('../src/services/messageComposer.js');
     assert.throws(() => composeInitialMessage({ leadTier: 'HOT' }), { code: 'SENDER_REQUIRED' });
     const save = await request('PUT', '/api/workspace/profile', {
-      headers: authHeader(), body: { BUSINESS_NAME: 'Harbor Supply Co.', AI_PERSONA_NAME: '  ' },
+      headers, body: { BUSINESS_NAME: 'Harbor Supply Co.', AI_PERSONA_NAME: '  ' },
     });
     assert.equal(save.status, 200);
-    const status = await request('GET', '/api/onboarding/status', { headers: authHeader() });
+    const status = await request('GET', '/api/onboarding/status', { headers });
     assert.equal(status.body.steps.profile, false);
     assert.equal(status.body.complete, false);
     const sender = { personaName: 'Morgan', companyName: 'Fixture Supply' };
