@@ -67,12 +67,14 @@ export const integrations: Integration[] = [
     },
     capabilities: [
       'First contact with an approved template, filled with the lead’s first name and country',
+      'Review excluded leads by reason before sending a WhatsApp campaign',
       'Free-text replies from the inbox inside the 24-hour window',
       'Photos, PDFs, voice notes and videos both ways — kept on your server, shown in the inbox',
       'Provider acceptance, delivery, read and failed states where reported by Meta',
       'Replies stop the lead’s follow-up sequence automatically',
       'A connection test that reads your number’s verified name and quality rating',
       'Several numbers, each with its own hourly and daily limits',
+      'Search eligible WhatsApp campaign recipients and inspect personalized messages before approval',
     ],
     steps: [
       {

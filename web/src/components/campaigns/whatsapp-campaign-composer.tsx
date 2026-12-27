@@ -8,7 +8,6 @@ import {
   type WhatsAppCampaignAudience,
   type WhatsAppCampaignPreview,
   type WhatsAppCampaignPreviewInput,
-  type WhatsAppCampaignRecipient,
   type WhatsAppTemplateParameter,
   type WhatsAppVariableField,
 } from '@/api/endpoints/campaigns'
@@ -19,6 +18,7 @@ import {
   Button, Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter,
   DialogHeader, DialogTitle, Input, LoadingState,
 } from '@/components/ui'
+import { recipientReviewPage } from '@/lib/recipient-review'
 import { cn, formatCount } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
 import { toast } from '@/stores/toast-store'
@@ -405,8 +405,6 @@ function MessagePreview({ body, footer }: { body: string; footer?: string }) {
   )
 }
 
-const RECIPIENTS_PER_PAGE = 20
-
 function AudienceReview({
   review,
   busy,
@@ -417,15 +415,29 @@ function AudienceReview({
   removeRecipient: (id: number) => void
 }) {
   const { selectedCount, eligibleCount, eligible, exclusions } = review.result
-  const [page, setPage] = useState(0)
-  const [recipient, setRecipient] = useState<WhatsAppCampaignRecipient | undefined>(eligible[0])
-  const pages = Math.max(1, Math.ceil(eligible.length / RECIPIENTS_PER_PAGE))
-  const pageRows = eligible.slice(page * RECIPIENTS_PER_PAGE, (page + 1) * RECIPIENTS_PER_PAGE)
+  const [exclusionReason, setExclusionReason] = useState('')
+  const [exclusionPage, setExclusionPage] = useState(0)
+  const [search, setSearch] = useState('')
+  const [requestedPage, setRequestedPage] = useState(0)
+  const [selectedId, setSelectedId] = useState<number>()
+  const { page, pages, pageRows, recipient, count } = recipientReviewPage(
+    eligible, search, requestedPage, selectedId,
+  )
+  function setPage(next: number) {
+    setRequestedPage(next)
+    setSelectedId(undefined)
+  }
   const exclusionCounts = new Map<string, number>()
   for (const { reason } of exclusions) {
     const label = exclusionLabel(reason)
     exclusionCounts.set(label, (exclusionCounts.get(label) ?? 0) + 1)
   }
+  const filteredExclusions = exclusionReason
+    ? exclusions.filter((item) => exclusionLabel(item.reason) === exclusionReason)
+    : exclusions
+  const exclusionsPerPage = 10
+  const exclusionStart = exclusionPage * exclusionsPerPage
+  const exclusionEnd = Math.min(exclusionStart + exclusionsPerPage, filteredExclusions.length)
   return (
     <div className="space-y-4">
       <dl className="grid grid-cols-3 divide-x divide-border rounded-md border border-border bg-surface-raised">
@@ -443,14 +455,28 @@ function AudienceReview({
       {eligible.length > 0 ? (
         <div className="grid items-start gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,0.9fr)]">
           <section className="space-y-2" aria-label="Eligible recipients">
-            <h3 className="text-sm font-medium text-text-primary">Recipients</h3>
-            <ul className="max-h-72 divide-y divide-border-subtle overflow-y-auto rounded-md border border-border">
+            <Input
+              type="search"
+              label="Search eligible recipients"
+              placeholder="Name, #ID, country or phone"
+              autoComplete="off"
+              value={search}
+              onChange={(event) => {
+                setSearch(event.target.value)
+                setPage(0)
+              }}
+              description="Search only filters this preview. The draft still includes all eligible recipients."
+            />
+            <p role="status" className="text-xs text-text-secondary">
+              {count ? `${formatCount(count)} of ${formatCount(eligibleCount)} eligible recipients` : 'No matches. Clear the search to see all recipients.'}
+            </p>
+            {count > 0 && <ul key={JSON.stringify([page, search])} className="max-h-72 divide-y divide-border-subtle overflow-y-auto rounded-md border border-border">
               {pageRows.map((row) => (
                 <li key={row.id} className={cn('flex items-center gap-2 px-3', recipient?.id === row.id && 'bg-surface-raised')}>
                   <button type="button" aria-pressed={recipient?.id === row.id}
                     className="min-w-0 flex-1 py-2.5 text-left focus-visible:outline-offset-2"
-                    onClick={() => setRecipient(row)}>
-                    <span className="block truncate text-sm font-medium text-text-primary">{row.name || `Lead ${row.id}`}</span>
+                    onClick={() => setSelectedId(row.id)}>
+                    <span className="block truncate text-sm font-medium text-text-primary">{row.name || 'Lead'} <span className="text-xs font-normal text-text-muted">#{row.id}</span></span>
                     {(row.country || row.mobile) && (
                       <span className="block truncate text-xs text-text-muted">
                         {[row.country, row.mobile].filter(Boolean).join(' · ')}
@@ -461,7 +487,7 @@ function AudienceReview({
                     onClick={() => removeRecipient(row.id)}>Remove</Button>
                 </li>
               ))}
-            </ul>
+            </ul>}
             {pages > 1 && (
               <nav aria-label="Recipient pages" className="flex items-center justify-between gap-2 text-xs text-text-muted">
                 <Button variant="secondary" size="sm" disabled={page === 0} onClick={() => setPage(page - 1)}>Previous</Button>
@@ -486,17 +512,35 @@ function AudienceReview({
       {exclusions.length > 0 && (
         <details className="rounded-md border border-border px-3 py-2.5">
           <summary className="cursor-pointer text-sm font-medium text-text-primary">Why leads were excluded</summary>
-          <ul className="mt-2 space-y-1 text-sm text-text-secondary">
-            {[...exclusionCounts].sort((a, b) => b[1] - a[1]).map(([reason, count]) => (
-              <li className="flex justify-between gap-3" key={reason}><span>{reason}</span><span className="tabular-nums">{formatCount(count)}</span></li>
+          <label className="mt-3 block space-y-1 text-xs font-medium text-text-secondary">
+            <span>Exclusion reason</span>
+            <select className={inputClass} value={exclusionReason} onChange={(event) => {
+              setExclusionReason(event.target.value)
+              setExclusionPage(0)
+            }}>
+              <option value="">All reasons ({formatCount(exclusions.length)})</option>
+              {[...exclusionCounts].sort((a, b) => b[1] - a[1]).map(([reason, count]) => (
+                <option key={reason} value={reason}>{reason} ({formatCount(count)})</option>
+              ))}
+            </select>
+          </label>
+          <ul aria-label="Excluded leads" className="mt-3 divide-y divide-border-subtle border-y border-border">
+            {filteredExclusions.slice(exclusionStart, exclusionEnd).map((item) => (
+              <li key={item.id} className="flex flex-wrap items-baseline justify-between gap-x-3 py-1.5 [overflow-wrap:anywhere]">
+                <span className="text-sm text-text-primary">{item.name || `Lead ${item.id}`}</span>
+                <span className="text-xs text-text-muted">{exclusionLabel(item.reason)}</span>
+              </li>
             ))}
           </ul>
-          <ul className="mt-3 max-h-40 space-y-1 overflow-y-auto border-t border-border pt-2 text-xs text-text-muted">
-            {exclusions.slice(0, 50).map((item) => (
-              <li key={item.id}>{item.name || `Lead ${item.id}`} · {exclusionLabel(item.reason)}</li>
-            ))}
-          </ul>
-          {exclusions.length > 50 && <p className="mt-2 text-xs text-text-muted">Showing the first 50 excluded leads.</p>}
+          <nav aria-label="Excluded lead pages" className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-text-muted">
+            <Button type="button" variant="secondary" size="sm" disabled={exclusionPage === 0}
+              onClick={() => setExclusionPage(exclusionPage - 1)}>Previous</Button>
+            <span role="status" className="tabular-nums">
+              {formatCount(exclusionStart + 1)}–{formatCount(exclusionEnd)} of {formatCount(filteredExclusions.length)}
+            </span>
+            <Button type="button" variant="secondary" size="sm" disabled={exclusionEnd === filteredExclusions.length}
+              onClick={() => setExclusionPage(exclusionPage + 1)}>Next</Button>
+          </nav>
         </details>
       )}
     </div>
