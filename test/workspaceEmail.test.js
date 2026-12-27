@@ -49,7 +49,11 @@ test('secondary email discovery, import and self-test stay within the selected r
     return { messageId: 'fixture' };
   });
   let paused = true;
-  const options = { db, service, env, mx: async domain => domain === 'alpha.test' ? 'missing' : 'found',
+  const domains = [];
+  const options = { db, service, env, checkDomain: async domain => {
+      domains.push(domain);
+      return { mx: domain === 'alpha.test' ? 'missing' : 'found', spf: 'missing', dkim: 'found', dmarc: 'found' };
+    },
     guard: role => (req, res, next) => {
       assert.equal(role, 'admin');
       req.user = { id: 'admin', orgId: req.get('org') };
@@ -81,6 +85,8 @@ test('secondary email discovery, import and self-test stay within the selected r
   const preview = await (await post(route, { key })).json();
   assert.equal(preview.senders.length, 4);
   assert.equal(preview.senders.filter(s => s.mx === 'missing').length, 2);
+  assert.deepEqual(domains.sort(), ['alpha.test', 'beta.test']);
+  assert.ok(preview.senders.every(row => row.spf === 'missing' && row.dkim === 'found' && row.dmarc === 'found'));
   const selection = senders.map(({ email }, i) => ({ email, dailyLimit: 20 + i }));
   for (const invalid of [{ email: 'pending@alpha.test', dailyLimit: 25 }, { ...selection[0], dailyLimit: 0 }, selection[1]]) {
     assert.equal((await post(route, { key, selection: [invalid, selection[1]] })).status, 400);
@@ -88,6 +94,7 @@ test('secondary email discovery, import and self-test stay within the selected r
   assert.equal(await db.emailAccount.count(), 0);
   assert.deepEqual(await (await post(route, { key, selection })).json(), { count: 4 });
   assert.equal((await post(route, { key, selection })).status, 400);
+  assert.equal(domains.length, 2, 'only discovery reads DNS');
   const saved = await db.emailAccount.findMany({ orderBy: { id: 'asc' } });
   assert.deepEqual(saved.map(a => a.dailyLimit), [20, 21, 22, 23]);
   assert.ok(saved.every(a => !a.smtpPass && !a.imapPass && !a.brevoCredential));
@@ -140,4 +147,32 @@ test('secondary email discovery, import and self-test stay within the selected r
   process.env.BREVO_CREDENTIAL_KEY = process.env.NEXT_BREVO_CREDENTIAL_KEY;
   assert.equal(await service._brevoKey(old), key);
   assert.equal((await service.getBrevoAccountGroups([first.senderId])).get(first.senderId), groups.get(first.senderId));
+});
+
+test('Brevo discovery handles split TXT records and never exposes record contents', async () => {
+  const { checkBrevoDomain } = await import('../src/services/brevoDomainChecks.js');
+  const resolver = {
+    resolveMx: () => [{ exchange: 'mx.example.test' }],
+    resolveTxt: name => name === '_dmarc.example.test' ? [['v=DM', 'ARC1; p=none']] : [['other'], ['v=SPF', '1 -all']],
+    resolveCname: name => /^brevo[12]\._domainkey\.example\.test$/.test(name) ? ['target.example.test'] : [],
+  };
+  assert.deepEqual(await checkBrevoDomain('example.test', resolver),
+    { mx: 'found', spf: 'found', dkim: 'found', dmarc: 'found' });
+});
+
+test('Brevo discovery distinguishes missing records, partial selectors, null MX and DNS timeouts', async () => {
+  const { checkBrevoDomain } = await import('../src/services/brevoDomainChecks.js');
+  const fail = code => { throw Object.assign(new Error('private resolver error'), { code }); };
+  const resolver = {
+    resolveMx: () => [{ exchange: '.' }],
+    resolveTxt: name => name.startsWith('_dmarc.') ? fail('ETIMEOUT') : [['v=spf10']],
+    resolveCname: name => name.startsWith('brevo1.') ? ['target.example.test'] : fail('ENODATA'),
+  };
+  assert.deepEqual(await checkBrevoDomain('example.test', resolver),
+    { mx: 'missing', spf: 'missing', dkim: 'partial', dmarc: 'unknown' });
+  resolver.resolveMx = () => fail('ESERVFAIL');
+  resolver.resolveTxt = () => fail('ENOTFOUND');
+  resolver.resolveCname = () => fail('ETIMEOUT');
+  assert.deepEqual(await checkBrevoDomain('example.test', resolver),
+    { mx: 'unknown', spf: 'missing', dkim: 'unknown', dmarc: 'missing' });
 });

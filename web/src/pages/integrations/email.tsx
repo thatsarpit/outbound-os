@@ -61,7 +61,8 @@ export default function EmailSection() {
   const setup = useQuery({
     queryKey: ['workspace-email-setup', dashboardScope],
     enabled: !!workspaceBase && canConfigure,
-    queryFn: () => api.get<{ enabled: boolean }>('/email/setup'),
+    refetchInterval: 60000,
+    queryFn: () => api.get<{ enabled: boolean; callback?: { path: string; lastEvent: string | null } }>('/email/setup'),
     retry: false,
   })
   const setupEnabled = !workspaceBase || setup.data?.enabled
@@ -115,7 +116,7 @@ export default function EmailSection() {
           <button className="underline" onClick={() => void setup.refetch()}>Check again</button>
         </p>
       )}
-      {workspaceBase && setupEnabled && canConfigure && <WorkspaceBrevo refresh={() => void refetch()} />}
+      {workspaceBase && setupEnabled && canConfigure && <WorkspaceBrevo callback={setup.data?.callback} refresh={() => void refetch()} />}
       {accountsError && (
         <div role="alert" className="rounded-lg border border-danger/30 bg-surface p-4">
           <p className="text-sm text-text-secondary">

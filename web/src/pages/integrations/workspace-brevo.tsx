@@ -3,19 +3,77 @@ import { api } from '@/api/client'
 import { Button } from '@/components/ui'
 import { MailCheck } from 'lucide-react'
 
+type Result = 'found' | 'missing' | 'unknown'
 type Sender = {
   email: string
-  mx: 'found' | 'missing' | 'unknown'
+  mx: Result
+  spf?: Result
+  dkim?: Result | 'partial'
+  dmarc?: Result
   dailyLimit: number
   selected: boolean
 }
 
-export function WorkspaceBrevo({ refresh }: { refresh: () => void }) {
+const resultNames = { found: 'Found', missing: 'Missing', partial: '1 of 2', unknown: 'Unchecked' }
+
+function DomainRecords({ sender, domain }: { sender: Sender; domain: string }) {
+  return (
+    <section className="rounded-md border border-border p-3 text-xs leading-5">
+      <h3 className="break-all font-semibold">{domain}</h3>
+      <dl className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {(['mx', 'spf', 'dkim', 'dmarc'] as const).map((record) => {
+          const status = sender[record] ?? 'unknown'
+          return (
+            <div key={record} className="rounded bg-surface-raised px-2 py-1">
+              <dt className="text-text-secondary">{record.toUpperCase()}</dt>
+              <dd
+                className={
+                  status === 'found' ? 'font-medium text-success' : 'font-medium text-text-primary'
+                }
+              >
+                {resultNames[status]}
+              </dd>
+            </div>
+          )
+        })}
+      </dl>
+      {sender.mx !== 'found' && (
+        <p className="mt-2 text-danger">
+          {sender.mx === 'missing' ? 'No MX record found.' : 'Could not check MX records.'} Replies
+          may bounce. Add a mailbox or Cloudflare Email Routing before sending.
+        </p>
+      )}
+      {(sender.dkim !== 'found' || sender.dmarc !== 'found') && (
+        <p className="mt-2">
+          Compare both DKIM aliases and the DMARC record with Brevo’s domain settings.
+        </p>
+      )}
+    </section>
+  )
+}
+
+export function WorkspaceBrevo({
+  refresh,
+  callback,
+}: {
+  refresh: () => void
+  callback?: { path: string; lastEvent: string | null }
+}) {
+  const [copyStatus, setCopyStatus] = useState('')
+  async function copyPath() {
+    try {
+      await navigator.clipboard.writeText(callback!.path)
+      setCopyStatus('Copied')
+    } catch {
+      setCopyStatus('Select the path to copy it manually.')
+    }
+  }
   const [key, setKey] = useState('')
   const [rows, setRows] = useState<Sender[]>([])
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const chosen = rows.filter((row) => row.selected)
+  const domains = new Map(rows.map((row) => [row.email.slice(row.email.lastIndexOf('@') + 1), row]))
   async function connect() {
     setBusy(true)
     setMessage('')
@@ -78,6 +136,19 @@ export function WorkspaceBrevo({ refresh }: { refresh: () => void }) {
           />
         </label>
         {rows.length > 0 && (
+          <>
+            <div className="grid gap-3 xl:grid-cols-2">
+              {Array.from(domains, ([domain, sender]) => (
+                <DomainRecords key={domain} domain={domain} sender={sender} />
+              ))}
+            </div>
+            <p className="text-xs leading-5 text-text-secondary">
+              These checks show public DNS records only. Confirm authentication in Brevo. Add SPF
+              only if your provider requests it.
+            </p>
+          </>
+        )}
+        {rows.length > 0 && (
           <p className="text-xs text-text-secondary">
             Choose senders and daily limits. Your provider’s shared account limit still applies.
           </p>
@@ -110,12 +181,6 @@ export function WorkspaceBrevo({ refresh }: { refresh: () => void }) {
               />
               per day
             </label>
-            {row.mx !== 'found' && (
-              <p className="w-full text-xs text-danger">
-                {row.mx === 'missing' ? 'No MX record found.' : 'Could not check MX records.'}{' '}
-                Replies may bounce. Add a mailbox or Cloudflare Email Routing before sending.
-              </p>
-            )}
           </div>
         ))}
         <Button type="submit" disabled={busy || (!!rows.length && !chosen.length)}>
@@ -136,11 +201,31 @@ export function WorkspaceBrevo({ refresh }: { refresh: () => void }) {
         )}
       </form>
       {message && <p role="status">{message}</p>}
-      <p className="text-xs leading-5 text-text-secondary">
-        Sending only. Confirm replies reach a real mailbox, even if MX records exist. Connect an
-        inbox separately for reply detection. Brevo delivery, bounce and opt-out events are
-        unavailable here. Check suppressions manually before outreach.
-      </p>
+      <div className="space-y-2 rounded-md border border-border bg-surface-raised p-3 text-xs leading-5">
+        <h3 className="font-semibold">Delivery events</h3>
+        {callback ? (
+          <>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <code className="break-all select-all">{callback.path}</code>
+              <button type="button" className="underline" onClick={() => void copyPath()}>
+                Copy path
+              </button>
+            </div>
+            {copyStatus && <p role="status">{copyStatus}</p>}
+            <p>
+              {callback.lastEvent
+                ? 'Last event received ' + new Date(callback.lastEvent).toLocaleString()
+                : 'Waiting for the first event. Ask your operator to test the Brevo webhook.'}
+            </p>
+          </>
+        ) : (
+          <p>Sending only. Ask your operator to set up the Brevo webhook for this workspace.</p>
+        )}
+        <p className="text-text-secondary">
+          Check opt-outs manually until event delivery is verified. Connect a reply inbox
+          separately, even when MX records exist.
+        </p>
+      </div>
     </section>
   )
 }
