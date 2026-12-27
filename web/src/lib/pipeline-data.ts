@@ -52,3 +52,9 @@ export function loadedPipelineLeads<T extends { id: number }>(pages: PipelinePag
 export function nextPipelinePage(page: PipelinePage<unknown>): number | undefined {
   return page.page < page.pages ? page.page + 1 : undefined
 }
+
+// Inbox edits can advance sales conversations without restarting automation.
+export function inboxStageOptions(status: string) {
+  const current = PIPELINE_STAGES.findIndex(stage => stage.key === status)
+  return current < 0 ? [] : PIPELINE_STAGES.slice(Math.max(current + 1, 2))
+}

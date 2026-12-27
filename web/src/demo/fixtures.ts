@@ -512,7 +512,7 @@ MORE_LEADS.forEach(
 )
 
 const sampleConsent = new Map<number, WhatsAppConsentRecord>()
-const sampleTags = new Map<number, string[]>()
+const sampleTags = new Map<number, string[]>([[FIXTURE_LEADS[0].id, ['distributor', 'export']]])
 const sampleAssignees = new Map<number, string | null>()
 
 function fixtureConsent(lead: (typeof FIXTURE_LEADS)[number]): WhatsAppConsentRecord {
@@ -2254,7 +2254,7 @@ const FIXTURE_RESPONSES: Array<[RegExp, FixtureValue]> = [
     (url: string) => {
       const id = Number(url.match(/\/leads\/(\d+)/)?.[1] ?? 1)
       const found = FIXTURE_LEADS.find((l) => l.id === id)
-      return found ? { ...found, assignedTo: { id: 3, name: 'Priya Sharma' } } : FIXTURE_LEADS[0]
+      return found ? { ...found, tags: sampleTags.get(id)?.join(', ') || null, assignedTo: { id: 3, name: 'Priya Sharma' } } : FIXTURE_LEADS[0]
     },
   ],
   [
@@ -2726,7 +2726,16 @@ export function installFixtureFetch() {
     }
     const leadPauseId = pathname.match(/^\/api\/leads\/(\d+)$/)?.[1]
     if (leadPauseId && method === 'PATCH' && typeof init?.body === 'string') {
-      const { outreachPaused } = JSON.parse(init.body)
+      const { outreachPaused, expectedStatus, expectedTags, status, tags } = JSON.parse(init.body)
+      if (expectedStatus !== undefined) {
+        const lead = FIXTURE_LEADS.find(item => item.id === Number(leadPauseId))
+        if (!lead) return Response.json({ error: 'Sample lead not found.' }, { status: 404 })
+        if (lead.status !== expectedStatus || expectedTags !== (sampleTags.get(lead.id)?.join(', ') || null))
+          return Response.json({ error: 'This lead changed.' }, { status: 409 })
+        if (status) lead.status = status
+        if (tags !== undefined) sampleTags.set(lead.id, String(tags ?? '').split(',').map(tag => tag.trim()).filter(Boolean))
+        return Response.json(lead)
+      }
       if (typeof outreachPaused === 'boolean') {
         const lead = FIXTURE_LEADS.find(item => item.id === Number(leadPauseId))
         if (!lead) return Response.json({ error: 'Sample lead not found.' }, { status: 404 })

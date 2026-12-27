@@ -71,7 +71,7 @@ export const alternatives: Alternative[] = [
       },
       {
         q: 'Does Outbound OS have a chatbot?',
-        a: 'No. Configured outreach can send approved templates and follow-ups for eligible leads; replies, opt-outs, pauses and closed states stop the sequence. People work the conversation from the shared inbox. A no-code conversation builder is not included.',
+        a: 'No. Configured outreach can send approved templates and follow-ups for eligible leads; replies, opt-outs, pauses and closed states stop the sequence. Agents can edit lead tags and advance the sales stage directly in the shared inbox. A no-code conversation builder is not included.',
       },
     ],
   },

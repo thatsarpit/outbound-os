@@ -142,7 +142,7 @@ export const leadsApi = {
       { assignedEmailAccountId },
     ),
 
-  updateLead: (id: number, data: Partial<Lead>) => api.patch<Lead>(`/leads/${id}`, data),
+  updateLead: (id: number, data: Partial<Lead> & { expectedStatus?: Lead['status']; expectedTags?: string | null }) => api.patch<Lead>(`/leads/${id}`, data),
   setOutreachPaused: (id: number, outreachPaused: boolean) => api.patch<Lead>(`/leads/${id}`, { outreachPaused }),
 
   deleteLead: (id: number) => api.delete(`/leads/${id}`),

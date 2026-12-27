@@ -1785,6 +1785,10 @@ app.patch('/api/leads/:id', requireRole('agent'), async (req, res) => {
     const id = parseInt(req.params.id);
     const { prev, lead } = await prisma.$transaction(async tx => {
       const prev = await tx.lead.findUnique({ where: { id }, select: { status: true, tags: true } });
+      if (prev && ((req.body.expectedStatus !== undefined && req.body.expectedStatus !== prev.status) ||
+          (req.body.expectedTags !== undefined && req.body.expectedTags !== prev.tags))) {
+        throw Object.assign(new Error('This lead changed. Review the latest stage and tags before saving.'), { statusCode: 409 });
+      }
       if (updates.tags !== undefined && prev) {
         const protectedTags = value => tokenizeLeadTags(value).filter(protectsWhatsAppConsent).sort().join(',');
         if (protectedTags(updates.tags) !== protectedTags(prev.tags)) {

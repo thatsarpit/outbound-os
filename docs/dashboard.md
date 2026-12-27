@@ -14,3 +14,11 @@ Analytics offers 7-, 14- and 30-day reporting periods, including today. The date
 - Overview's pipeline remains the current pipeline across all time; its activity charts have their own selected period.
 
 Widget options include table view, CSV download and expansion. Layout backups are part of the normal SQLite database backup. This release adds a migration; normal Docker startup applies it, and source installs should run `npx prisma migrate deploy` before starting the API.
+
+## Edit a lead from Inbox
+
+Open the conversation’s **Lead details** on desktop or mobile. Under **Pipeline and tags**, choose **Edit**, separate tags with commas and select **Save changes**. Agents, managers and admins can edit leads they can access while online. Viewers can read the stage and tags. Use the consent controls in Leads for protected WhatsApp tags.
+
+From an active stage, you can move forward to **Replied**, **Engaged** or **Closed**. These stages stop automated follow-ups. Changing the stage leaves the conversation’s resolution and read state alone. Use the dedicated deal action to record revenue. Paused, closed and unavailable leads retain their stage in Inbox.
+
+If someone else changes the stage or tags while you edit, cancel and reopen the editor to review the latest values before saving.

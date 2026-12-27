@@ -16,6 +16,7 @@ import {
   Plus,
   Trash2,
 } from 'lucide-react'
+import { LeadPipeline } from '@/components/inbox/lead-pipeline'
 import { LeadAssignment } from './lead-assignment'
 import { leadsApi } from '@/api/endpoints/leads'
 import { notesApi, type LeadNoteType } from '@/api/endpoints/notes'
@@ -187,11 +188,6 @@ export function LeadContextPanel({
               {tier.charAt(0) + tier.slice(1).toLowerCase()}
             </span>
           )}
-          {lead?.status && (
-            <span className="rounded-sm border border-border px-1.5 py-0.5 text-[10px] capitalize text-text-secondary">
-              {lead.status.replace(/_/g, ' ')}
-            </span>
-          )}
           {typeof lead?.score === 'number' && (
             <span className="text-[11px] tabular-nums text-text-muted">Score {lead.score}</span>
           )}
@@ -229,6 +225,8 @@ export function LeadContextPanel({
           legacyName={lead?.assignedTo?.name}
         />
       </div>
+
+      {lead ? <div className="border-b border-border px-4 py-3"><LeadPipeline key={leadId} lead={lead} /></div> : null}
 
       {/* Tasks */}
       <div className="space-y-2 border-b border-border px-4 py-3.5">
