@@ -74,6 +74,7 @@ export const integrations: Integration[] = [
       'Replies stop the lead’s follow-up sequence automatically',
       'A connection test that reads your number’s verified name and quality rating',
       'Several numbers, each with its own hourly and daily limits',
+      'Search eligible WhatsApp campaign recipients and inspect personalized messages before approval',
     ],
     steps: [
       {
