@@ -106,3 +106,15 @@ test('mobile lists append pages and keep the earliest copy of an overlapping rec
   assert.equal(nextMobilePage({ page: 2, pages: 3 }), 3);
   assert.equal(nextMobilePage({ page: 3, pages: 3 }), undefined);
 });
+
+test('campaign launch timing keeps immediate and scheduled actions mutually exclusive', async () => {
+  const { campaignTiming, campaignClock } = await import('../web/src/lib/campaign-timing.ts');
+  const { workspaceWallTimeToUtc } = await import('../web/src/lib/mobile-workspace-time.ts');
+  assert.deepEqual(campaignTiming(true, true, true), { schedule: true, immediate: false });
+  assert.deepEqual(campaignTiming(true, true, false), { schedule: false, immediate: true });
+  assert.deepEqual(campaignTiming(false, true, false), { schedule: true, immediate: false });
+  assert.deepEqual(campaignTiming(false, false, false), { schedule: false, immediate: false });
+  const instant = new Date(workspaceWallTimeToUtc('2027-01-10T21:00', 'America/Los_Angeles'));
+  assert.equal(instant.toISOString(), '2027-01-11T05:00:00.000Z');
+  assert.notEqual(campaignClock(instant, 'Asia/Kolkata'), campaignClock(instant, 'America/Los_Angeles'));
+});
