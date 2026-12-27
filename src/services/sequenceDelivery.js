@@ -1,3 +1,4 @@
+import { senderPaused } from './senderCenter.js';
 import { createHmac, randomBytes } from 'node:crypto';
 import prisma from '../utils/prismaClient.js';
 import { revenueEnabled } from '../utils/revenueTools.js';
@@ -220,6 +221,9 @@ export class SequenceDelivery {
       reject('Review the current delivery plan again.');
     const draft = await loadDraft(this.db, id, version);
     const initial = await senderDetails(this.db, draft, input);
+    for (const channel of ['email','whatsapp']) {
+      if (initial[channel+'Id'] && await senderPaused(this.db, channel, initial[channel+'Id'])) reject('Sender automation is paused.');
+    }
     const templates = await approvedTemplates(this.provider, draft, initial);
     return this.db.$transaction(async (tx) => {
       gate();
@@ -439,6 +443,8 @@ export class SequenceDelivery {
     const opening = nextDue(now, 0, lead.country);
     if (+opening > +now) return defer('Waiting for recipient hours.', null, opening);
     const email = step.channel === 'email';
+    const senderId = email ? config.emailId : config.whatsappId;
+    if (await senderPaused(db, step.channel, senderId)) return defer('Sender automation is paused.');
     const message = await db.message.create({
       data: {
         leadId: lead.id,
@@ -461,9 +467,11 @@ export class SequenceDelivery {
             }),
       },
     });
-    let submitting = false;
+    let submitting = false, paused = false;
     const beforeSubmit = async (sender, destination) => {
       if (!revenueEnabled() || !this.businessHours() || (await isOutreachPaused(db))) return false;
+      paused = await senderPaused(db, step.channel, senderId);
+      if (paused) return false;
       const at = this.now();
       if (+nextDue(at, 0, lead.country) > +at) return false;
       if (!(await db.sequenceEnrollment.count({ where: owner }))) return false;
@@ -521,7 +529,7 @@ export class SequenceDelivery {
     if (
       !submitting &&
       (result.reason === OUTREACH_PAUSED ||
-        result.reason === 'email_warmup_hold' ||
+        paused || result.reason === 'sender_paused' || result.reason === 'email_warmup_hold' ||
         whatsappQuotaMessage(result.reason) ||
         /(?:daily|hourly) (?:email )?limit reached/i.test(result.error || ''))
     ) {

@@ -1,3 +1,5 @@
+import { senderPaused, senderOrder } from './senderCenter.js';
+import { revenueEnabled } from '../utils/revenueTools.js';
 import { oneClickHeaders } from '../utils/oneClick.js';
 import { loadWarmup, warmupCapacity } from './emailWarmup.js';
 import { encrypt, decrypt } from '../utils/mailPassword.js';
@@ -137,6 +139,7 @@ class EmailService {
       let limit = account.dailyLimit;
       if (automated) {
         try {
+          if (await senderPaused(prisma, 'email', account.id)) return { ok: false, reason: 'sender_paused', error: 'Sender automation is paused.' };
           const capacity = await warmupCapacity(prisma, account);
           if (capacity.reason) return { ok: false, reason: 'email_warmup_hold', error: capacity.reason };
           limit = capacity.limit;
@@ -147,7 +150,7 @@ class EmailService {
       if (account.sentToday >= account.dailyLimit) {
         return { ok: false, error: 'Daily email limit reached' };
       }
-      if (!(await this._checkHourlyCapacity(account, { excludeMessageId }))) {
+      if (!(await this._checkHourlyCapacity(account, { excludeMessageId, automated }))) {
         return { ok: false, error: 'Hourly email limit reached' };
       }
       if (account.provider === 'brevo' && !(await this._checkBrevoSharedCapacity(account))) {
@@ -437,6 +440,9 @@ class EmailService {
     if (!account.enabled) throw new Error('Brevo email account is disabled');
     // Marketing batches bypass per-message reservations. Block their writes
     // while this sender has a ramp, including a previously prepared sendNow.
+    if (options.method === 'POST' && await senderPaused(prisma, 'email', account.id)) {
+      throw new Error('Sender automation is paused.');
+    }
     if (options.method === 'POST' && await loadWarmup(prisma, account.id)) {
       throw new Error('Brevo marketing batches are unavailable during sender warmup.');
     }
@@ -451,13 +457,16 @@ class EmailService {
     });
   }
 
-  async _checkHourlyCapacity(account, { excludeMessageId = null } = {}) {
+  async _checkHourlyCapacity(account, { excludeMessageId = null, automated = false } = {}) {
     const used = await prisma.message.count({
       where: {
         ...(excludeMessageId ? { id: { not: Number(excludeMessageId) } } : {}),
         channel: 'email', direction: 'outbound', emailAccountId: account.id,
         status: { in: ['sending', 'sent', 'delivered', 'read'] },
-        sentAt: { gte: new Date(Date.now() - 60 * 60 * 1000) },
+        OR: [
+          { sentAt: { gte: new Date(Date.now() - 60 * 60 * 1000) } },
+          ...(automated && revenueEnabled() ? [{ status: 'sending' }] : []),
+        ],
       },
     });
     return used < account.hourlyLimit;
@@ -713,6 +722,13 @@ class EmailService {
         });
         return { skipped: true };
       }
+    }
+
+    if (automated && revenueEnabled()) {
+      let held = true;
+      try { held = await senderPaused(prisma, 'email', account.id); }
+      finally { if (held) await this._releaseSendCapacity(account.id).catch(() => {}); }
+      if (held) return { success: false, reason: 'sender_paused' };
     }
 
     // A sequence may have stopped while DNS and capacity checks were running.
@@ -1443,7 +1459,7 @@ class EmailService {
           bcc: msg.emailBcc || undefined,
         });
 
-        if (result.reason === 'email_warmup_hold') {
+        if (['email_warmup_hold', 'sender_paused'].includes(result.reason)) {
           await prisma.message.updateMany({
             where: { id: msg.id, status: 'sending' },
             data: { status: 'queued', scheduledAt: new Date(Date.now() + 15 * 60_000), providerStatusReason: result.reason },
@@ -1597,6 +1613,22 @@ class EmailService {
       orderBy: { sentToday: 'asc' }, // least-used first
     });
 
+    if (revenueEnabled()) {
+      const order = await senderOrder(prisma, 'email');
+      const now = new Date();
+      const used = account => isSameZonedDay(account.lastResetAt, now) ? account.sentToday : 0;
+      const rank = account => order.includes(account.id) ? order.indexOf(account.id) : order.length;
+      accounts.sort((a, b) => used(a) - used(b) || rank(a) - rank(b) || a.id - b.id);
+      const shared = accounts.some(a => a.provider === 'brevo') ? await this.getBrevoDailyCapacity({ readOnly: true }) : null;
+      for (const account of accounts) {
+        if (await senderPaused(prisma, 'email', account.id)) continue;
+        const capacity = await warmupCapacity(prisma, account, now);
+        if (capacity.reason || used(account) >= capacity.limit || !await this._checkHourlyCapacity(account)) continue;
+        if (account.provider === 'brevo' && !shared?.get(account.id)?.remaining) continue;
+        return account.id;
+      }
+      return null;
+    }
     for (const acct of accounts) {
       if (acct.sentToday < acct.dailyLimit) return acct.id;
     }

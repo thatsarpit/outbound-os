@@ -2574,6 +2574,8 @@ export function installFixtureFetch() {
   })
   const original = window.fetch.bind(window)
   let sendingPaused = false
+  let setupReview: { token: string; at: string } | undefined
+  let setupHidden = true
   const researchById = new Map<string, { version: number }>()
   const sampleSources = new Map<string, string>()
   const pausedStages = new Map<number, (typeof FIXTURE_LEADS)[number]['status']>()
@@ -2804,6 +2806,33 @@ export function installFixtureFetch() {
     }
     const connector = handleConnectorRequest(url, init)
     if (connector) return connector
+    if (pathname === '/api/onboarding/status' && method === 'GET') {
+      const sample = FIXTURE_RESPONSES.find(([pattern]) => pattern.test(pathname))?.[1] as object
+      return Response.json({ ...sample, dismissed: setupHidden })
+    }
+    if (pathname === '/api/onboarding/dismiss' && method === 'POST') {
+      setupHidden = JSON.parse(String(init?.body)).dismissed !== false
+      return Response.json({ ok: true })
+    }
+    if (pathname.startsWith('/api/onboarding/progress')) {
+      const draft = fixtureCampaigns().filter(c => c.status === 'draft' && c.channel !== 'imessage')
+        .sort((a,b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))[0]
+      const token = draft && fixtureLaunchToken(draft)
+      if (method === 'POST') {
+        const body = JSON.parse(String(init?.body))
+        if (!draft || pathname !== '/api/onboarding/progress/' + draft.id + '/review' ||
+            !body.confirmed || body.reviewToken !== token || !draft.totalLeads)
+          return Response.json({ error: 'Check the sample again.' }, { status: 409 })
+        setupReview = { token, at: new Date().toISOString() }
+        return Response.json({ reviewedAt: setupReview.at })
+      }
+      return Response.json({
+        hasLaunch: false, email: 2, whatsapp: 1, leads: FIXTURE_LEADS.length, imported: { imported: 5, failed: 0, duplicates: 1 },
+        emailReply: ago(45), whatsappReply: null,
+        campaign: draft ? { id: draft.id, name: draft.name, pending: draft.totalLeads,
+          reviewedAt: setupReview?.token === token ? setupReview.at : null } : null,
+      })
+    }
     if (pathname === '/api/system/outreach' && method === 'GET') return Response.json({ sendingPaused })
     if (method === 'POST' && ['/api/system/pause', '/api/system/resume'].includes(pathname)) {
       sendingPaused = pathname.endsWith('/pause')

@@ -208,7 +208,9 @@ export default function CapabilitiesPage() {
               <h3>Draft and targeted campaigns</h3>
               <p>
                 Create campaigns against a defined lead filter, preview the matching audience and
-                keep the campaign in draft until it is ready. In Sequences, managers and admins
+                keep the campaign in draft until it is ready.
+                Admins can resume setup and record a draft review without sending.
+                In Sequences, managers and admins
                 can plan up to 12 email and WhatsApp steps and preview them with sample data.
                 They can also preview eligibility and personalized text for selected leads,
                 approve a manual review queue and track each step. These reviews send no messages.
@@ -223,6 +225,7 @@ export default function CapabilitiesPage() {
                 flag missing consent,
                 sender capacity, email footer and verification issues, and WhatsApp window or
                 template problems before launch.
+                Opted-in teams can preview a split across 2 to 10 email senders and lock each recipient to the reviewed sender.
               </p>
             </article>
             <article>
@@ -348,10 +351,12 @@ export default function CapabilitiesPage() {
                   as the verified cause of revenue. Admins can compare recorded deliveries, bounces,
                   complaints and unsubscribes by sender or domain for the last 7 or 30 days.
                   Coverage depends on the events available from each provider.
+                  Campaign reports group outcomes by sender, channel, recipient domain, variant and day, with CSV export.
                   Opted-in secondary workspaces can cap automated email by active day and hold
                   sends when recent bounce or complaint rates cross the warmup thresholds.
                   Admins can review suppressed contacts and record email opt-outs. Supported
                   authenticated SMTP reports can block matching addresses.
+                  Admins in these workspaces can pause automated outreach and set email and WhatsApp sender priority.
                 </p>
               </article>
             </div>

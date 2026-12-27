@@ -19,7 +19,8 @@ export async function campaignLaunchReview(db, campaign) {
     const { status, emailOptOut, emailStatus, ...identity } = lead;
     return [recipient, identity];
   }));
-  return { token: hash([campaign, recipients]), recipientCount: recipients.length, audienceHash };
+  return { token: hash([campaign, recipients]), recipientCount: recipients.length,
+    audienceHash: campaign.emailRotation ? hash([audienceHash, campaign.emailRotation]) : audienceHash };
 }
 
 export async function requireCampaignLaunchReview(db, campaign, token) {

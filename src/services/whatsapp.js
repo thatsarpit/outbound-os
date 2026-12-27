@@ -1,3 +1,4 @@
+import { senderPaused, senderOrder } from './senderCenter.js';
 import { whatsappAddressSuppressed } from './whatsappSuppression.js';
 import { pruneWhatsAppDispatches, whatsappDispatchUsage, whatsappQuotaMessage } from './whatsappDispatch.js';
 import { credentialState, publicCredentialSummary } from './whatsappProviders.js';
@@ -166,6 +167,8 @@ class WhatsAppManager {
       return null;
     }
 
+    const order = await senderOrder(prisma, 'whatsapp');
+    if (order.length) accounts.sort((a,b) => order.indexOf(a.id) - order.indexOf(b.id));
     // Round-robin: start from the next index after the last used
     let cappedAccount = null;
     for (let i = 0; i < accounts.length; i++) {
@@ -176,7 +179,7 @@ class WhatsAppManager {
       // Skip if the account has no Cloud API credentials configured.
       // (Replaces the old Chrome-session readiness check — there is no
       // connection to wait on, only credentials to have or not have.)
-      if (!this._hasCredentials(account)) continue;
+      if (!this._hasCredentials(account) || await senderPaused(prisma, 'whatsapp', id)) continue;
 
       // Skip if paused due to errors
       if (this._isAccountPaused(id)) {

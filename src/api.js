@@ -2446,7 +2446,7 @@ app.patch('/api/campaigns/:id', requireRole('manager'), async (req, res) => {
     const updated = await prisma.$transaction(async tx => {
       const result = await tx.campaign.updateMany({
         where: { id, status: 'draft', updatedAt: campaign.updatedAt },
-        data: { ...updates, ...(resetAudience ? { totalLeads: 0 } : {}) },
+        data: { ...updates, ...(resetAudience ? { totalLeads: 0, emailRotation: null } : {}) },
       });
       if (!result.count) return null;
       if (resetAudience) await tx.campaignLead.deleteMany({ where: { campaignId: id } });

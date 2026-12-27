@@ -364,6 +364,7 @@ model Campaign {
   emailTemplateId Int? // FK to EmailTemplate for HTML rendering (email campaigns)
   senderAccountId Int? // Legacy: email for email/both, WhatsApp for whatsapp campaigns
   emailSenderAccountId Int?
+  emailRotation String? // manager-reviewed email assignments for a populated campaign
   whatsappSenderAccountId Int?
   /// Approved Meta template sent by this campaign.
   /// Set it and WhatsApp sends go out as that template rather than as free

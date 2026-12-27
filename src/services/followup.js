@@ -1,3 +1,4 @@
+import { senderPaused } from './senderCenter.js';
 import { isOutreachPaused, OUTREACH_PAUSED } from './outreachPause.js';
 import { recordQueueScan } from './queueHealth.js';
 import { reconcileMetaReceipts } from './whatsappDelivery.js';
@@ -481,6 +482,11 @@ class FollowupEngine {
             continue;
           }
 
+          if (sendAccountId && await senderPaused(prisma, 'whatsapp', sendAccountId)) {
+            await prisma.message.updateMany({ where: ownsPreparation(), data: { status: 'queued',
+              scheduledAt: new Date(Date.now() + 900000), providerStatusReason: 'sender_paused' } });
+            continue;
+          }
           const isInitialOutreach = liveLead.followupCount === 0;
           // ── PRE-SEND NUMBER VALIDATION (initial outreach only) ──
           // Check if the phone is registered on WhatsApp BEFORE we burn a send slot.
@@ -513,6 +519,11 @@ class FollowupEngine {
                 await prisma.message.updateMany({
                   where: ownsPreparation(), data: { status: 'queued', providerStatusReason: OUTREACH_PAUSED },
                 });
+                return false;
+              }
+              if (await senderPaused(prisma, 'whatsapp', accountId)) {
+                await prisma.message.updateMany({ where: ownsPreparation(), data: { status: 'queued',
+                  scheduledAt: new Date(Date.now() + 900000), providerStatusReason: 'sender_paused' } });
                 return false;
               }
               [submission] = await prisma.message.updateManyAndReturn({
