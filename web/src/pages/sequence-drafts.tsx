@@ -192,7 +192,10 @@ function DraftWorkspace({ scope }: { scope: string }) {
     )
   const { plan, original } = edit
   const issues = planIssues(plan)
-  const conflict = write.error instanceof ApiClientError && [404, 409].includes(write.error.status) && !write.error.message.startsWith('Finish or stop')
+  const conflict =
+    write.error instanceof ApiClientError &&
+    [404, 409].includes(write.error.status) &&
+    write.error.code !== 'active_sequence_reviews'
   const change = (patch: Partial<SequencePlan>) => {
     setEdit({ ...edit, plan: { ...plan, ...patch }, dirty: true })
     if (!conflict && write.isError) write.reset()
@@ -202,7 +205,11 @@ function DraftWorkspace({ scope }: { scope: string }) {
     if (action === 'delete') {
       if (
         !original ||
-        !window.confirm('Delete the saved draft “' + original.name + '” including its review history and any unsaved edits?')
+        !window.confirm(
+          'Delete the saved draft “' +
+            original.name +
+            '” including its review history and any unsaved edits?',
+        )
       )
         return
     } else if (issues.length) {

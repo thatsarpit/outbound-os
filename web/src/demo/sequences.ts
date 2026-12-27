@@ -55,7 +55,10 @@ export function sequenceFixtures(lookup: Parameters<typeof demoQueue>[0]) {
       return Response.json({ error: 'Draft changed.' }, { status: 409 })
     if (!queue.reset(drafts[index].id))
       return Response.json(
-        { error: 'Finish or stop active reviews before editing or deleting this sequence.' },
+        {
+          code: 'active_sequence_reviews',
+          error: 'Finish or stop active reviews before editing or deleting this sequence.',
+        },
         { status: 409 },
       )
     if (method === 'DELETE') {

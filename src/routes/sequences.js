@@ -56,7 +56,7 @@ function handle(action) {
     try {
       await action(req, res);
     } catch (error) {
-      if ([400, 409].includes(error.statusCode)) return res.status(error.statusCode).json({ error: error.message });
+      if ([400, 409].includes(error.statusCode)) return res.status(error.statusCode).json({ error: error.message, code: error.code });
       if (['P2025', 'P2002', 'P2034'].includes(error.code)) {
         return res.status(409).json({ error: 'This draft changed or was removed. Reload the sequence list before continuing.' });
       }

@@ -7,13 +7,13 @@ import { planSequence, nextDue } from './sequencePlan.js';
 // A review belongs to this workspace process. A restart simply requires a fresh preview.
 const reviewKey = randomBytes(32);
 const lifetime = 15 * 60_000;
-const conflict = message => { throw Object.assign(new Error(message), { statusCode: 409 }); };
+const conflict = (message, code) => { throw Object.assign(new Error(message), { statusCode: 409, code }); };
 const fingerprint = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const current = draft => ({ draftId: draft.id, draftVersion: draft.version });
 
 export async function editableDraft(db, id) {
   const active = await db.sequenceEnrollment.findFirst({ where: { draftId: id, status: 'active' }, select: { id: true } });
-  if (active) conflict('Finish or stop active reviews before editing or deleting this sequence. You can save a copy.');
+  if (active) conflict('Finish or stop active reviews before editing or deleting this sequence. You can save a copy.', 'active_sequence_reviews');
 }
 
 async function loadDraft(db, id, version) {
