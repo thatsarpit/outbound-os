@@ -101,6 +101,8 @@ is open source, so any team can run their own.
   hours and end on a reply, an opt-out, or a closed deal.
 - **Campaigns** to any slice of your leads (by tag, status, country, score),
   with approved WhatsApp templates for anyone outside the 24-hour window.
+  During WhatsApp audience review, open **Why leads were excluded** to filter by
+  reason and page through all excluded leads. Filtering only changes the view.
 - **A pipeline, not just messages.** Status, owner, score, notes, tasks,
   orders and shipment updates live on the same record as the conversation.
 - **Dashboard layouts for each account.** Reorder, resize and hide Overview
