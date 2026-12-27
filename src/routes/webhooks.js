@@ -1,9 +1,9 @@
 import { workspaceBrevoEvents } from './workspaceBrevoEvents.js';
-import { scopedMetaAccounts } from '../utils/workspaceWhatsApp.js';
 import { recordReaction } from '../services/messageReactions.js';
 import { recordMetaReceipt } from '../services/whatsappDelivery.js';
 import { Router } from 'express';
 import crypto from 'node:crypto';
+import { scopedMetaAccounts } from '../utils/workspaceWhatsApp.js';
 import prisma from '../utils/prismaClient.js';
 import logger from '../utils/logger.js';
 import replyDetector from '../services/replyDetector.js';
