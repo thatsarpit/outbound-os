@@ -89,6 +89,7 @@ test('secondary email discovery, import and self-test stay within the selected r
   const visible = await service.listAccounts();
   assert.ok(visible.every(a => !('smtpPass' in a) && !('imapPass' in a)));
   assert.ok(!JSON.stringify([saved, visible, preview, await db.activityLog.findMany()]).includes(key));
+  await t.test('SES and Resend credentials stay separate from IMAP', () => checkSmtpPresets(db, service));
   const body = { id: saved[0].id, to: 'other@beta.test' };
   assert.equal((await post('/studio/test', body, 'org_other')).status, 403);
   assert.equal((await post('/studio/test', body)).status, 409);
@@ -125,3 +126,29 @@ test('Brevo discovery distinguishes missing records, partial selectors, null MX 
   assert.deepEqual(await checkBrevoDomain('example.test', resolver),
     { mx: 'unknown', spf: 'missing', dkim: 'unknown', dmarc: 'missing' });
 });
+
+async function checkSmtpPresets(db, service) {
+  const smtpPass = 'test-provider-only';
+  for (const provider of ['ses', 'resend', 'gmail', 'zoho']) {
+    const account = await service.createAccount({ provider, email: provider + '@example.test', smtpPass,
+      ...(provider === 'ses' ? { smtpHost: 'email-smtp.ap-south-1.amazonaws.com', smtpUser: 'fixture-user' } : {}) });
+    assert.ok(!('smtpPass' in account) && !('imapPass' in account));
+  }
+  const rows = await db.emailAccount.findMany({ where: { provider: { in: ['ses', 'resend', 'gmail', 'zoho'] } },
+    orderBy: { id: 'asc' } });
+  const [ses, resend, gmail, zoho] = rows;
+  assert.equal(ses.smtpHost, 'email-smtp.ap-south-1.amazonaws.com');
+  assert.equal(resend.smtpUser, 'resend');
+  assert.equal(resend.smtpHost, 'smtp.resend.com');
+  for (const sender of [ses, resend]) {
+    assert.equal(sender.smtpPort, 465);
+    assert.equal(sender.smtpSecure, true);
+    assert.ok(sender.smtpPass.startsWith('enc:v1:'));
+    assert.equal(sender.imapPass, '');
+    assert.throws(() => service._createImapClient(sender), /separate reply mailbox/);
+  }
+  for (const mailbox of [gmail, zoho]) {
+    assert.equal(mailbox.smtpPort, 587);
+    assert.ok(mailbox.imapHost && mailbox.imapPass.startsWith('enc:v1:'));
+  }
+}

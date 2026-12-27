@@ -40,7 +40,7 @@ try {
  * Manages SMTP outbound email + IMAP inbound reply detection.
  * Supports multiple email accounts with AES-256-GCM credential encryption.
  *
- * Provider presets: Gmail, Outlook, Zoho, Custom
+ * Provider presets: Gmail, Outlook, Zoho, Resend, Amazon SES and Brevo
  */
 
 // ── Provider Presets ──
@@ -56,6 +56,10 @@ const PROVIDER_PRESETS = {
   zoho: {
     smtpHost: 'smtp.zoho.com', smtpPort: 587, smtpSecure: false,
     imapHost: 'imap.zoho.com', imapPort: 993, imapSecure: true,
+  },
+  ses: {
+    smtpHost: 'email-smtp.us-east-1.amazonaws.com', smtpPort: 465, smtpSecure: true,
+    imapHost: '', imapPort: 993, imapSecure: true,
   },
   resend: {
     smtpHost: 'smtp.resend.com', smtpPort: 465, smtpSecure: true,
@@ -207,13 +211,13 @@ class EmailService {
         smtpHost: smtpHost || preset.smtpHost || '',
         smtpPort: provider === 'brevo' ? preset.smtpPort : Number(smtpPort || preset.smtpPort || 587),
         smtpSecure: smtpSecure ?? preset.smtpSecure ?? false,
-        smtpUser: smtpUser || email,
+        smtpUser: smtpUser || (provider === 'resend' ? 'resend' : email),
         smtpPass: encrypt(smtpPass),
         imapHost: imapHost || preset.imapHost || '',
         imapPort: Number(imapPort || preset.imapPort || 993),
         imapSecure: imapSecure ?? preset.imapSecure ?? true,
         imapUser: imapUser || smtpUser || email,
-        imapPass: encrypt(imapPass || smtpPass),
+        imapPass: encrypt(imapPass || (['resend', 'ses'].includes(provider) ? '' : smtpPass)),
         senderName: senderName || '',
         signature: signature || '',
         dailyLimit: dailyLimit || (secondary ? 25 : 200),
@@ -944,6 +948,9 @@ class EmailService {
   // ── IMAP Reply Polling ──
 
   _createImapClient(account) {
+    if (['resend', 'ses'].includes(account.provider) && !account.imapPass) {
+      throw new Error('Connect a separate reply mailbox for this sender.');
+    }
     const client = new ImapFlow({
       host: account.imapHost,
       port: account.imapPort,
