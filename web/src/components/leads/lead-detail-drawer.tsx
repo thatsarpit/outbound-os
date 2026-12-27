@@ -520,7 +520,7 @@ export function LeadDetailDrawer({
                   </div>
                 </div>
 
-                {canManage && <ScoreDetails key={lead.id} id={lead.id} />}
+                {canManage && <ScoreDetails key={"score-" + lead.id} id={lead.id} />}
 
                 <div className="grid grid-cols-2 gap-3 border-b border-border px-4 py-4 sm:grid-cols-4 sm:px-6">
                   <div className="rounded-md border border-border bg-surface-raised p-3">
