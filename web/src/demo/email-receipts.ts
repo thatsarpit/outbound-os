@@ -1,3 +1,4 @@
+import { demoSenderCenter } from './sender-center'
 // Retained mail examples use fictional addresses and never contact a server.
 const exampleFile = 'Sample specification for a wholesale enquiry. Demonstration data only.\n'
 const attachment = {
@@ -101,6 +102,7 @@ const warmup = {
 }
 export function handleEmailReceiptRequest(url: string, init?: RequestInit): Response | null {
   const path = new URL(url, location.origin)
+  if (path.pathname.startsWith('/api/email/sender-center')) return demoSenderCenter(path.pathname, init)
   if (path.pathname === '/api/email/suppressions') {
     const filter = path.searchParams.get('filter') || 'blocked'
     const q = (path.searchParams.get('q') || '').trim().toLowerCase()

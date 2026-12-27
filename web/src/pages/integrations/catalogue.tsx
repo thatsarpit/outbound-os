@@ -1,3 +1,4 @@
+import { SenderCenter } from '@/components/integrations/sender-center'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import type { LucideIcon } from 'lucide-react'
@@ -202,6 +203,7 @@ export default function IntegrationCatalogue({ healthOnly = false }: { healthOnl
             {check.isFetching ? 'Checking…' : 'Check again'}
           </button>
         </div>
+        <SenderCenter />
         {summary && (
           <ul className="divide-y divide-border rounded-xl border border-border bg-surface">
             {summary.rows.map(({ id, item, state }) => {

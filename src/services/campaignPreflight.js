@@ -1,3 +1,4 @@
+import { senderPaused } from './senderCenter.js';
 import { revenueEnabled } from '../utils/revenueTools.js';
 import { campaignChannelEligibility, campaignChannels, campaignSenderId } from '../utils/campaignAudience.js';
 import { isSameZonedDay } from '../utils/workspaceTime.js';
@@ -82,6 +83,7 @@ export async function campaignPreflight(db, campaign) {
     }
     if (channel === 'email') {
       const sender = senderId && (await db.emailAccount.findUnique({ where: { id: senderId } }));
+      if (sender && await senderPaused(db, channel, senderId)) add('email_paused', 'Resume email automation for this sender or choose another sender.');
       const policy = emailPolicy(sender || null);
       if (policy.error) add('email_setup', policy.error);
       else {
@@ -139,6 +141,7 @@ export async function campaignPreflight(db, campaign) {
         add('whatsapp_setup', 'Choose an enabled WhatsApp outreach sender with credentials.');
         continue;
       }
+      if (await senderPaused(db, channel, senderId)) add('whatsapp_paused', 'Resume WhatsApp automation for this sender or choose another sender.');
       const quota = await whatsappDispatchUsage(sender, now, db);
       if (leads.length > Math.min(quota.hourlyLimit - quota.hourlyUsed, quota.dailyLimit - quota.dailyUsed)) {
         add('whatsapp_capacity', 'Reduce the audience or wait for WhatsApp capacity.');
