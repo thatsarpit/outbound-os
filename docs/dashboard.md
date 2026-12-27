@@ -14,3 +14,9 @@ Analytics offers 7-, 14- and 30-day reporting periods, including today. The date
 - Overview's pipeline remains the current pipeline across all time; its activity charts have their own selected period.
 
 Widget options include table view, CSV download and expansion. Layout backups are part of the normal SQLite database backup. This release adds a migration; normal Docker startup applies it, and source installs should run `npx prisma migrate deploy` before starting the API.
+
+## Find a WhatsApp campaign recipient
+
+In the campaign audience review, search eligible recipients by name, country, phone digits or exact lead ID such as **#125**. The preview follows the first match on each page. Choose another row to inspect its personalized message.
+
+Search runs in the browser. Approval still covers every eligible recipient, even when the search finds no matches. Clear the search to review the full list. Use **Remove** to change the audience and check the updated totals before approval.
