@@ -1,3 +1,4 @@
+import { callbackTarget } from '../utils/workspaceWhatsApp.js';
 import { request } from 'node:http';
 import { Router } from 'express';
 import { appRoleFromOrgRole } from '../../shared/clerkRoles.js';
@@ -43,7 +44,7 @@ export function workspaceConfig(env = process.env) {
     if (!Array.isArray(chatWidgets) || chatWidgets.length > 32 || chatWidgets.some(key => typeof key !== 'string' || !ID.test(key))) {
       throw new Error('Workspace chat widgets must be a list of valid widget keys.');
     }
-    workspaces.push({ id, name: name.trim(), organizationId, origin: privateOrigin, ...(chatWidgets.length ? { chatWidgets } : {}) });
+    workspaces.push({ id, name: name.trim(), organizationId, origin: privateOrigin, ...(entry.whatsappCallbacks === true ? { whatsappCallbacks: true } : {}), ...(chatWidgets.length ? { chatWidgets } : {}) });
   }
   return workspaces;
 }
@@ -61,9 +62,13 @@ export function workspaceRuntime(env = process.env) {
   };
 }
 
-function proxyWorkspace(req, res, workspace, { inbound = false, chatPath } = {}) {
+function proxyWorkspace(req, res, workspace, { inbound = false, chatPath, callback } = {}) {
   const headers = {};
-  for (const key of REQUEST_HEADERS) {
+  if (callback?.signature) {
+    headers[callback.signature] = req.get(callback.signature);
+    headers['content-type'] = 'application/json';
+  }
+  for (const key of callback ? [] : REQUEST_HEADERS) {
     if (req.headers[key] !== undefined) headers[key] = req.headers[key];
   }
   // Clerk's middleware still validates the bearer on the private runtime.
@@ -80,7 +85,7 @@ function proxyWorkspace(req, res, workspace, { inbound = false, chatPath } = {})
   const connection = request({
     hostname: target.hostname,
     port: target.port || 80,
-    path: chatPath || '/api' + req.url,
+    path: callback?.path || chatPath || '/api' + req.url,
     method: req.method,
     headers,
   }, upstream => {
@@ -220,6 +225,16 @@ export function createWorkspaceRouter({ workspaces, getSession, getMemberships }
       return res.status(404).json({ error: 'This route is unavailable in this workspace.' });
     }
 
+    if (workspace.whatsappCallbacks && pathname.startsWith('/webhooks/whatsapp/')) {
+      const callback = callbackTarget(req, pathname);
+      if (!callback) return res.sendStatus(404);
+      if (callback.signature) {
+        if (!req.is('application/json') || req.get('content-encoding')) return res.sendStatus(415);
+        if (!req.get(callback.signature)) return res.sendStatus(401);
+      }
+      return proxyWorkspace(req, res, workspace, { callback });
+    }
+
     if (/^\/webhooks\/(?:inbound|whatsapp-handoff)\/[a-z0-9_-]+$/i.test(pathname) && req.method === 'POST') {
       if (!req.is('application/json')) return res.status(415).json({ error: 'Send a JSON webhook payload.' });
       if (!req.get('x-api-key')) return res.status(401).json({ error: 'Provide the workspace source key in the x-api-key header.' });
@@ -237,6 +252,12 @@ export function createWorkspaceRouter({ workspaces, getSession, getMemberships }
     }
     if (session.orgId !== workspace.organizationId || !appRoleFromOrgRole(session.orgRole)) {
       return res.status(403).json({ error: 'Select this workspace before continuing.' });
+    }
+    if (!workspace.whatsappCallbacks) {
+      if (/^\/whatsapp\/setup\/?$/i.test(pathname)) return res.json({ enabled: false });
+      if (/^\/whatsapp\/accounts\/[^/]+\/cloud-credentials\/?$/i.test(pathname) && req.method === 'PATCH') {
+        return res.status(403).json({ error: 'Enable callbacks for this workspace before connecting a number.' });
+      }
     }
     proxyWorkspace(req, res, workspace);
   });

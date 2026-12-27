@@ -1,3 +1,4 @@
+import { WorkspaceWhatsApp } from '@/components/integrations/workspace-whatsapp'
 import { useDashboardNotifications } from '@/hooks/use-dashboard-notifications'
 import { Fragment, Suspense, lazy, useEffect, useSyncExternalStore } from 'react'
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom'
@@ -216,14 +217,7 @@ const pageRoutes = () =>
 function PrimaryChannel({ children }: { children: React.ReactNode }) {
   const { pathname } = useLocation()
   if (!workspaceBase) return children
-  if (pathname.includes("/integrations/whatsapp")) return (
-    <section className="space-y-3 rounded-lg border border-border bg-surface p-5 text-sm">
-      <h2 className="font-semibold">Connect WhatsApp</h2>
-      <p>Your operator needs a dedicated callback for this workspace. Have your provider and phone number ID ready. Keep tokens private.</p>
-      <a className="mr-4 underline" href="mailto:hello@outboundos.space?subject=WhatsApp%20workspace%20connection">Request connection</a>
-      <a className="underline" href="https://outboundos.space/docs/whatsapp-cloud-api">Setup guide</a>
-    </section>
-  )
+  if (pathname.includes('/integrations/whatsapp')) return <WorkspaceWhatsApp>{children}</WorkspaceWhatsApp>
   return (
     <section className="space-y-4 rounded-lg border border-border bg-surface p-5">
       <h2 className="text-base font-semibold">Channel setup</h2>
