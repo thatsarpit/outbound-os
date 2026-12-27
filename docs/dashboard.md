@@ -23,6 +23,10 @@ For example, a company adds five points and an email address adds three.
 A range adjustment keeps the total between zero and 100. The tier separately
 describes how recently the lead was acquired.
 
+On mobile, open a lead in **Leads** or open **Lead details** in an Inbox
+conversation. Online managers and admins can expand the explanation below
+**Saved score**. The calculation loads only when you expand it.
+
 The view uses GET /api/leads/{id}/score. It returns score, storedScore,
 replySpeed, engagementLevel and the list of factors without message text or
 contact details. Opening it leaves the saved score and campaign audience
