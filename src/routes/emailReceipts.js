@@ -1,3 +1,4 @@
+import { suppressionCenterRouter } from './suppressionCenter.js';
 import { emailWarmupRouter } from './emailWarmup.js';
 import { senderOutcomes } from '../services/senderOutcomes.js';
 import { Router } from 'express';
@@ -12,6 +13,7 @@ const positive = value => ['string', 'number'].includes(typeof value) && /^[1-9]
 
 export function createEmailReceiptRouter({ db = prisma, service = inboundEmailIngestion, originals = inboundEmailAttachments, guard = requireRole } = {}) {
   const router = Router();
+  router.use('/email/suppressions', suppressionCenterRouter(db, guard));
   router.use('/email/warmup', emailWarmupRouter(db, guard));
   router.get('/email/outcomes', guard('admin'), async (req, res) => {
     res.set('Cache-Control', 'private, no-store');

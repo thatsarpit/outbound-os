@@ -1,3 +1,4 @@
+import { oneClickHeaders } from '../utils/oneClick.js';
 import { loadWarmup, warmupCapacity } from './emailWarmup.js';
 import { isOutreachPaused, OUTREACH_PAUSED } from './outreachPause.js';
 import { recordQueueScan } from './queueHealth.js';
@@ -615,7 +616,7 @@ class EmailService {
       text: body,
       html: fullHtml,
       headers: {
-        'List-Unsubscribe': listUnsubscribeHeader(account.email, lead.email),
+        ...oneClickHeaders(lead, listUnsubscribeHeader(account.email, lead.email)),
       },
     };
 
@@ -708,7 +709,7 @@ class EmailService {
         const headers = {
           'X-Mailin-custom': `lead_id:${lead.id}|outboundos_message_id:${existingMessageId || ''}`,
           'Idempotency-Key': stableBrevoIdempotencyKey(`outboundos:email:${existingMessageId || `${lead.id}:${normalizedSubject}`}`),
-          'List-Unsubscribe': listUnsubscribeHeader(account.email, lead.email),
+          ...oneClickHeaders(lead, listUnsubscribeHeader(account.email, lead.email)),
           ...(inReplyTo ? { 'In-Reply-To': inReplyTo, References: inReplyTo } : {}),
         };
         const result = await this._brevoRequest(account, '/smtp/email', {

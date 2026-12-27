@@ -38,6 +38,57 @@ const json = (body: unknown, status = 200) =>
     headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
   })
 
+const suppressions = [
+  {
+    id: 1,
+    name: 'Rohan Mehta',
+    email: 'rohan@example.test',
+    emailOptOut: false,
+    whatsappOptOut: false,
+    status: 'bounced',
+  },
+  {
+    id: 2,
+    name: 'Mina Park',
+    email: 'mina@example.test',
+    emailOptOut: true,
+    whatsappOptOut: false,
+    status: 'unsubscribed',
+  },
+  {
+    id: 3,
+    name: 'Leila Costa',
+    email: 'leila@example.test',
+    emailOptOut: false,
+    whatsappOptOut: true,
+    status: null,
+  },
+  {
+    id: 4,
+    name: 'Priya Nair',
+    email: 'priya@example.test',
+    emailOptOut: false,
+    whatsappOptOut: false,
+    status: null,
+  },
+  {
+    id: 5,
+    name: 'Theo James',
+    email: 'theo@example.test',
+    emailOptOut: true,
+    whatsappOptOut: false,
+    status: 'complained',
+  },
+  {
+    id: 6,
+    name: 'Dana Bell',
+    email: 'dana@example.test',
+    emailOptOut: false,
+    whatsappOptOut: false,
+    status: 'suppressed',
+  },
+]
+
 const warmup = {
   enabled: false,
   initial: 5,
@@ -50,6 +101,33 @@ const warmup = {
 }
 export function handleEmailReceiptRequest(url: string, init?: RequestInit): Response | null {
   const path = new URL(url, location.origin)
+  if (path.pathname === '/api/email/suppressions') {
+    const filter = path.searchParams.get('filter') || 'blocked'
+    const q = (path.searchParams.get('q') || '').trim().toLowerCase()
+    const items = suppressions.filter(
+      (row) =>
+        row.name.toLowerCase().includes(q) &&
+        (filter === 'all' ||
+          filter === row.status ||
+          (filter === 'opt-out' && row.emailOptOut) ||
+          (filter === 'whatsapp' && row.whatsappOptOut) ||
+          (filter === 'blocked' && (row.status || row.emailOptOut || row.whatsappOptOut))),
+    )
+    return json({ available: true, page: 1, pages: 1, total: items.length, items })
+  }
+  const suppression = path.pathname.match(/^\/api\/email\/suppressions\/(\d+)\/(preview|opt-out)$/)
+  if (suppression) {
+    const row = suppressions.find((item) => item.id === Number(suppression[1]))
+    if (!row) return json({ error: 'Unknown sample contact.' }, 404)
+    const token = 'sample-' + row.id
+    if (suppression[2] === 'preview') return json({ email: row.email, count: 1, token })
+    const body = JSON.parse(String(init?.body || '{}'))
+    if (init?.method !== 'POST' || !body.confirm || body.token !== token)
+      return json({ error: 'Review the sample again.' }, 409)
+    row.emailOptOut = true
+    if (row.status !== 'complained') row.status = 'unsubscribed'
+    return json({ count: 1 })
+  }
   if (path.pathname === '/api/email/warmup/1' && init?.method === 'PUT') {
     Object.assign(warmup, JSON.parse(String(init.body)), { startedAt: new Date().toISOString() })
     return json({ saved: true })

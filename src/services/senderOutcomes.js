@@ -14,7 +14,7 @@ export async function senderOutcomes(db, days, now = new Date()) {
           MAX(CASE WHEN m.status IN ('delivered','read') OR e.event = 'delivered' THEN 1 ELSE 0 END) delivered,
           MAX(CASE WHEN m.status = 'bounced' OR m.providerDeliveryStatus IN ('hard_bounce','invalid')
             OR e.event IN ('hard_bounce','invalid') THEN 1 ELSE 0 END) bounced,
-          MAX(CASE WHEN e.event = 'complaint' THEN 1 ELSE 0 END) complaints,
+          MAX(CASE WHEN m.providerDeliveryStatus = 'complaint' OR e.event = 'complaint' THEN 1 ELSE 0 END) complaints,
           MAX(CASE WHEN e.event = 'unsubscribe' THEN 1 ELSE 0 END) unsubscribed
         FROM Message m
         LEFT JOIN EmailDeliveryEvent e ON e.messageId = m.id AND e.outcome IN ('applied','recorded')

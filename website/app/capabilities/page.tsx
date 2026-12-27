@@ -339,6 +339,8 @@ export default function CapabilitiesPage() {
                   Coverage depends on the events available from each provider.
                   Opted-in secondary workspaces can cap automated email by active day and hold
                   sends when recent bounce or complaint rates cross the warmup thresholds.
+                  Admins can review suppressed contacts and record email opt-outs. Supported
+                  authenticated SMTP reports can block matching addresses.
                 </p>
               </article>
             </div>
