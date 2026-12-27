@@ -8,6 +8,7 @@ import {
   type VisibilityState,
 } from '@tanstack/react-table'
 import { DataTable } from '@/components/ui/data-table'
+import { LeadQuality } from '@/components/leads/lead-quality'
 import { LeadDetailDrawer } from '@/components/leads/lead-detail-drawer'
 import { WhatsAppCampaignComposer } from '@/components/campaigns/whatsapp-campaign-composer'
 import type { WhatsAppCampaignAudience } from '@/api/endpoints/campaigns'
@@ -1121,6 +1122,9 @@ export default function LeadsPage() {
         <p role="status" className="text-xs text-text-muted">
           Updating filters · previous results remain visible
         </p>
+      )}
+      {canSelect && leads.length > 0 && (
+        <LeadQuality key={JSON.stringify([dashboardScope, pooledFilters])} leads={leads} onOpen={setSelectedLead} />
       )}
       {/* Table */}
       <div className="glass rounded-lg overflow-hidden">

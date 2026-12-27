@@ -55,3 +55,9 @@ never start or schedule a campaign. Sender configuration does not prove
 delivery. The checklist disappears after a campaign leaves draft status.
 Use the close button to hide it earlier. Finish setup returns to Overview
 without hiding the checklist.
+
+## Review lead data quality
+
+Online managers and admins can open **Data quality** on a nonempty Leads page. Counts cover only the current page after search and filters. Each lead counts once in **All gaps**, even when several fields are missing. Changing pages or filters starts a fresh review.
+
+Choose **Missing email**, **No dialable phone** or **Missing company** to narrow the review list. This leaves the table, bulk selection and exports unchanged. Open a result and use **Edit lead** to add an email or company. A WhatsApp identifier alone does not supply a dialable number. These local checks cannot confirm delivery, consent or outreach eligibility.
