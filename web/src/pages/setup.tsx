@@ -1,3 +1,4 @@
+import { leadSourceOptions } from '@/lib/lead-source-options'
 import { useWorkspaceChannels } from '@/hooks/use-workspace-channels'
 import { CampaignProgress, useCampaignProgress } from '@/components/onboarding/campaign-progress'
 import { regionalDefaults, regionalOptions, regions } from '@/lib/workspace-region'
@@ -187,7 +188,7 @@ export default function SetupPage() {
             )}
             {step.id === 'sources' && (
               <SourcesStep
-                counts={status.counts}
+                status={status}
                 onBack={() => goTo(stepIndex - 1)}
                 onNext={() => goTo(stepIndex + 1)}
               />
@@ -299,6 +300,7 @@ function BusinessForm({ saved, onDone }: { saved: WorkspaceProfile; onDone: () =
     ...edits,
   }
 
+  const suggested = regionalDefaults(form.BUSINESS_COUNTRY)
   const save = useMutation({
     mutationFn: () => onboardingApi.saveProfile(form),
     onSuccess: async (profile) => {
@@ -381,16 +383,22 @@ function BusinessForm({ saved, onDone }: { saved: WorkspaceProfile; onDone: () =
               <option key={name} value={name} />
             ))}
           </datalist>
-          {regionalDefaults(form.BUSINESS_COUNTRY) && (
+          {suggested && (
             <button
               type="button"
               className="text-left text-xs underline"
               onClick={() => {
-                setEdits((current) => ({ ...current, ...regionalDefaults(form.BUSINESS_COUNTRY) }))
-                setErrors({})
+                setEdits((current) => ({ ...current, ...suggested }))
+                setErrors((current) => ({
+                  ...current,
+                  BUSINESS_TIMEZONE: '',
+                  BUSINESS_CURRENCY: '',
+                  DEFAULT_COUNTRY_CODE: '',
+                }))
               }}
             >
-              Use local time zone, currency and calling code
+              Use {suggested.BUSINESS_TIMEZONE.replace(/_/g, ' ')}, {suggested.BUSINESS_CURRENCY} and
+              +{suggested.DEFAULT_COUNTRY_CODE}
             </button>
           )}
         </div>
@@ -562,15 +570,17 @@ async function copy(text: string, what: string) {
 }
 
 function SourcesStep({
-  counts,
+  status,
   onBack,
   onNext,
 }: {
-  counts: OnboardingStatus['counts']
+  status: OnboardingStatus
   onBack: () => void
   onNext: () => void
 }) {
   const queryClient = useQueryClient()
+  const { counts } = status
+  const options = leadSourceOptions(SOURCE_CARDS, status.profile?.BUSINESS_COUNTRY, (card) => card.preset)
   const [created, setCreated] = useState<{
     card: (typeof SOURCE_CARDS)[number]
     source: CreatedLeadSource
@@ -591,6 +601,25 @@ function SourcesStep({
     meta: { silent: true },
   })
 
+  function sourceCard(card: (typeof SOURCE_CARDS)[number]) {
+    const Icon = card.icon
+    return (
+      <button
+        key={card.name}
+        type="button"
+        onClick={() => create.mutate(card)}
+        disabled={create.isPending}
+        className="flex flex-col gap-1.5 rounded-md border border-border p-4 text-left transition-colors hover:border-border-strong hover:bg-surface-raised disabled:opacity-60"
+      >
+        <span className="flex items-center gap-2 text-sm font-semibold text-text-primary">
+          <Icon aria-hidden="true" className="h-4 w-4 text-text-muted" />
+          {card.name}
+        </span>
+        <span className="text-[12px] leading-5 text-text-secondary">{card.detail}</span>
+      </button>
+    )
+  }
+
   return (
     <div className="grid gap-5">
       <p className="text-[13px] leading-5 text-text-secondary">
@@ -603,10 +632,16 @@ function SourcesStep({
           first submission.
         </p>
       )}
-      {(counts.leadSources > 0 || counts.leads > 0) && (
+      {(counts.leadSources > 0 || counts.leads > 0 || status.hasImportedLeads) && (
         <p className="text-sm text-text-secondary">
-          {counts.leadSources} active {counts.leadSources === 1 ? 'source' : 'sources'} ·{' '}
+          {counts.leadSources} active {counts.leadSources === 1 ? 'webhook' : 'webhooks'} ·{' '}
+          {status.hasImportedLeads && 'Import completed · '}
           {counts.leads} {counts.leads === 1 ? 'lead' : 'leads'} in this workspace
+        </p>
+      )}
+      {!status.steps.leadSource && counts.leads > 0 && (
+        <p className="text-sm text-text-secondary">
+          To complete this step, enable an incoming webhook or import a CSV with new contacts.
         </p>
       )}
       {create.isError && (
@@ -627,50 +662,43 @@ function SourcesStep({
           >
             <span className="flex items-center gap-2 text-sm font-semibold text-text-primary">
               <FileSpreadsheet aria-hidden="true" className="h-4 w-4 text-text-muted" />
-              Import a spreadsheet
+              Import a CSV
             </span>
             <span className="text-[12px] leading-5 text-text-secondary">
-              Upload a CSV and review imported, skipped and invalid rows.
+              Download a CSV from Google Sheets or your CRM, then upload and review the rows.
             </span>
           </Link>
           <Link
-            to="/integrations/sheets?setup=sources"
+            to="/integrations/webhooks?setup=sources"
             className="flex flex-col gap-1.5 rounded-md border border-border p-4 hover:bg-surface-raised"
           >
             <span className="flex items-center gap-2 text-sm font-semibold">
-              <FileSpreadsheet aria-hidden className="size-4" />
-              Google Sheets
+              <Webhook aria-hidden className="size-4" />
+              Manage webhook sources
             </span>
             <span className="text-xs text-text-secondary">
-              Connect your spreadsheet and check which fields to sync.
+              Connect another app, review incoming leads or enable a saved source.
             </span>
           </Link>
-          {SOURCE_CARDS.map((card) => {
-            const Icon = card.icon
-            return (
-              <button
-                key={card.name}
-                type="button"
-                onClick={() => create.mutate(card)}
-                disabled={create.isPending}
-                className="flex flex-col gap-1.5 rounded-md border border-border p-4 text-left transition-colors hover:border-border-strong hover:bg-surface-raised disabled:opacity-60"
-              >
-                <span className="flex items-center gap-2 text-sm font-semibold text-text-primary">
-                  <Icon aria-hidden="true" className="h-4 w-4 text-text-muted" />
-                  {card.name}
-                </span>
-                <span className="text-[12px] leading-5 text-text-secondary">{card.detail}</span>
-              </button>
-            )
-          })}
+          {options.main.map(sourceCard)}
+          {options.additional.length > 0 && (
+            <details className="rounded-md border border-border sm:col-span-2">
+              <summary className="cursor-pointer p-4 text-sm font-medium">More marketplaces</summary>
+              <div className="grid gap-3 px-4 pb-4 sm:grid-cols-2">
+                {options.additional.map(sourceCard)}
+              </div>
+            </details>
+          )}
         </div>
       )}
 
-      <div>
-        <Button asChild size="sm" variant="secondary">
-          <Link to="/integrations/webhooks?setup=sources">Manage webhook sources</Link>
-        </Button>
-      </div>
+      {created && (
+        <div>
+          <Button asChild size="sm" variant="secondary">
+            <Link to="/integrations/webhooks?setup=sources">Manage webhook sources</Link>
+          </Button>
+        </div>
+      )}
       <StepFooter>
         <Button
           variant="ghost"
@@ -685,7 +713,7 @@ function SourcesStep({
           disabled={create.isPending}
           rightIcon={<ArrowRight className="h-4 w-4" />}
         >
-          {created || counts.leadSources > 0 || counts.leads > 0 ? 'Continue' : 'Skip for now'}
+          {created || status.steps.leadSource ? 'Continue' : 'Skip for now'}
         </Button>
       </StepFooter>
     </div>

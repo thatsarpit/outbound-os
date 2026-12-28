@@ -2308,7 +2308,8 @@ const FIXTURE_RESPONSES: Array<[RegExp, FixtureValue]> = [
       channels: { whatsapp: true, email: true, telegram: false, imessage: false },
       counts: { leadSources: 2, leads: 5, users: 3, outgoingWebhooks: 1 },
       integrations: { googleSheets: true, outgoingWebhooks: true, mcp: true },
-      profile: { BUSINESS_NAME: 'Acme Supplies', BUSINESS_TIMEZONE: 'Europe/London' },
+      hasImportedLeads: true,
+      profile: { BUSINESS_NAME: 'Acme Supplies', BUSINESS_TIMEZONE: 'Europe/London', BUSINESS_COUNTRY: 'United Kingdom' },
     },
   ],
   [
@@ -2789,9 +2790,9 @@ export function installFixtureFetch() {
       const id = sampleSources.size + 1
       const source = `sample-${id}`
       const apiKey = `fixture-only-${id}`
-      const { name } = JSON.parse(String(init?.body ?? '{}'))
+      const { name, presetId } = JSON.parse(String(init?.body ?? '{}'))
       sampleSources.set(source, apiKey)
-      return Response.json({ id, name, source, apiKey, webhookUrl: `/api/webhooks/inbound/${source}` })
+      return Response.json({ id, name: name || presetId, source, apiKey, webhookUrl: `/api/webhooks/inbound/${source}` })
     }
     const sampleSource = pathname.match(/^\/api\/webhooks\/inbound\/(sample-\d+)$/)?.[1]
     if (sampleSource && method === 'POST') {

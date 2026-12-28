@@ -2988,7 +2988,8 @@ app.get('/api/onboarding/status', requireRole('manager'), async (_req, res) => {
     const steps = {
       profile: Boolean(profile.BUSINESS_NAME.trim() && profile.AI_PERSONA_NAME.trim()),
       channel: Object.values(channels).some(Boolean),
-      leadSource: leadSources > 0 || Boolean(imported) || sheetsRow?.value === 'true',
+      // Sheets exports existing leads. It cannot establish an incoming lead source.
+      leadSource: leadSources > 0 || Boolean(imported),
       team: users > 1,
     };
     res.json({
@@ -2997,6 +2998,7 @@ app.get('/api/onboarding/status', requireRole('manager'), async (_req, res) => {
       steps,
       channels,
       counts: { leadSources, leads, users, outgoingWebhooks: subscriptions },
+      hasImportedLeads: Boolean(imported),
       integrations: {
         googleSheets: sheetsRow?.value === 'true',
         outgoingWebhooks: subscriptions > 0,
@@ -3004,6 +3006,7 @@ app.get('/api/onboarding/status', requireRole('manager'), async (_req, res) => {
       },
       profile: {
         BUSINESS_NAME: profile.BUSINESS_NAME,
+        BUSINESS_COUNTRY: profile.BUSINESS_COUNTRY,
         BUSINESS_TIMEZONE: profile.BUSINESS_TIMEZONE,
       },
     });

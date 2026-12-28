@@ -1706,6 +1706,36 @@ describe('Workspace profile and onboarding', () => {
     }
   });
 
+  test('onboarding distinguishes an incoming source or completed import from a Sheets export', async () => {
+    const { default: db } = await import('../src/utils/prismaClient.js');
+    const headers = { ...authHeader(), 'X-Forwarded-For': '192.0.2.172' };
+    const status = async () => (await request('GET', '/api/onboarding/status', { headers })).body;
+    const key = 'sheets.enabled';
+    const previous = await db.systemConfig.findUnique({ where: { key } });
+    const active = await db.webhookSource.findMany({ where: { enabled: true }, select: { id: true } });
+    const where = { id: { in: active.map(row => row.id) } };
+    const batch = await db.importBatch.create({ data: { filename: 'setup-fixture.csv', status: 'completed' } });
+    try {
+      await db.webhookSource.updateMany({ where, data: { enabled: false } });
+      await db.systemConfig.upsert({ where: { key }, create: { key, value: 'true' }, update: { value: 'true' } });
+      const empty = await status();
+      assert.equal(empty.integrations.googleSheets, true);
+      assert.equal(empty.hasImportedLeads, false);
+      assert.equal(empty.steps.leadSource, false);
+      const profile = await request('GET', '/api/workspace/profile', { headers });
+      assert.equal(empty.profile.BUSINESS_COUNTRY, profile.body.BUSINESS_COUNTRY);
+      await db.importBatch.update({ where: { id: batch.id }, data: { imported: 1, totalRows: 1 } });
+      const imported = await status();
+      assert.equal(imported.hasImportedLeads, true);
+      assert.equal(imported.steps.leadSource, true);
+    } finally {
+      await db.importBatch.delete({ where: { id: batch.id } });
+      await db.webhookSource.updateMany({ where, data: { enabled: true } });
+      if (previous) await db.systemConfig.update({ where: { key }, data: { value: previous.value } });
+      else await db.systemConfig.deleteMany({ where: { key } });
+    }
+  });
+
   test('a new workspace reports what is left to set up', async () => {
     const res = await request('GET', '/api/onboarding/status', { headers: authHeader() });
     assert.equal(res.status, 200);

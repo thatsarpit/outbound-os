@@ -91,7 +91,13 @@ export function handleConnectorRequest(url: string, init?: RequestInit): Respons
       pages: Math.ceil(selected.length / 100),
     })
   }
-  if (path.pathname === '/api/webhooks/sources/presets') return json([])
+  if (path.pathname === '/api/webhooks/sources/presets') return json([
+    { id: 'typeform', name: 'Typeform' },
+    { id: 'justdial', name: 'JustDial' },
+    { id: 'tradeindia', name: 'TradeIndia' },
+    { id: 'facebook', name: 'Facebook Lead Ads' },
+    { id: 'website', name: 'Website Contact Form' },
+  ])
   if (path.pathname === '/api/webhooks/sources') {
     if (method === 'GET') return json(sources)
     if (method === 'POST') {
