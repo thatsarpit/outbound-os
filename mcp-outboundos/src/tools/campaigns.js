@@ -44,7 +44,7 @@ export function registerCampaignTools(server) {
       name:              z.string().max(200).describe('Campaign name'),
       messageTemplate:   z.string().describe('Message template with {{name}}, {{product}} etc. placeholders'),
       description:       z.string().optional(),
-      channel:           z.enum(VALID_CHANNELS).optional().describe('Channel: whatsapp (default), email, or both'),
+      channel:           z.enum(VALID_CHANNELS).optional().describe('Choose the channel explicitly when specifying a sender. Otherwise the first enabled, connected campaign channel is used.'),
       emailSubject:      z.string().optional().describe('Required for email/both campaigns'),
       targetFilter:      z.record(z.any()).optional().describe('Lead filter criteria — e.g. {status:"new", tags:"trade_show_2026"}'),
       poolId: z.number().int().positive().optional().describe('Explicit accessible lead pool; use the same top-level poolId as the preview'),
@@ -191,7 +191,7 @@ export function registerCampaignTools(server) {
     'Preview campaign eligibility with count, sample and exclusion reasons. Replies and pauses remain protected. poolId belongs at the top level, never inside filter.',
     {
       filter: z.record(z.any()).optional().describe('Lead filter criteria — e.g. {status:"new", country:"India"}'),
-      channel: z.enum(VALID_CHANNELS).optional().describe('Preview eligibility for the intended campaign channel'),
+      channel: z.enum(VALID_CHANNELS).optional().describe('Preview eligibility for the selected channel or the first enabled, connected campaign channel'),
       poolId: z.number().int().positive().optional().describe('Explicit accessible lead pool, outside filter'),
       whatsappSenderAccountId: z.number().int().positive().optional().describe('Preview suppressions for the same WhatsApp sender used at launch'),
     },
