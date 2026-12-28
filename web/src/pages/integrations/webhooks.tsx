@@ -1,3 +1,5 @@
+import { leadSourceOptions } from '@/lib/lead-source-options'
+import { onboardingStatusQuery } from '@/api/endpoints/onboarding'
 import { useWorkspaceChannels } from '@/hooks/use-workspace-channels'
 import { workspaceApiPath } from '@/lib/workspace-path'
 import { useState } from 'react'
@@ -57,6 +59,7 @@ export default function WebhooksSection() {
     mutationFn: (id: number) => api.delete(`/webhooks/sources/${id}`),
     onSuccess: () => {
       setConfirmDelete(null)
+      void queryClient.invalidateQueries({ queryKey: onboardingStatusQuery.queryKey })
       void queryClient.invalidateQueries({ queryKey: ['webhook-sources'] })
     },
     onError: (error) => toast.error(error.message),
@@ -64,7 +67,10 @@ export default function WebhooksSection() {
   const toggleMutation = useMutation({
     mutationFn: (source: WebhookSource) =>
       api.patch(`/webhooks/sources/${source.id}`, { enabled: !source.enabled }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['webhook-sources'] }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: onboardingStatusQuery.queryKey })
+      return queryClient.invalidateQueries({ queryKey: ['webhook-sources'] })
+    },
     onError: (error) => toast.error(error.message),
   })
 
@@ -93,7 +99,7 @@ export default function WebhooksSection() {
           <div>
             <p className="text-sm font-semibold">Lead sources</p>
             <p className="mt-1 text-sm text-text-secondary">
-              {sources.length} sources feeding inbound leads into the workspace.
+              {sources.filter((source) => source.enabled).length} of {sources.length} sources enabled for incoming leads.
             </p>
           </div>
           {canEdit && (
@@ -367,6 +373,7 @@ function AddWebhookModal({
   const [form, setForm] = useState({ name: '', slug: '' })
   const [created, setCreated] = useState<{ source: WebhookSource; apiKey: string } | null>(null)
   const [showKey, setShowKey] = useState(false)
+  const { data: status } = useQuery(onboardingStatusQuery)
   const presets = useQuery({
     queryKey: ['webhook-presets'],
     queryFn: async () => {
@@ -377,6 +384,21 @@ function AddWebhookModal({
       return response
     },
   })
+  const options = leadSourceOptions(presets.data ?? [], status?.profile?.BUSINESS_COUNTRY, (item) => item.id)
+  function presetButton(preset: { id: string; name: string }) {
+    return (
+      <Button
+        key={preset.id}
+        type="button"
+        variant="secondary"
+        size="sm"
+        disabled={mutation.isPending}
+        onClick={() => mutation.mutate(preset.id)}
+      >
+        {preset.name}
+      </Button>
+    )
+  }
   const mutation = useMutation({
     mutationFn: async (presetId?: string) => {
       const response = presetId
@@ -396,6 +418,7 @@ function AddWebhookModal({
     onSuccess: (response) => {
       const { apiKey, ...source } = response
       setCreated({ source, apiKey })
+      void queryClient.invalidateQueries({ queryKey: onboardingStatusQuery.queryKey })
       // The full key stays in this dialog only; the query cache receives masked keys.
       void queryClient.invalidateQueries({ queryKey: ['webhook-sources'] })
     },
@@ -477,21 +500,14 @@ function AddWebhookModal({
                   Presets could not be loaded. You can still create a custom source.
                 </p>
               )}
-              {!!presets.data?.length && (
-                <div className="flex flex-wrap gap-2">
-                  {presets.data.map((preset) => (
-                    <Button
-                      key={preset.id}
-                      type="button"
-                      variant="secondary"
-                      size="sm"
-                      disabled={mutation.isPending}
-                      onClick={() => mutation.mutate(preset.id)}
-                    >
-                      {preset.name}
-                    </Button>
-                  ))}
-                </div>
+              {options.main.length > 0 && (
+                <div className="flex flex-wrap gap-2">{options.main.map(presetButton)}</div>
+              )}
+              {options.additional.length > 0 && (
+                <details>
+                  <summary className="cursor-pointer py-2 text-sm font-medium">More marketplaces</summary>
+                  <div className="flex flex-wrap gap-2 pt-2">{options.additional.map(presetButton)}</div>
+                </details>
               )}
               <Input
                 label="Name"

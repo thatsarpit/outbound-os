@@ -1,3 +1,4 @@
+import { isIndiaWorkspace } from '@/lib/lead-source-options'
 import { useWorkspaceChannels } from '@/hooks/use-workspace-channels'
 import { SenderCenter } from '@/components/integrations/sender-center'
 import { Link } from 'react-router-dom'
@@ -29,6 +30,7 @@ import { cn } from '@/lib/utils'
 type Integration = {
   name: string
   detail: string
+  indiaDetail?: string
   icon: LucideIcon
   to: string
   /** Reads connected-ness from the onboarding status; omitted = no status shown. */
@@ -88,6 +90,13 @@ const GROUPS: Group[] = [
     blurb: 'Capture leads from forms, imports and external tools.',
     items: [
       {
+        name: 'CSV import',
+        detail: 'Upload a CSV from Google Sheets or another CRM and review the rows.',
+        icon: FileSpreadsheet,
+        to: '/import',
+        action: 'Import leads',
+      },
+      {
         name: CHANNELS.webchat.label,
         detail: 'Embedded chat and hosted links for customer support or sales.',
         icon: CHANNELS.webchat.icon,
@@ -95,8 +104,8 @@ const GROUPS: Group[] = [
         channel: 'webchat',
       },
       {
-        name: 'Website forms',
-        detail: 'Plain HTML, Webflow, WordPress, Framer — post a form straight in.',
+        name: 'Incoming webhooks',
+        detail: 'Receive leads from website forms, Typeform, Tally or a custom app.',
         icon: Globe,
         to: '/integrations/webhooks',
         connected: (s) => s.counts.leadSources > 0,
@@ -115,15 +124,10 @@ const GROUPS: Group[] = [
       },
       {
         name: 'Marketplaces',
-        detail: 'external marketplaces, TradeIndia, JustDial and Engyne Cloud presets.',
+        detail: 'Explore marketplace connections or configure a custom webhook.',
+        indiaDetail: 'Connect TradeIndia or JustDial with a preset for incoming leads.',
         icon: Store,
         to: '/integrations/webhooks',
-      },
-      {
-        name: 'CSV import',
-        detail: 'Bring a list from another CRM. Existing contacts are deduplicated.',
-        icon: FileSpreadsheet,
-        to: '/import',
       },
     ],
   },
@@ -338,6 +342,9 @@ function IntegrationCard({
   healthError: boolean
 }) {
   const Icon = item.icon
+  const detail = isIndiaWorkspace(status?.profile?.BUSINESS_COUNTRY)
+    ? item.indiaDetail ?? item.detail
+    : item.detail
   const channel = item.channel && health?.[item.channel]
   const configured = status && item.connected ? item.connected(status) : false
   const label = item.channel
@@ -385,7 +392,7 @@ function IntegrationCard({
         )}
       </span>
       <span className="mt-3 text-sm font-semibold text-text-primary">{item.name}</span>
-      <span className="mt-1 flex-1 text-xs leading-5 text-text-secondary">{item.detail}</span>
+      <span className="mt-1 flex-1 text-xs leading-5 text-text-secondary">{detail}</span>
       {channel && channel.total > 0 && channel.status !== 'ready' && (
         <span className="mt-2 text-[11px] leading-4 text-text-muted">
           {formatChannelHealthDetail(channel.detail)}
