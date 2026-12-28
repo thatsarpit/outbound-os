@@ -8,15 +8,23 @@ export function proof(lead, env) {
   return createHmac('sha256', secret).update(JSON.stringify(identity)).digest('hex');
 }
 
-export function oneClickHeaders(lead, fallback, env = process.env) {
-  const headers = { 'List-Unsubscribe': fallback };
-  if (!revenueEnabled(env)) return headers;
+export function isOneClickConfigured(env = process.env) {
   const origin = env.OUTBOUNDOS_UNSUBSCRIBE_ORIGIN;
-  const token = proof(lead, env);
-  if (!token || !URL.canParse(origin) || !origin.startsWith('https://') || new URL(origin).origin !== origin)
-    return headers;
+  return revenueEnabled(env) && !!env.OUTBOUNDOS_UNSUBSCRIBE_SECRET &&
+    env.OUTBOUNDOS_UNSUBSCRIBE_SECRET.length >= 32 && URL.canParse(origin) &&
+    origin.startsWith('https://') && new URL(origin).origin === origin;
+}
+
+export function oneClickUrl(lead, env = process.env) {
+  if (!isOneClickConfigured(env)) return null;
+  return env.OUTBOUNDOS_UNSUBSCRIBE_ORIGIN + '/api/public/email-opt-out/' + lead.id + '/' + proof(lead, env);
+}
+
+export function oneClickHeaders(lead, fallback, env = process.env) {
+  const link = oneClickUrl(lead, env);
+  if (!link) return { 'List-Unsubscribe': fallback };
   return {
-    'List-Unsubscribe': '<' + origin + '/api/public/email-opt-out/' + lead.id + '/' + token + '>, ' + fallback,
+    'List-Unsubscribe': '<' + link + '>, ' + fallback,
     'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
   };
 }

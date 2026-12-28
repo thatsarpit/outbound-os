@@ -1,3 +1,4 @@
+import { EmailFooterPreview } from '@/components/outreach/email-footer-preview'
 import { useOutreachChannels } from '@/hooks/use-outreach-channels'
 import { Link } from 'react-router-dom'
 /** The campaign creation modal. Extracted from campaigns.tsx. */
@@ -564,6 +565,7 @@ function CampaignForm({ onClose, onCreated, draft, channels }: CampaignModalProp
                     </dd>
                   </div>
                 </dl>
+                <EmailFooterPreview />
               </Panel>
             )}
           </div>
@@ -610,6 +612,7 @@ function CampaignForm({ onClose, onCreated, draft, channels }: CampaignModalProp
               {requiresEmail && <p className="mb-2 text-sm font-medium">{form.variantBSubject}</p>}
               <p className="whitespace-pre-wrap break-words text-sm leading-6 text-text-primary">{form.variantBTemplate}</p>
             </Panel>}
+            {requiresEmail && <EmailFooterPreview />}
             <p className="text-xs leading-5 text-text-muted">The audience preview reflects current eligibility. Populate the draft to save its recipients, then review them before sending.</p>
           </div>
         )}

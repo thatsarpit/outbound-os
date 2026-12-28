@@ -1,3 +1,4 @@
+import { footerSnapshot } from './emailPolicy.js';
 import { createHash } from 'node:crypto';
 
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -19,8 +20,13 @@ export async function campaignLaunchReview(db, campaign) {
     const { status, emailOptOut, emailStatus, ...identity } = lead;
     return [recipient, identity];
   }));
-  return { token: hash([campaign, recipients]), recipientCount: recipients.length,
-    audienceHash: campaign.emailRotation ? hash([audienceHash, campaign.emailRotation]) : audienceHash };
+  const footer = ['email', 'both'].includes(campaign.channel) && footerSnapshot();
+  const scheduled = campaign.emailRotation ? hash([audienceHash, campaign.emailRotation]) : audienceHash;
+  return {
+    token: hash(footer ? [campaign, recipients, footer] : [campaign, recipients]),
+    recipientCount: recipients.length,
+    audienceHash: footer ? hash([scheduled, footer]) : scheduled,
+  };
 }
 
 export async function requireCampaignLaunchReview(db, campaign, token) {

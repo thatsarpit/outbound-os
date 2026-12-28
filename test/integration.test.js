@@ -6720,20 +6720,67 @@ test('one-click opt-out requires the exact signed workspace, address and POST, h
     const path = new URL(headers['List-Unsubscribe'].match(/<([^>]+)>/)[1]).pathname;
     const body = headers['List-Unsubscribe-Post'];
     assert.equal(body, 'List-Unsubscribe=One-Click');
-    const post = (data = body) => fetch(new URL(path, baseUrl), { method:'POST', headers:{'X-Forwarded-For':'192.0.2.213'}, body:new URLSearchParams(data) });
-    await request('GET',path,{headers:{'X-Forwarded-For':'192.0.2.213'}});
-    assert.equal((await post('List-Unsubscribe=no')).status,400);
+    const source = { 'X-Forwarded-For': '192.0.2.213' };
+    const post = (data = body, url = path) => fetch(new URL(url, baseUrl), {
+      method: 'POST', headers: source, body: new URLSearchParams(data),
+    });
+    const get = (url = path) => request('GET', url, { headers: source });
+    const count = () => db.lead.count({ where: { id: { in: ids }, emailOptOut: true } });
+    const confirm = 'confirm=unsubscribe';
+    const page = await get();
+    assert.equal(page.status, 200);
+    assert.match(page.headers['content-type'], /^text\/html/);
+    assert.match(page.headers['cache-control'], /no-store/);
+    assert.equal(page.headers['referrer-policy'], 'no-referrer');
+    assert.match(page.headers['x-robots-tag'], /noindex/);
+    assert.match(page.headers['content-security-policy'], /form-action 'self'/);
+    assert.match(page.headers['content-security-policy'], /frame-ancestors 'none'/);
+    assert.match(page.body, /<form method="post"><button type="submit" name="confirm" value="unsubscribe">Unsubscribe/);
+    assert.ok(!page.body.includes(email) && !page.body.includes(path.split('/').at(-1)));
+    assert.equal((await request('HEAD', path, { headers: source })).status, 200);
+    assert.equal((await get(path + '?confirm=unsubscribe')).status, 200);
+    assert.equal(await count(), 0);
+    assert.equal((await post('List-Unsubscribe=no')).status, 400);
+    assert.equal((await post('confirm=cancel')).status, 400);
+    const oversized = await post('confirm=' + 'x'.repeat(1100));
+    assert.equal(oversized.status, 413);
+    assert.equal((await oversized.text()).includes(path), false);
+    assert.equal(await count(), 0);
     process.env.OUTBOUNDOS_WORKSPACE_ID = 'different';
-    assert.equal((await post()).status,404);
+    assert.equal((await post()).status, 404);
+    assert.equal((await post(confirm)).status, 404);
+    const invalid = await get();
+    assert.equal(invalid.status, 404);
+    assert.doesNotMatch(invalid.body, /<form/);
+    process.env.OUTBOUNDOS_WORKSPACE_ID = 'primary';
+    assert.equal((await get()).status, 404);
     Object.assign(process.env, env);
-    const count = () => db.lead.count({where:{id:{in:ids},emailOptOut:true}});
-    assert.equal(await count(),0);
-    assert.equal((await post()).status,204);
-    assert.equal((await post()).status,204);
-    assert.equal(await count(),2);
-    assert.equal(await db.activityLog.count({where:{type:'email_opt_out',leadId:lead.id}}),1);
-    await db.lead.update({where:{id:lead.id},data:{email:'changed@example.test'}});
-    assert.equal((await post()).status,404);
+    assert.equal(await count(), 0);
+    assert.equal((await post()).status, 204);
+    assert.equal((await post()).status, 204);
+    assert.equal(await count(), 2);
+    assert.equal(await db.activityLog.count({ where: { type: 'email_opt_out', leadId: lead.id } }), 1);
+    await db.lead.update({ where: { id: lead.id }, data: { email: 'changed@example.test' } });
+    assert.equal((await post()).status, 404);
+    assert.equal((await get()).status, 404);
+    assert.equal((await post(confirm)).status, 404);
+
+    const recipient = await db.lead.create({ data: {
+      name: 'Confirmation fixture', mobile: 'click-fixture-browser', email: 'reader@example.test',
+    } });
+    ids.push(recipient.id);
+    const signed = oneClickHeaders(recipient, '<mailto:hello@example.test>');
+    const browserPath = new URL(signed['List-Unsubscribe'].match(/<([^>]+)>/)[1]).pathname;
+    const success = await post(confirm, browserPath);
+    assert.equal(success.status, 200);
+    assert.match(success.headers.get('cache-control'), /no-store/);
+    const html = await success.text();
+    assert.match(html, /You’re unsubscribed/);
+    assert.doesNotMatch(html, /<form|reader@example/);
+    assert.equal(await count(), 3);
+    assert.equal((await post(confirm, browserPath)).status, 200);
+    assert.equal((await post(body, browserPath)).status, 204);
+    assert.equal(await db.activityLog.count({ where: { type: 'email_opt_out', leadId: recipient.id } }), 1);
   } finally {
     for (const [key, value] of Object.entries(prior)) {
       if (value === undefined) delete process.env[key];
@@ -6775,7 +6822,13 @@ test('sender warmup is admin-only and campaign preflight observes consent, verif
       assert.deepEqual((await report()).body, { available: false });
       assert.equal((await save(settings)).status, 404);
       assert.deepEqual((await preflight()).body, { enabled: false, issues: [] });
+      const footer = headers => request('GET', '/api/email/outreach-footer', { headers });
+      assert.deepEqual((await footer(admin)).body, { automatic: false, postal: null, oneClick: false, manualLink: false });
       process.env.OUTBOUNDOS_WORKSPACE_ID = 'sales';
+      assert.equal((await footer(agent)).status, 403);
+      const preview = await footer(manager);
+      assert.match(preview.headers['cache-control'], /no-store/);
+      assert.deepEqual(preview.body, { automatic: true, postal, oneClick: false, manualLink: true });
       assert.equal((await report(manager)).status, 403);
       assert.equal((await save(settings, manager)).status, 403);
       assert.equal((await preflight(agent)).status, 403);
@@ -6947,13 +7000,27 @@ test('email-only delivery routes bind the reviewer and submit the approved email
       await worker.tick();
       await worker.tick();
       assert.equal(submitted.length,1);
-      assert.equal(submitted[0].text,review.recipients[0].steps[0].body);
+      const signed = submitted[0].headers['List-Unsubscribe'].match(/^<([^>]+)>/)[1];
+      assert.ok(signed.startsWith('https://example.test/api/public/email-opt-out/' + leadId + '/'));
+      assert.equal(submitted[0].text,review.recipients[0].steps[0].body.replace('{{ unsubscribe }}', signed));
+      assert.ok(!JSON.stringify(review).includes(signed));
       assert.equal(submitted[0].subject,review.recipients[0].steps[0].subject);
       assert.equal(submitted[0].headers['List-Unsubscribe-Post'],'List-Unsubscribe=One-Click');
       assert.equal((await worker.list(draft.id)).entries[0].status,'completed');
       assert.equal(await db.message.count({where:{leadId,status:'sent'}}),1);
+      assert.ok(submitted[0].html.includes(signed));
+      const optOut = await fetch(new URL(new URL(signed).pathname, baseUrl), {
+        method: 'POST', headers: { 'X-Forwarded-For': '192.0.2.219' },
+        body: new URLSearchParams(submitted[0].headers['List-Unsubscribe-Post']),
+      });
+      assert.equal(optOut.status,204);
+      assert.equal((await db.lead.findUniqueOrThrow({where:{id:leadId}})).emailOptOut,true);
+      await assert.rejects(email.sendEmail({leadId,accountId:sender.id,subject:'Suppression check',body:'Test'}),
+        /opted out or is blocked/);
+      assert.equal(submitted.length,1);
     } finally {
       process.env = original;
+      await db.activityLog.deleteMany({where:{type:'email_opt_out',leadId}});
       await db.message.deleteMany({where:{leadId}});
       await db.lead.update({where:{id:leadId},data:{assignedEmailAccountId:null}});
       await db.emailAccount.delete({where:{id:sender.id}});

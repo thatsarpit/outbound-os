@@ -145,7 +145,7 @@ function render(draft, lead, at, config, templates) {
         subject: normalizeEmailSubject(subject, { lead }),
         dueAt: step.dueAt,
         destination: lead.email,
-        body: [step.body, config.postal, 'Unsubscribe · ' + config.link].join('\n\n'),
+        body: [step.body, config.postal, 'Unsubscribe · ' + (config.oneClickOrigin ? '{{ unsubscribe }}' : config.link)].join('\n\n'),
       };
     }
     const details = templateRecipient(templates[index], lead);

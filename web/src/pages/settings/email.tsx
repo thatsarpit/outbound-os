@@ -1,3 +1,4 @@
+import { EmailFooterPreview } from '@/components/outreach/email-footer-preview'
 import { AlertTriangle, Loader2, Mail, Shield, CheckCircle2, Clock, Power } from 'lucide-react'
 import { SettingsPanel } from '@/components/settings/settings-panel'
 import { ActionButton } from '@/components/settings/settings-action-button'
@@ -308,6 +309,9 @@ export default function EmailSettingsPage() {
             onChange={(v) => setEmailAccountForm({ ...emailAccountForm, signature: v })}
             rows={4}
           />
+          {!loading && !isError && !emailDisabled && selectedEmailAccount.enabled && (
+            <EmailFooterPreview />
+          )}
         </SettingsPanel>
       )}
     </div>
