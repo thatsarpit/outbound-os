@@ -1,8 +1,12 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useClerk, useSession } from '@clerk/react'
 import { Button } from '@/components/ui/button'
-import { appRoleFromOrgRole } from '@/lib/clerk-role'
-import { workspaceHome } from '@/lib/workspace-path'
+import { workspaceHome, workspaceId } from '@/lib/workspace-path'
+import {
+  resolveEligibleWorkspaces,
+  resolveWorkspaceChooserAction,
+  type OrganizationMembershipSummary,
+} from '@/lib/workspace-sign-in'
 import { type SignInWorkspace } from '@/lib/auth-config'
 
 export const workspaceSignInPath = '/session-tasks/choose-organization'
@@ -15,9 +19,11 @@ export function WorkspaceSignIn({ workspaces }: { workspaces: SignInWorkspace[] 
   const [choices, setChoices] = useState<SignInWorkspace[]>()
   const [error, setError] = useState(false)
   const [opening, setOpening] = useState(false)
+  const openingRef = useRef(false)
 
   const openWorkspace = useCallback(async (workspace: SignInWorkspace) => {
     if (!currentSession) return
+    openingRef.current = true
     setOpening(true)
     setError(false)
     try {
@@ -30,48 +36,68 @@ export function WorkspaceSignIn({ workspaces }: { workspaces: SignInWorkspace[] 
         },
       })
     } catch {
+      openingRef.current = false
       setError(true)
       setOpening(false)
     }
   }, [clerk, currentSession])
 
   useEffect(() => {
-    if (!isLoaded) return
-    if (!currentSession) {
+    const mobile = window.matchMedia('(max-width: 1023px)').matches
+    const activeOrganizationId =
+      currentSession?.lastActiveOrganizationId ?? clerk.organization?.id ?? null
+    const decision = resolveWorkspaceChooserAction({
+      isLoaded,
+      hasSession: Boolean(currentSession),
+      hasUser: Boolean(user),
+      sessionStatus: currentSession?.status,
+      currentTaskKey: currentSession?.currentTask?.key,
+      activeOrganizationId,
+      workspaces,
+      fallbackWorkspaceId: workspaceId,
+      mobile,
+      opening: openingRef.current,
+    })
+
+    if (decision.action === 'wait') return
+    if (decision.action === 'redirect_login') {
       window.location.replace('/login')
       return
     }
-    if (currentSession.status === 'active') {
-      window.location.replace('/')
+    if (decision.action === 'redirect_workspace') {
+      window.location.replace(decision.destination)
       return
     }
-    if (!user || currentSession.currentTask?.key !== 'choose-organization') {
+    if (decision.action === 'error') {
       setError(true)
       return
     }
+
     let cancelled = false
     void (async () => {
       try {
-        const eligible = new Set<string>()
+        const memberships: OrganizationMembershipSummary[] = []
         let page = 1
         while (true) {
-          const { data, total_count } = await user.getOrganizationMemberships({ pageSize: 100, initialPage: page })
-          for (const membership of data) {
-            if (appRoleFromOrgRole(membership.role)) eligible.add(membership.organization.id)
-          }
+          const { data, total_count } = await user!.getOrganizationMemberships({ pageSize: 100, initialPage: page })
+          memberships.push(...data)
           if (!data.length || page * 100 >= total_count) break
           page++
         }
-        const available = workspaces.filter(workspace => eligible.has(workspace.organizationId))
+        const available = resolveEligibleWorkspaces(workspaces, memberships)
         if (cancelled) return
         setChoices(available)
         if (available.length === 1) await openWorkspace(available[0])
       } catch {
-        if (!cancelled) { setError(true); setOpening(false) }
+        if (!cancelled) {
+          openingRef.current = false
+          setError(true)
+          setOpening(false)
+        }
       }
     })()
     return () => { cancelled = true }
-  }, [currentSession, isLoaded, openWorkspace, user, workspaces])
+  }, [clerk.organization?.id, currentSession, isLoaded, openWorkspace, user, workspaces])
 
   return (
     <main className="grid min-h-dvh place-items-center bg-background p-6 text-text-primary">

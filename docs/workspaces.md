@@ -83,8 +83,10 @@ this to hosted customers.
 ## Outbound email in a secondary workspace
 
 On the private runtime only, set WORKSPACE_EMAIL_SETUP=true and configure
-a unique, securely backed up LEAD_SYNC_ENCRYPTION_KEY (32 or more random
-characters). Preserve an existing encryption key. Changing it without
+a unique, securely backed up BREVO_CREDENTIAL_KEY for Brevo discovery, or
+LEAD_SYNC_ENCRYPTION_KEY for general email setup (32 or more random characters).
+A dedicated Brevo key leaves existing channel keys unchanged. SMTP setup still
+requires LEAD_SYNC_ENCRYPTION_KEY. Preserve an existing encryption key. Changing it without
 re-encrypting saved credentials makes those accounts unreadable. Restart
 the private service. Leave the primary configuration unchanged.
 

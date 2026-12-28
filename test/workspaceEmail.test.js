@@ -81,6 +81,12 @@ test('secondary email discovery, import and self-test stay within the selected r
   env.WORKSPACE_EMAIL_SETUP = 'false';
   assert.equal((await post(route, { key })).status, 503);
   env.WORKSPACE_EMAIL_SETUP = 'true';
+  env.BREVO_CREDENTIAL_KEY = 'too-short';
+  assert.equal((await post(route, { key })).status, 503);
+  env.BREVO_CREDENTIAL_KEY = process.env.LEAD_SYNC_ENCRYPTION_KEY;
+  delete env.LEAD_SYNC_ENCRYPTION_KEY;
+  process.env.BREVO_CREDENTIAL_KEY = env.BREVO_CREDENTIAL_KEY;
+  delete process.env.LEAD_SYNC_ENCRYPTION_KEY;
   assert.ok(!(await (await post(route, { key: 'invalid-key' })).text()).includes('invalid-key'));
   const preview = await (await post(route, { key })).json();
   assert.equal(preview.senders.length, 4);

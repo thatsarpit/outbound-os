@@ -48,8 +48,7 @@ messages; your CRM database and backups stay under your control.
 | Standalone self-hosted install | Open the address printed by the [Docker installer](https://outboundos.space/docs/install) and use the built-in account. Operators can also configure their own Clerk instance. |
 | Self-hosted install paired with Outbound OS hosted sign-in | Operator-managed pilot. The hosted dashboard handles sign-in and workspace selection while CRM records stay on the paired installation. Contact [setup support](https://outboundos.space/managed-hosting) to discuss a pilot. |
 
-The source version is v0.6.11. See [VERSION](VERSION) and the matching
-[Git tag](https://github.com/thatsarpit/outbound-os/tags). Hosted builds can run ahead of tagged source.
+The source version is v0.6.13. See [VERSION](VERSION) and [published tags](https://github.com/thatsarpit/outbound-os/tags). Hosted builds can run ahead of tagged source.
 
 **Why it exists.** It was built to run a real export sales desk: enquiries
 from external marketplaces and the web at all hours, buyers in dozens of time zones, and

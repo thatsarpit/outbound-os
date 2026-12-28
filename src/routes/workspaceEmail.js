@@ -12,7 +12,7 @@ export function workspaceEmail({ env, guard, service, db, userById, paused, chec
     if (!req.user?.id || req.user.orgId !== env.CLERK_ORGANIZATION_ID || req.user.id === 'mcp-service') {
       return res.sendStatus(403);
     }
-    if (env.WORKSPACE_EMAIL_SETUP !== 'true' || (env.LEAD_SYNC_ENCRYPTION_KEY?.trim().length || 0) < 32) {
+    if (env.WORKSPACE_EMAIL_SETUP !== 'true' || ((env.BREVO_CREDENTIAL_KEY || env.LEAD_SYNC_ENCRYPTION_KEY)?.trim().length || 0) < 32) {
       return res.status(503).json({ error: 'Ask your operator to enable email setup and configure a workspace encryption key.' });
     }
     next();
