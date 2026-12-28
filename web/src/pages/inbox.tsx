@@ -12,7 +12,7 @@ import {
   type ReactNode,
 } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { inboxApi } from '@/api/endpoints/inbox'
 import { EMAIL_TEMPLATE_LIST_QUERY_KEY, templatesApi } from '@/api/endpoints/templates'
 import type { ConversationChannel, InboxChannel, InboxThreadState, InboxThreadSummary, MediaFile } from '@/api/types'
@@ -30,7 +30,8 @@ import {
   scheduledEmailRequest,
 } from '@/lib/email-compose'
 import { saveDraft, loadDraft, clearDraft, clearSubmittedDraft } from '@/lib/email-drafts'
-import { ROLE_EXPERIENCE } from '@/lib/role-shell'
+import { useOutreachChannels } from '@/hooks/use-outreach-channels'
+import { pickReply, replyChannels } from '@/lib/outreach-channels'
 import { cn } from '@/lib/utils'
 import { CHANNELS, CHANNEL_ORDER, CONVERSATION_CHANNELS } from '@/lib/channels'
 import { useOnlineStatus } from '@/hooks/use-online-status'
@@ -88,13 +89,17 @@ function InboxInner() {
   const { user, dashboardScope } = useAuthStore()
   const privateSales = usePrivateSalesAgent()
   const role = user?.role || 'viewer'
-  const experience = ROLE_EXPERIENCE[role]
+  const { connected, health: channelHealth, isEnabled, campaigns } = useOutreachChannels()
+  const hasCapability = useAuthStore(state => state.hasCapability)
+  const filters = CONVERSATION_CHANNELS.filter(id => id === 'webchat'
+    ? channelHealth?.webchat?.status === 'ready' : connected.includes(id))
   const [searchParams, setSearchParams] = useSearchParams()
 
   const [page, setPage] = useState(1)
   const [searchQuery, setSearchQuery] = useState('')
   const deferredSearchQuery = useDeferredValue(searchQuery.trim())
-  const [channelFilter, setChannelFilter] = useState<'all' | ConversationChannel>('all')
+  const [requestedFilter, setChannelFilter] = useState<'all' | ConversationChannel>('all')
+  const channelFilter = requestedFilter !== 'all' && filters.includes(requestedFilter) ? requestedFilter : 'all'
   const [threadStateFilter, setThreadStateFilter] = useState<InboxThreadState>('needs_reply')
   const [assignment, setAssignment] = useState('all')
   const [showContext, setShowContext] = useState(false)
@@ -158,16 +163,6 @@ function InboxInner() {
   const setSenderAccountId = (accountId: number | null) =>
     updateRoute({ accountId: accountId ? String(accountId) : null })
 
-  const { data: channelHealth } = useQuery({
-    queryKey: ['inbox-channel-health'],
-    queryFn: async () => {
-      const health = await inboxApi.channelHealth()
-      if (!health) throw new Error('Channel health returned no data')
-      return health
-    },
-    refetchInterval: 30_000,
-  })
-
   const {
     data: threadListData,
     isLoading: threadsLoading,
@@ -213,12 +208,15 @@ function InboxInner() {
     refetchInterval: 10_000,
   })
 
-  const latestChannel = activeThread?.channel
+  const latestChannel = activeThread?.messages.length ? activeThread.channel : undefined
   const lastExternalChannel = activeThread?.messages.slice().reverse()
     .map(message => message.channel).find(channel => channel !== 'webchat')
-  const composerChannel: InboxChannel = routedChannel ?? (latestChannel === 'webchat'
-    ? lastExternalChannel ?? (activeThread?.leadEmail ? 'email' : 'whatsapp')
-    : latestChannel ?? 'whatsapp')
+  const replyOptions = replyChannels(connected, {
+    email: activeThread?.leadEmail, mobile: activeThread?.leadMobile,
+    waUserId: activeThread?.waUserId, telegramPeer: activeThread?.leadTelegramPeer,
+  })
+  const composerChannel = pickReply(replyOptions, routedChannel ?? (latestChannel === 'webchat'
+    ? lastExternalChannel : latestChannel))
   const browserChatSelected = Boolean(activeThread?.browserChatEnabled && (
     searchParams.get('browserChat') === '1' || requestedChannel === 'webchat' ||
     (!routedChannel && (latestChannel === 'webchat' || activeThread.source === 'browser_chat_widget'))
@@ -246,7 +244,7 @@ function InboxInner() {
   const currentDraftContext = useRef(draftContext)
   currentDraftContext.current = draftContext
   useEffect(() => {
-    if (!activeThread || activeThread.leadId !== selectedLeadId || hydratedContext === draftContext)
+    if (!composerChannel || !activeThread || activeThread.leadId !== selectedLeadId || hydratedContext === draftContext)
       return
     const draft = loadDraft(dashboardScope, activeThread.leadId, composerChannel, draftAccountId)
     setReplyText(draft?.plainBody ?? '')
@@ -273,7 +271,7 @@ function InboxInner() {
   // Hydration and persistence share a context guard; channel/sender switches
   // cannot write the old editor's contents into the new identity's draft.
   useEffect(() => {
-    if (!selectedLeadId || hydratedContext !== draftContext) return
+    if (!composerChannel || !selectedLeadId || hydratedContext !== draftContext) return
     saveDraft(dashboardScope, selectedLeadId, {
       subject: composerSubject,
       htmlBody,
@@ -320,7 +318,7 @@ function InboxInner() {
                 : channelHealth?.telegram?.status === 'ready'
                   ? null
                   : 'No connected Telegram account is available.'
-              : !activeThread.leadMobile
+              : !activeThread.leadMobile && !(composerChannel === 'whatsapp' && activeThread.waUserId)
                 ? `This lead does not have a mobile number for ${composerChannel === 'imessage' ? 'iMessage' : 'WhatsApp'}.`
                 : null
 
@@ -329,6 +327,7 @@ function InboxInner() {
     retry: false,
     mutationFn: async (quotedMessageId?: number) => {
       if (!selectedLeadId) throw new Error('No lead selected')
+      if (!composerChannel || hydratedContext !== draftContext) throw new Error('Select a connected channel first.')
       if (replyDisabledReason) throw new Error(replyDisabledReason)
       const submitted = loadDraft(dashboardScope, selectedLeadId, composerChannel, draftAccountId)
       const fingerprint = JSON.stringify([
@@ -427,6 +426,7 @@ function InboxInner() {
     retry: false,
     mutationFn: async (templateId: number) => {
       if (!selectedLeadId) throw new Error('No lead selected')
+      if (!composerChannel || hydratedContext !== draftContext) throw new Error('Select a connected channel first.')
       return templatesApi.render(templateId, {
         leadId: selectedLeadId,
         context: {
@@ -490,6 +490,7 @@ function InboxInner() {
   const resolveThreadMutation = useMutation({
     mutationFn: () => {
       if (!selectedLeadId) throw new Error('No lead selected')
+      if (!composerChannel || hydratedContext !== draftContext) throw new Error('Select a connected channel first.')
       return inboxApi.resolveThread(selectedLeadId)
     },
     onSuccess: () => {
@@ -502,6 +503,7 @@ function InboxInner() {
   const reopenThreadMutation = useMutation({
     mutationFn: () => {
       if (!selectedLeadId) throw new Error('No lead selected')
+      if (!composerChannel || hydratedContext !== draftContext) throw new Error('Select a connected channel first.')
       return inboxApi.reopenThread(selectedLeadId)
     },
     onSuccess: () => {
@@ -514,6 +516,7 @@ function InboxInner() {
   const assignSelfMutation = useMutation({
     mutationFn: () => {
       if (!selectedLeadId) throw new Error('No lead selected')
+      if (!composerChannel || hydratedContext !== draftContext) throw new Error('Select a connected channel first.')
       return inboxApi.assignSelf(selectedLeadId)
     },
     onSuccess: () => {
@@ -524,7 +527,7 @@ function InboxInner() {
   })
 
   const persistCurrentDraft = () => {
-    if (!selectedLeadId || hydratedContext !== draftContext) return
+    if (!composerChannel || !selectedLeadId || hydratedContext !== draftContext) return
     if (!replyText.trim()) {
       clearDraft(dashboardScope, selectedLeadId, composerChannel, senderAccountId)
       return
@@ -589,6 +592,7 @@ function InboxInner() {
     retry: false,
     mutationFn: async (scheduledAt: string) => {
       if (!selectedLeadId) throw new Error('No lead selected')
+      if (!composerChannel || hydratedContext !== draftContext) throw new Error('Select a connected channel first.')
       const messageBody = replyText.trim()
       if (!messageBody) throw new Error('Reply cannot be empty')
       if (replyDisabledReason) throw new Error(replyDisabledReason)
@@ -642,9 +646,9 @@ function InboxInner() {
   return (
     <div className="animate-fade-in space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <div className="min-w-0 flex-1 basis-64"><ChannelHealthStrip health={channelHealth} /></div>
+        <div className="min-w-0 flex-1 basis-64"><ChannelHealthStrip channels={filters} health={channelHealth} /></div>
         {privateSales && <ClaimableInbounds onClaim={leadId => updateRoute({ leadId: String(leadId), channel: null, browserChat: null, accountId: null, templateId: null, threadKey: null })} />}
-        <OtherEmail />
+        {isEnabled('email') && <OtherEmail />}
       </div>
       <div className="flex min-h-[calc(100vh-11rem)] flex-col gap-4 lg:h-[calc(100dvh-9.5rem)] lg:flex-row">
         <div className="glass flex w-full shrink-0 flex-col overflow-hidden rounded-lg border border-border lg:w-80 xl:w-[22rem] lg:min-h-0">
@@ -656,7 +660,7 @@ function InboxInner() {
                   <span className="tabular-nums">{threadListData?.needsReply ?? 0}</span> need reply
                 </p>
               </div>
-              {!privateSales && role !== 'viewer' && <Button
+              {!privateSales && role !== 'viewer' && connected.includes('email') && <Button
                 size="sm"
                 onClick={() => setShowCompose(true)}
                 leftIcon={<PenSquare className="h-3.5 w-3.5" />}
@@ -710,7 +714,7 @@ function InboxInner() {
               >
                 All
               </button>
-              {CONVERSATION_CHANNELS.map((id) => {
+              {filters.map((id) => {
                 const meta = CHANNELS[id]
                 const Icon = meta.icon
                 const active = channelFilter === id
@@ -859,18 +863,14 @@ function InboxInner() {
                   Select a conversation
                 </p>
                 <p className="mt-2 max-w-md text-sm leading-6 text-text-secondary">
-                  Pick a lead to review WhatsApp, email, iMessage, and Telegram history, draft a
-                  response, and send from the dashboard.
+                  Open a lead to review the conversation and draft a response.
                 </p>
-                <div className="mt-5 flex max-w-md flex-wrap justify-center gap-2">
-                  {experience.focusAreas.slice(0, 4).map((item) => (
-                    <span
-                      key={item}
-                      className="rounded-full border border-border bg-surface-raised px-3 py-1.5 text-xs text-text-secondary"
-                    >
-                      {item}
-                    </span>
-                  ))}
+                <div className="mt-5 flex max-w-md flex-wrap justify-center gap-3 text-sm text-accent">
+                  {hasCapability('page.import') && <Link to="/import">Import leads</Link>}
+                  {isEnabled('email') && !connected.includes('email') && hasCapability('page.integrations') &&
+                    <Link to="/integrations/email">Connect email</Link>}
+                  {!!campaigns.length && hasCapability('page.campaigns') &&
+                    <Link to="/campaigns?create=1">Create campaign</Link>}
                 </div>
               </div>
             ) : (
@@ -895,7 +895,7 @@ function InboxInner() {
                     setReplyText={setReplyText}
                     htmlBody={htmlBody}
                     setHtmlBody={setHtmlBody}
-                    composerChannel={composerChannel}
+                    composerChannel={composerChannel} replyOptions={replyOptions}
                     browserChatSelected={browserChatSelected}
                     openBrowserChat={openBrowserChat}
                     setComposerChannel={setComposerChannel}
@@ -974,7 +974,7 @@ function InboxInner() {
               setReplyText={setReplyText}
               htmlBody={htmlBody}
               setHtmlBody={setHtmlBody}
-              composerChannel={composerChannel}
+              composerChannel={composerChannel} replyOptions={replyOptions}
               browserChatSelected={browserChatSelected}
               openBrowserChat={openBrowserChat}
               setComposerChannel={setComposerChannel}
@@ -1017,7 +1017,7 @@ function InboxInner() {
         )}
       </div>
 
-      {showCompose && (
+      {showCompose && connected.includes('email') && (
         <ComposeEmailDrawer
           onClose={() => setShowCompose(false)}
           onScheduled={(leadId) =>

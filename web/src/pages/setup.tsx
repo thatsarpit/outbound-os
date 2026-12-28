@@ -1,7 +1,9 @@
+import { useWorkspaceChannels } from '@/hooks/use-workspace-channels'
 import { CampaignProgress, useCampaignProgress } from '@/components/onboarding/campaign-progress'
-import { workspaceBase } from '@/lib/workspace-path'
+import { regionalDefaults, regionalOptions, regions } from '@/lib/workspace-region'
+import { ChannelChoices } from '@/pages/settings/channels'
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   ArrowLeft,
@@ -11,16 +13,13 @@ import {
   Copy,
   FileSpreadsheet,
   Globe,
-  Mail,
-  MessageCircle,
-  MessageSquare,
   Plug,
   Send,
   Users,
   Webhook,
 } from 'lucide-react'
 import { ApiClientError } from '@/api/client'
-import { inboxApi } from '@/api/endpoints/inbox'
+
 import {
   onboardingApi,
   onboardingStatusQuery,
@@ -51,6 +50,13 @@ const visibleSteps = STEPS
 const OVERVIEW = '/overview?view=desktop'
 
 export default function SetupPage() {
+  const navigate = useNavigate()
+  const cache = useQueryClient()
+  const leave = useMutation({
+    mutationFn: () => onboardingApi.dismiss(true),
+    onSuccess: () => cache.invalidateQueries({ queryKey: onboardingStatusQuery.queryKey }),
+    onSettled: () => navigate(OVERVIEW, { replace: true }),
+  })
   const [params, setParams] = useSearchParams()
   const heading = useRef<HTMLHeadingElement>(null)
   const moveFocus = useRef(false)
@@ -68,8 +74,8 @@ export default function SetupPage() {
   const evidence = checks.isError ? null : checks.data
   const doneByStep: Record<StepId, boolean> = {
     business: Boolean(status?.steps.profile),
-    channels: Boolean(evidence?.email || evidence?.whatsapp),
-    sources: Boolean(evidence?.leads),
+    channels: Boolean(status?.steps.channel),
+    sources: Boolean(status?.steps.leadSource),
     campaign: Boolean(evidence?.campaign?.reviewedAt),
     team: Boolean(status?.steps.team),
   }
@@ -80,7 +86,8 @@ export default function SetupPage() {
   const step = visibleSteps[stepIndex]
 
   useEffect(() => {
-    if (status && !checks.isPending && requested < 0) setParams({ step: step.id }, { replace: true })
+    if (status && !checks.isPending && requested < 0)
+      setParams({ step: step.id }, { replace: true })
   }, [status, checks.isPending, requested, step.id, setParams])
 
   useEffect(() => {
@@ -118,8 +125,8 @@ export default function SetupPage() {
                 }[step.id]}
           </h1>
         </div>
-        <Button asChild variant="ghost" size="sm">
-          <Link to={OVERVIEW}>Leave setup</Link>
+        <Button variant="ghost" size="sm" disabled={leave.isPending} onClick={() => leave.mutate()}>
+          Leave setup
         </Button>
       </header>
 
@@ -176,11 +183,7 @@ export default function SetupPage() {
           <section className="min-w-0 rounded-lg border border-border bg-surface p-5 sm:p-6">
             {step.id === 'business' && <BusinessStep onDone={() => goTo(stepIndex + 1)} />}
             {step.id === 'channels' && (
-              <ChannelsStep
-                channels={status.channels}
-                onBack={() => goTo(stepIndex - 1)}
-                onNext={() => goTo(stepIndex + 1)}
-              />
+              <ChannelsStep onBack={() => goTo(stepIndex - 1)} onNext={() => goTo(stepIndex + 1)} />
             )}
             {step.id === 'sources' && (
               <SourcesStep
@@ -191,16 +194,28 @@ export default function SetupPage() {
             )}
             {step.id === 'campaign' && (
               <div className="grid gap-5">
-                <CampaignProgress query={checks} dismissed={status.dismissed} profile={status.steps.profile} />
+                <CampaignProgress
+                  query={checks}
+                  dismissed={status.dismissed}
+                  profile={status.steps.profile}
+                />
                 <StepFooter>
-                  <Button variant="ghost" onClick={() => goTo(stepIndex - 1)}>Back</Button>
+                  <Button variant="ghost" onClick={() => goTo(stepIndex - 1)}>
+                    Back
+                  </Button>
                   <Button onClick={() => goTo(stepIndex + 1)}>Team options</Button>
                 </StepFooter>
               </div>
             )}
             {step.id === 'team' && (
               <TeamStep
-                complete={doneByStep.business && doneByStep.channels && doneByStep.sources && doneByStep.campaign && !isError}
+                complete={
+                  doneByStep.business &&
+                  doneByStep.channels &&
+                  doneByStep.sources &&
+                  doneByStep.campaign &&
+                  !isError
+                }
                 checking={isFetching}
                 onBack={() => goTo(stepIndex - 1)}
               />
@@ -219,15 +234,6 @@ function browserTimezone(): string {
     return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
   } catch {
     return 'UTC'
-  }
-}
-
-function allTimezones(): string[] {
-  const intl = Intl as unknown as { supportedValuesOf?: (key: string) => string[] }
-  try {
-    return [...new Set(['UTC', ...(intl.supportedValuesOf?.('timeZone') ?? [browserTimezone()])])]
-  } catch {
-    return [...new Set(['UTC', browserTimezone()])]
   }
 }
 
@@ -273,13 +279,15 @@ function BusinessStep({ onDone }: { onDone: () => void }) {
 }
 
 function BusinessForm({ saved, onDone }: { saved: WorkspaceProfile; onDone: () => void }) {
+  const channels = useWorkspaceChannels()
   const queryClient = useQueryClient()
   // Keep typed values when a background refresh replaces the saved profile.
   const contactDetails = useRef<HTMLDetailsElement>(null)
   const [edits, setEdits] = useState<WorkspaceProfile>({})
   const [errors, setErrors] = useState<Record<string, string>>({})
-  const timezones = useMemo(allTimezones, [])
+  const timezones = useMemo(() => regionalOptions('BUSINESS_TIMEZONE', browserTimezone()), [])
   const form = {
+    BUSINESS_COUNTRY: saved.BUSINESS_COUNTRY || '',
     BUSINESS_NAME: saved.BUSINESS_NAME || '',
     AI_PERSONA_NAME: saved.AI_PERSONA_NAME || '',
     BUSINESS_WEBSITE: saved.BUSINESS_WEBSITE || '',
@@ -356,8 +364,36 @@ function BusinessForm({ saved, onDone }: { saved: WorkspaceProfile; onDone: () =
           value={form.AI_PERSONA_NAME}
           onChange={(e) => set('AI_PERSONA_NAME')(e.target.value)}
           error={errors.AI_PERSONA_NAME}
-          description="Used in introductions when a WhatsApp account has no sender name."
+          description="Used for introductions when a sender has no display name."
         />
+        <label className="flex flex-col gap-1.5">
+          <span className="text-xs font-medium text-text-secondary">Country</span>
+          <input
+            className={selectClass}
+            list="setup-countries"
+            value={form.BUSINESS_COUNTRY}
+            onChange={(e) => set('BUSINESS_COUNTRY')(e.target.value)}
+          />
+        </label>
+        <div>
+          <datalist id="setup-countries">
+            {regions.map(([name]) => (
+              <option key={name} value={name} />
+            ))}
+          </datalist>
+          {regionalDefaults(form.BUSINESS_COUNTRY) && (
+            <button
+              type="button"
+              className="text-left text-xs underline"
+              onClick={() => {
+                setEdits((current) => ({ ...current, ...regionalDefaults(form.BUSINESS_COUNTRY) }))
+                setErrors({})
+              }}
+            >
+              Use local time zone, currency and calling code
+            </button>
+          )}
+        </div>
         <label className="flex flex-col gap-1.5">
           <span className="text-[12px] font-medium text-text-secondary">Time zone</span>
           <select
@@ -382,18 +418,27 @@ function BusinessForm({ saved, onDone }: { saved: WorkspaceProfile; onDone: () =
             </span>
           )}
         </label>
-        <Input
-          label="Reporting currency"
-          description="Use a three-letter code such as USD, GBP or INR."
-          value={form.BUSINESS_CURRENCY}
-          onChange={(e) => set('BUSINESS_CURRENCY')(e.target.value.toUpperCase())}
-          error={errors.BUSINESS_CURRENCY}
-          maxLength={3}
-        />
+        <label className="flex flex-col gap-1.5">
+          <span className="text-xs font-medium text-text-secondary">Reporting currency</span>
+          <select
+            className={selectClass}
+            value={form.BUSINESS_CURRENCY}
+            onChange={(e) => set('BUSINESS_CURRENCY')(e.target.value)}
+          >
+            {regionalOptions('BUSINESS_CURRENCY', form.BUSINESS_CURRENCY).map((code) => (
+              <option key={code}>{code}</option>
+            ))}
+          </select>
+          {errors.BUSINESS_CURRENCY && (
+            <span role="alert" className="text-xs text-danger">
+              {errors.BUSINESS_CURRENCY}
+            </span>
+          )}
+        </label>
         <Input
           label="Home country calling code"
           containerClassName="sm:col-span-2"
-          description="Added to numbers typed without one. 1 = US, 44 = UK, 91 = India."
+          description="Added to numbers typed without one. 1 = Canada or US, 44 = UK, 91 = India."
           inputMode="numeric"
           placeholder="e.g. 44"
           error={errors.DEFAULT_COUNTRY_CODE}
@@ -413,15 +458,17 @@ function BusinessForm({ saved, onDone }: { saved: WorkspaceProfile; onDone: () =
               onChange={(e) => set('BUSINESS_WEBSITE')(e.target.value)}
               error={errors.BUSINESS_WEBSITE}
             />
-            <Input
-              label="Your WhatsApp number"
-              description="Leads can tap it from your emails. Include the country code."
-              inputMode="tel"
-              placeholder="e.g. 447700900123"
-              error={errors.BUSINESS_WHATSAPP_NUMBER}
-              value={form.BUSINESS_WHATSAPP_NUMBER}
-              onChange={(e) => set('BUSINESS_WHATSAPP_NUMBER')(e.target.value)}
-            />
+            {channels.configured && channels.isEnabled('whatsapp') && (
+              <Input
+                label="Your WhatsApp number"
+                description="Leads can tap it from your emails. Include the country code."
+                inputMode="tel"
+                placeholder="e.g. 447700900123"
+                error={errors.BUSINESS_WHATSAPP_NUMBER}
+                value={form.BUSINESS_WHATSAPP_NUMBER}
+                onChange={(e) => set('BUSINESS_WHATSAPP_NUMBER')(e.target.value)}
+              />
+            )}
             <Input
               label="Sign emails as"
               description="Shown in outgoing emails."
@@ -457,104 +504,17 @@ function BusinessForm({ saved, onDone }: { saved: WorkspaceProfile; onDone: () =
 
 /* ── Step 2: channels ─────────────────────────────────────────────────────── */
 
-const CHANNEL_CARDS = [
-  {
-    id: 'whatsapp' as const,
-    name: 'WhatsApp',
-    icon: MessageSquare,
-    detail: 'Connect a business number for WhatsApp templates and replies.',
-    to: '/integrations/whatsapp/configure',
-  },
-  {
-    id: 'email' as const,
-    name: 'Email',
-    icon: Mail,
-    detail: 'Connect SMTP or Brevo for sending. Set up receiving separately to see replies in Inbox.',
-    to: '/integrations/email',
-  },
-  {
-    id: 'telegram' as const,
-    name: 'Telegram',
-    icon: Send,
-    detail: 'Your own Telegram account, for one-to-one conversations.',
-    to: '/integrations/telegram',
-  },
-  {
-    id: 'imessage' as const,
-    name: 'iMessage',
-    icon: MessageCircle,
-    detail: 'Connect through a Mac running BlueBubbles.',
-    to: '/integrations/imessage',
-  },
-]
-
-function ChannelsStep({
-  channels,
-  onBack,
-  onNext,
-}: {
-  channels: OnboardingStatus['channels']
-  onBack: () => void
-  onNext: () => void
-}) {
-  const cards = workspaceBase ? CHANNEL_CARDS.filter(card => ['email', 'whatsapp'].includes(card.id)) : CHANNEL_CARDS
-  const connected = cards.filter((c) => channels[c.id]).length
-  const readiness = useQuery({
-    queryKey: ['setup-channel-readiness'],
-    queryFn: () => inboxApi.channelHealth(),
-    retry: false,
-    meta: { silent: true },
-  })
+function ChannelsStep({ onBack, onNext }: { onBack: () => void; onNext: () => void }) {
+  const [unsaved, setUnsaved] = useState(false)
   return (
     <div className="grid gap-5">
-      <p className="text-[13px] leading-5 text-text-secondary">
-        Connect email, WhatsApp or both for campaigns. Verify sending and receiving before contacting leads.
-      </p>
-      <div className="grid gap-3 sm:grid-cols-2">
-        {cards.map((card) => {
-          const Icon = card.icon
-          const isConnected = channels[card.id]
-          const health = readiness.data?.[card.id]
-          const check = card.id === 'email' && health
-            ? ('verified' in health && Number(health.verified) > 0 ? 'Sending verified' : 'Verify sending')
-            : card.id === 'whatsapp'
-              ? 'Configured'
-              : health?.status === 'ready' ? 'Connected' : 'Check connection'
-          return (
-            <div key={card.id} className="flex flex-col gap-3 rounded-md border border-border p-4">
-              <div className="flex items-center justify-between gap-2">
-                <span className="flex items-center gap-2 text-sm font-semibold text-text-primary">
-                  <Icon aria-hidden="true" className="h-4 w-4 text-text-muted" />
-                  {card.name}
-                </span>
-                {isConnected && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-surface-raised px-2 py-0.5 text-[11px] font-medium text-text-secondary">
-                    {check}
-                  </span>
-                )}
-              </div>
-              <p className="flex-1 text-[12px] leading-5 text-text-secondary">{card.detail}</p>
-              {isConnected && card.id === 'whatsapp' && (
-                <p className="text-xs text-text-muted">Verify a webhook receipt and a test message in WhatsApp settings.</p>
-              )}
-              {isConnected && card.id === 'email' && (
-                <p className="text-xs text-text-muted">Check the last successful receive test in Email settings.</p>
-              )}
-              <Button asChild variant={isConnected ? 'secondary' : 'primary'} size="sm">
-                <Link to={`${card.to}?setup=channels`}>
-                  {isConnected ? `Manage ${card.name}` : `Connect ${card.name}`}
-                </Link>
-              </Button>
-            </div>
-          )
-        })}
-      </div>
+      <ChannelChoices setup onEdit={setUnsaved} />
       <StepFooter>
         <Button variant="ghost" onClick={onBack} leftIcon={<ArrowLeft className="h-4 w-4" />}>
           Back
         </Button>
-        <Button onClick={onNext} rightIcon={<ArrowRight className="h-4 w-4" />}>
-          {connected > 0 ? 'Continue' : 'Skip for now'}
+        <Button disabled={unsaved} onClick={onNext} rightIcon={<ArrowRight className="h-4 w-4" />}>
+          Continue
         </Button>
       </StepFooter>
     </div>
@@ -634,10 +594,14 @@ function SourcesStep({
   return (
     <div className="grid gap-5">
       <p className="text-[13px] leading-5 text-text-secondary">
-        Import opted-in contacts from a CSV or create a source for incoming leads. Run a mapping test before enabling live intake.
+        Import opted-in contacts from a CSV or create a source for incoming leads. Run a mapping
+        test before enabling live intake.
       </p>
       {counts.leads === 0 && (
-        <p className="text-sm text-text-secondary">No leads yet. Testing a mapping creates no contacts. Import a spreadsheet or wait for your first submission.</p>
+        <p className="text-sm text-text-secondary">
+          No leads yet. Testing a mapping creates no contacts. Import a spreadsheet or wait for your
+          first submission.
+        </p>
       )}
       {(counts.leadSources > 0 || counts.leads > 0) && (
         <p className="text-sm text-text-secondary">
@@ -657,6 +621,30 @@ function SourcesStep({
         <CreatedSource created={created} onAnother={() => setCreated(null)} />
       ) : (
         <div className="grid gap-3 sm:grid-cols-2">
+          <Link
+            to="/import?setup=sources"
+            className="flex flex-col gap-1.5 rounded-md border border-border p-4 transition-colors hover:border-border-strong hover:bg-surface-raised"
+          >
+            <span className="flex items-center gap-2 text-sm font-semibold text-text-primary">
+              <FileSpreadsheet aria-hidden="true" className="h-4 w-4 text-text-muted" />
+              Import a spreadsheet
+            </span>
+            <span className="text-[12px] leading-5 text-text-secondary">
+              Upload a CSV and review imported, skipped and invalid rows.
+            </span>
+          </Link>
+          <Link
+            to="/integrations/sheets?setup=sources"
+            className="flex flex-col gap-1.5 rounded-md border border-border p-4 hover:bg-surface-raised"
+          >
+            <span className="flex items-center gap-2 text-sm font-semibold">
+              <FileSpreadsheet aria-hidden className="size-4" />
+              Google Sheets
+            </span>
+            <span className="text-xs text-text-secondary">
+              Connect your spreadsheet and check which fields to sync.
+            </span>
+          </Link>
           {SOURCE_CARDS.map((card) => {
             const Icon = card.icon
             return (
@@ -675,18 +663,6 @@ function SourcesStep({
               </button>
             )
           })}
-          <Link
-            to="/import?setup=sources"
-            className="flex flex-col gap-1.5 rounded-md border border-border p-4 transition-colors hover:border-border-strong hover:bg-surface-raised"
-          >
-            <span className="flex items-center gap-2 text-sm font-semibold text-text-primary">
-              <FileSpreadsheet aria-hidden="true" className="h-4 w-4 text-text-muted" />
-              Import a spreadsheet
-            </span>
-            <span className="text-[12px] leading-5 text-text-secondary">
-              Upload a CSV and review imported, skipped and invalid rows.
-            </span>
-          </Link>
         </div>
       )}
 
@@ -723,14 +699,27 @@ function CreatedSource({
   created: { card: (typeof SOURCE_CARDS)[number]; source: CreatedLeadSource }
   onAnother: () => void
 }) {
-  const [payload, setPayload] = useState(() => JSON.stringify({
-    name: 'Setup test', email: 'setup-test@example.test', message: 'Synthetic mapping test',
-  }, null, 2))
+  const [payload, setPayload] = useState(() =>
+    JSON.stringify(
+      {
+        name: 'Setup test',
+        email: 'setup-test@example.test',
+        message: 'Synthetic mapping test',
+      },
+      null,
+      2,
+    ),
+  )
   const mapping = useMutation({
     mutationFn: async () => {
       let parsed: unknown
-      try { parsed = JSON.parse(payload) } catch { throw new Error('Enter a valid JSON payload.') }
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Enter a JSON object.')
+      try {
+        parsed = JSON.parse(payload)
+      } catch {
+        throw new Error('Enter a valid JSON payload.')
+      }
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
+        throw new Error('Enter a JSON object.')
       return onboardingApi.testSource(created.source, parsed as Record<string, unknown>)
     },
     meta: { silent: true },
@@ -745,7 +734,7 @@ function CreatedSource({
   const formSnippet = `<form action="${urlWithKey}" method="post">
   <input name="name" placeholder="Your name" required>
   <input name="email" type="email" placeholder="Email">
-  <input name="phone" placeholder="WhatsApp number">
+  <input name="phone" placeholder="Phone">
   <textarea name="message" placeholder="What do you need?"></textarea>
   <label><input type="checkbox" name="email_consent" value="yes"> Email me offers and updates</label>
   <!-- Spam trap: leave hidden and empty. -->
@@ -770,7 +759,8 @@ function CreatedSource({
         what="Key"
       />
       <p className="text-[12px] leading-5 text-text-secondary">
-        Save this key privately. Check how the source maps a synthetic payload before connecting your form.
+        Save this key privately. Check how the source maps a synthetic payload before connecting
+        your form.
       </p>
 
       {webhook.protocol !== 'https:' && (
@@ -803,14 +793,35 @@ function CreatedSource({
 
       <details className="space-y-3 rounded-md border border-border bg-surface p-3">
         <summary className="cursor-pointer text-sm font-medium">Test field mapping</summary>
-        <Textarea label="Synthetic JSON payload" value={payload} rows={5}
-          onChange={(event) => { mapping.reset(); setPayload(event.target.value) }} disabled={mapping.isPending} />
-        <Button size="sm" variant="secondary" pending={mapping.isPending} onClick={() => mapping.mutate()}>Test mapping</Button>
-        {mapping.error && <p role="alert" className="text-sm text-danger">{mapping.error.message}</p>}
+        <Textarea
+          label="Synthetic JSON payload"
+          value={payload}
+          rows={5}
+          onChange={(event) => {
+            mapping.reset()
+            setPayload(event.target.value)
+          }}
+          disabled={mapping.isPending}
+        />
+        <Button
+          size="sm"
+          variant="secondary"
+          pending={mapping.isPending}
+          onClick={() => mapping.mutate()}
+        >
+          Test mapping
+        </Button>
+        {mapping.error && (
+          <p role="alert" className="text-sm text-danger">
+            {mapping.error.message}
+          </p>
+        )}
         {mapping.data && (
           <div role="status" className="min-w-0 space-y-1 text-xs text-text-secondary">
             <p>Mapping confirmed. Zero leads created and zero messages sent.</p>
-            <pre className="overflow-x-auto rounded-md bg-surface-raised p-2">{JSON.stringify(mapping.data, null, 2)}</pre>
+            <pre className="overflow-x-auto rounded-md bg-surface-raised p-2">
+              {JSON.stringify(mapping.data, null, 2)}
+            </pre>
           </div>
         )}
       </details>
@@ -863,7 +874,7 @@ function TeamStep({
       <p className="text-[13px] leading-5 text-text-secondary">
         Adding teammates is optional.{' '}
         {provider === 'clerk'
-          ? 'Invite members to your Clerk organization and assign their workspace roles.'
+          ? 'Invite teammates and assign their workspace roles.'
           : 'Create an account and choose a role for each teammate in Team.'}
       </p>
       <div>
@@ -880,11 +891,7 @@ function TeamStep({
         </p>
       )}
       <StepFooter>
-        <Button
-          variant="ghost"
-          onClick={onBack}
-          leftIcon={<ArrowLeft className="h-4 w-4" />}
-        >
+        <Button variant="ghost" onClick={onBack} leftIcon={<ArrowLeft className="h-4 w-4" />}>
           Back
         </Button>
         <Button asChild>

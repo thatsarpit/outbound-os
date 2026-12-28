@@ -1,9 +1,10 @@
-import { NavLink, useLocation } from 'react-router-dom'
+import { Link, NavLink, useLocation } from 'react-router-dom'
 import { useAuthStore } from '@/stores/auth-store'
 import { useUIStore } from '@/stores/ui-store'
 import { cn } from '@/lib/utils'
+import { SUPPORT_URL } from '@/lib/branding'
 import { NAVIGATION_GROUPS } from '@/lib/navigation'
-import { PanelLeftClose, PanelLeftOpen, X } from 'lucide-react'
+import { CircleHelp, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react'
 import { BrandMark } from './brand-mark'
 import { DialogClose } from '@/components/ui/dialog'
 import { useQuery } from '@tanstack/react-query'
@@ -23,6 +24,8 @@ export function Sidebar({ mobile = false, onNavigate }: { mobile?: boolean; onNa
     meta: { silent: true },
   })
   const overall = canViewHealth && !healthError ? health?.health?.overall : null
+  const failed = health?.health?.failedCount || 0
+  const hasDeliveryIssues = health?.health?.issues.some(issue => issue.code === 'delivery_failed')
   const healthLabel = !canViewHealth
     ? 'Sales workspace'
     : healthError
@@ -32,8 +35,11 @@ export function Sidebar({ mobile = false, onNavigate }: { mobile?: boolean; onNa
         : overall === 'down'
           ? 'System issue'
           : overall === 'degraded'
-            ? 'Needs attention'
+            ? hasDeliveryIssues && failed ? 'Delivery issues (' + failed.toLocaleString() + ' failed)' : 'Needs attention'
             : 'Checking system'
+
+  const healthPath = hasCapability('page.settings') ? '/settings/channels'
+    : hasDeliveryIssues ? '/delivery' : '/integrations'
 
   const isRail = sidebarCollapsed && !mobile
 
@@ -146,8 +152,19 @@ export function Sidebar({ mobile = false, onNavigate }: { mobile?: boolean; onNa
                       : 'bg-text-muted',
               )}
             />
-            <span className="truncate">{healthLabel}</span>
+            <span className="leading-tight" title={healthLabel}>
+              {canViewHealth ? (
+                <Link to={healthPath} onClick={onNavigate} className="hover:underline">{healthLabel}</Link>
+              ) : healthLabel}
+            </span>
           </span>
+        )}
+        {!isRail && (healthError || overall === 'down' || overall === 'degraded') && (
+          <a href={SUPPORT_URL} target="_blank" rel="noreferrer"
+            aria-label="Get help with system status" title="Get help"
+            className="shrink-0 rounded p-1 text-text-secondary hover:bg-surface-raised">
+            <CircleHelp className="size-4" aria-hidden="true" />
+          </a>
         )}
         {!mobile && (
           <button

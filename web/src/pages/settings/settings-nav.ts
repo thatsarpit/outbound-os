@@ -1,4 +1,4 @@
-import { Building2, CreditCard } from 'lucide-react'
+import { Building2, CreditCard, SlidersHorizontal } from 'lucide-react'
 export const SETTINGS_SECTIONS = [
   {
     id: 'workspace',
@@ -8,6 +8,13 @@ export const SETTINGS_SECTIONS = [
     icon: Building2,
   },
   {
+    id: 'channels',
+    to: '/settings/channels',
+    label: 'Channels',
+    description: 'Choose which channels your team can use for outreach.',
+    icon: SlidersHorizontal,
+  },
+  {
     id: 'commerce',
     to: '/settings/commerce',
     label: 'Payments & suppliers',
@@ -15,5 +22,5 @@ export const SETTINGS_SECTIONS = [
     icon: CreditCard,
   },
 ] as const
-export const SETTINGS_GROUPS = [{ label: 'Workspace settings', ids: ['workspace', 'commerce'] }]
+export const SETTINGS_GROUPS = [{ label: 'Workspace settings', ids: ['workspace', 'channels', 'commerce'] }]
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number]

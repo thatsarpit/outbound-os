@@ -1,3 +1,4 @@
+import { useOutreachChannels } from '@/hooks/use-outreach-channels'
 import { useState, useEffect, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
@@ -154,7 +155,8 @@ export default function LeadsPage() {
   const canEdit = Boolean(user && user.role !== 'viewer' && online)
   const canManage = Boolean(user && ['admin', 'manager'].includes(user.role) && online)
   const [searchParams, setSearchParams] = useSearchParams()
-  const [filters, setFilters] = useState<LeadFilters>({
+  const { campaigns, isEnabled } = useOutreachChannels()
+  const [requestedFilters, setFilters] = useState<LeadFilters>({
     page: 1,
     limit: 25,
     status: searchParams.get('status') ?? '',
@@ -164,6 +166,14 @@ export default function LeadsPage() {
     sortBy: 'createdAt',
     sortDir: 'desc',
   })
+  const showWhatsApp = isEnabled('whatsapp')
+  const filters = useMemo(() => showWhatsApp ? requestedFilters : {
+    ...requestedFilters,
+    status: requestedFilters.status === 'wa_unavailable' ? '' : requestedFilters.status,
+    tags: requestedFilters.tags === 'whatsapp_opt_in_attested' ? '' : requestedFilters.tags,
+    whatsappAvailability: undefined,
+    whatsappConsent: undefined,
+  }, [requestedFilters, showWhatsApp])
   /* Saved views: named filter presets. Operators repeat the same few filter
      combinations daily; rebuilding them by hand each time is the tax this
      removes. */
@@ -267,7 +277,13 @@ export default function LeadsPage() {
     { label: 'IndiaMART', options: sourceData?.indiaMart ?? [] },
     { label: 'Main sources', options: sourceData?.general ?? [] },
     { label: 'Other sources', options: sourceData?.other ?? [] },
-  ]
+  ].map(section => ({
+    ...section,
+    options: section.options.filter(item => {
+      const channel = /^source:(email|whatsapp|telegram|imessage)_inbound$/.exec(item.value)?.[1]
+      return !channel || isEnabled(channel)
+    }),
+  }))
   const selectedSource = filters.leadSource ?? (filters.source ? `source:${filters.source}` : '')
   const routedSource = searchParams.get('leadSource')
   useEffect(() => {
@@ -489,7 +505,7 @@ export default function LeadsPage() {
               {lead.name}
             </button>
             <p className="text-text-muted text-xs mt-0.5 truncate max-w-[200px]">
-              {lead.company || lead.mobile}
+              {lead.company || (lead.mobile && !lead.mobile.startsWith('no-phone:') ? lead.mobile : lead.email || 'No phone number')}
             </p>
           </div>
         )
@@ -542,7 +558,7 @@ export default function LeadsPage() {
       cell: ({ getValue }) => {
         const score = getValue() as number | null
         return (
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2" title="Score out of 100 from profile, replies and recent activity. Open this lead for details.">
             <div className="w-12 h-1.5 rounded-full bg-surface-raised overflow-hidden">
               <div
                 className="h-full rounded-full bg-accent transition-all"
@@ -911,7 +927,7 @@ export default function LeadsPage() {
                     Select all {total.toLocaleString()} results
                   </Button>
                 )}
-                <Button
+                {campaigns.includes('whatsapp') && <Button
                   size="sm"
                   leftIcon={<MessageSquare className="size-4" />}
                   disabled={!canSelect || selectedCount === 0}
@@ -920,7 +936,7 @@ export default function LeadsPage() {
                     : { leadIds: [...selection.ids], requireNoOutreach: filters.outreachHistory === 'never_attempted' })}
                 >
                   Create WhatsApp campaign
-                </Button>
+                </Button>}
                 <Button size="sm" variant="secondary" disabled={!canSelect || selectedCount === 0}
                   onClick={() => setBulkEdit({ count: selectedCount, selection: selection.all
                     ? { filters: audienceFilters, excludedLeadIds: [...selection.ids] }
@@ -978,7 +994,7 @@ export default function LeadsPage() {
               onChange={(e) => setFilters((f) => ({ ...f, status: e.target.value, page: 1 }))}
               className={filterSelectClass}
             >
-              {STATUS_OPTIONS.map((opt) => (
+              {STATUS_OPTIONS.filter(opt => opt.value !== 'wa_unavailable' || isEnabled('whatsapp')).map((opt) => (
                 <option key={opt.value} value={opt.value}>
                   {opt.label}
                 </option>
@@ -1000,6 +1016,7 @@ export default function LeadsPage() {
               <option value="no_acceptance">No accepted sends</option>
               <option value="accepted">Has accepted sends</option>
             </select>
+            {isEnabled('whatsapp') && <>
             <select
               aria-label="Filter by WhatsApp availability"
               value={filters.whatsappAvailability ?? ''}
@@ -1027,6 +1044,7 @@ export default function LeadsPage() {
               <option value="unrecorded">No WhatsApp opt-in attestation</option>
               <option value="opted_out">WhatsApp opted out</option>
             </select>
+            </>}
 
             <select
               value={selectedSource}
@@ -1098,7 +1116,7 @@ export default function LeadsPage() {
               {filters.tags && !tagData?.tags.some(({ tag }) => tag === filters.tags) && (
                 <option value={filters.tags}>{tagLabel(filters.tags)}</option>
               )}
-              {(tagData?.tags ?? []).map(({ tag, count }) => (
+              {(tagData?.tags ?? []).filter(item => item.tag !== 'whatsapp_opt_in_attested' || showWhatsApp).map(({ tag, count }) => (
                 <option key={tag} value={tag}>{tagLabel(tag)} ({count.toLocaleString()})</option>
               ))}
             </select>
@@ -1165,7 +1183,7 @@ export default function LeadsPage() {
                               {lead.name}
                             </button>
                             <p className="mt-0.5 truncate text-xs text-text-muted">
-                              {lead.company || lead.mobile}
+                              {lead.company || (lead.mobile && !lead.mobile.startsWith('no-phone:') ? lead.mobile : lead.email || 'No phone number')}
                             </p>
                           </div>
                           <button
@@ -1331,7 +1349,7 @@ export default function LeadsPage() {
         }}
       />
 
-      {canManage && campaignAudience && (
+      {canManage && campaigns.includes('whatsapp') && campaignAudience && (
         <WhatsAppCampaignComposer
           audience={campaignAudience}
           onClose={() => setCampaignAudience(null)}

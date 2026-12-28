@@ -50,8 +50,9 @@ export function SetupChecklist() {
   const plan = firstCampaign({
     profile: status.steps.profile,
     leads: progress.data.leads,
-    whatsappConfigured: progress.data.whatsapp,
-    emailVerified: progress.data.email,
+    leadSource: status.steps.leadSource,
+    whatsappConfigured: status.channels.whatsapp ? progress.data.whatsapp : 0,
+    emailVerified: status.channels.email ? progress.data.email : 0,
     latest: progress.data.campaign ? { id: progress.data.campaign.id, status: 'draft' } : undefined,
   })
   if (!plan) return null

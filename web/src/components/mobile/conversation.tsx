@@ -1,3 +1,6 @@
+import { useOutreachChannels } from '@/hooks/use-outreach-channels'
+import { replyChannels } from '@/lib/outreach-channels'
+import { mobileChannels, mobileReplyChannel } from './channel-options'
 import { QuickReplies } from '@/components/inbox/quick-replies'
 import { ScheduledEmails } from '@/components/inbox/scheduled-emails'
 import { VoiceRecorder } from '@/components/inbox/voice-recorder'
@@ -35,7 +38,7 @@ import { useOnlineStatus } from '@/hooks/use-online-status'
 import { BrowserChatComposer } from '@/components/inbox/browser-chat'
 import { ReplyChannelPicker } from '@/components/inbox/reply-channel-picker'
 import { Button } from '@/components/ui/button'
-import { CHANNELS, CHANNEL_ORDER } from '@/lib/channels'
+import { CHANNELS } from '@/lib/channels'
 import { buildReplySubject, getRenderedTemplateText } from '@/lib/email-compose'
 import { clearSubmittedDraft, loadDraft, saveDraft, type EmailDraft } from '@/lib/email-drafts'
 import { inboxEmailContext, isReplyableEmail } from '@/lib/email-delivery'
@@ -96,7 +99,7 @@ export function MobileConversation({
   selectedEmailAccountId: number | null
   selectedEmailReplyId: number | null
   onClose: () => void
-  onOpenBrowserChat: (channel: InboxChannel) => void
+  onOpenBrowserChat: (channel: InboxChannel | null) => void
   onReplyContextChange: (context: { channel: InboxChannel; accountId?: number | null; replyMessageId?: number }) => void
 }) {
   const { dashboardScope } = useAuthStore()
@@ -137,23 +140,19 @@ export function MobileConversation({
   })
   const thread = result.data
   const markRead = useConversationRead(thread || null)
-  const availableChannels = privateSales ? (['whatsapp', 'email'] satisfies InboxChannel[]) : CHANNEL_ORDER
+  const { connected, loading: checkingSenders } = useOutreachChannels()
+  const availableChannels = replyChannels(mobileChannels(connected, privateSales), {
+    email: thread?.leadEmail,
+    mobile: thread?.leadMobile,
+    waUserId: thread?.waUserId,
+    telegramPeer: thread?.leadTelegramPeer,
+  })
   const browserChatSelected = Boolean(thread?.browserChatEnabled && (
     browserChatRequested || selectedChannel === 'webchat' || (
       !selectedChannel && (thread.channel === 'webchat' || thread.source === 'browser_chat_widget')
     )
   ))
-  const lastExternalChannel = thread?.messages.slice().reverse()
-    .find(message => availableChannels.includes(message.channel as InboxChannel))?.channel as InboxChannel | undefined
-  const channel = availableChannels.includes(selectedChannel as InboxChannel)
-    ? selectedChannel as InboxChannel
-    : thread?.messages.length && thread.channel !== 'webchat' && availableChannels.includes(thread.channel)
-      ? thread.channel
-      : lastExternalChannel ?? (thread?.leadEmail
-        ? 'email'
-        : !privateSales && thread?.leadTelegramPeer
-          ? 'telegram'
-          : 'whatsapp')
+  const channel = mobileReplyChannel(availableChannels, selectedChannel, thread?.messages ?? [])
   const openBrowserChat = () => {
     setEmailOptions(false)
     onOpenBrowserChat(channel)
@@ -229,7 +228,7 @@ export function MobileConversation({
             {hasThread && <ChevronDown className="size-3.5 shrink-0 text-text-muted" aria-hidden="true" />}
           </span>
           <span className="block truncate text-xs text-text-muted">
-            Reply via {browserChatSelected ? 'Browser chat' : CHANNELS[channel].label}
+            {browserChatSelected ? 'Reply via Browser chat' : channel ? `Reply via ${CHANNELS[channel].label}` : 'Conversation history'}
             {IS_DEMO ? ' · Sample data' : ''}
             {thread?.replyNeeded ? ' · Needs reply' : ''}
           </span>
@@ -345,7 +344,7 @@ export function MobileConversation({
                 <MessageInteractions
                   key={message.id}
                   message={message}
-                  onReply={(m) => {
+                  onReply={user?.role === 'viewer' || !availableChannels.some(id => id === message.channel) ? undefined : (m) => {
                     onReplyContextChange({ channel: 'email', accountId: m.emailAccountId, replyMessageId: m.id })
                     requestAnimationFrame(() =>
                       document.querySelector<HTMLElement>('[aria-label="Email message"]')?.focus(),
@@ -361,7 +360,7 @@ export function MobileConversation({
                 <MessageBubble
                   key={message.id}
                   message={message}
-                  onReply={(m) => {
+                  onReply={user?.role === 'viewer' || !availableChannels.some(id => id === message.channel) ? undefined : (m) => {
                     if (m.channel === 'webchat') return
                     setLocalReply(m)
                     onReplyContextChange({ channel: m.channel })
@@ -408,11 +407,18 @@ export function MobileConversation({
               onChange={next => { if (next !== 'webchat') changeChannel(next) }} />} />
         </div>
       )}
-      {user?.role !== 'viewer' && !!thread && (
+      {user?.role !== 'viewer' && !!thread && !channel && !browserChatSelected && (
+        <div className="border-t border-border bg-surface p-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-sm text-text-secondary">
+          {checkingSenders ? 'Checking senders…' : 'To reply, connect a sender and add matching contact details to this lead.'}
+          {thread.browserChatEnabled && <Button className="mt-2" onClick={openBrowserChat}>Browser chat</Button>}
+        </div>
+      )}
+      {user?.role !== 'viewer' && !!thread && channel && (
         <div className={browserChatSelected ? 'hidden' : 'contents'}>
         <MobileReplyComposer
           key={`${channel}:${channel === 'email' ? emailContext.accountId : 'default'}`}
           thread={thread}
+          availableChannels={availableChannels}
           stale={result.isRefetchError}
           replyTarget={replyTarget}
           clearReply={clearReply}
@@ -456,6 +462,7 @@ export function MobileConversation({
 }
 
 function MobileReplyComposer({
+  availableChannels,
   thread,
   stale,
   channel,
@@ -470,6 +477,7 @@ function MobileReplyComposer({
   replyTarget,
   clearReply,
 }: {
+  availableChannels: InboxChannel[]
   thread: InboxThreadDetail
   stale: boolean
   channel: InboxChannel
@@ -486,7 +494,6 @@ function MobileReplyComposer({
 }) {
   const { dashboardScope, user } = useAuthStore()
   const privateSales = usePrivateSalesAgent()
-  const availableChannels = privateSales ? (['whatsapp', 'email'] satisfies InboxChannel[]) : CHANNEL_ORDER
   const online = useOnlineStatus()
   const client = useQueryClient()
   const fromId = useId()
@@ -520,12 +527,6 @@ function MobileReplyComposer({
     // No delayed callback can save one conversation's text into another.
     setStorageFailed(!saveDraft(dashboardScope, thread.leadId, next))
   }
-  const health = useQuery({
-    refetchOnWindowFocus: true,
-    queryKey: ['inbox-channel-health', dashboardScope],
-    queryFn: inboxApi.channelHealth,
-    refetchInterval: 30_000,
-  })
   const templates = useQuery({
     refetchOnWindowFocus: true,
     queryKey: EMAIL_TEMPLATE_LIST_QUERY_KEY,
@@ -551,22 +552,19 @@ function MobileReplyComposer({
         : channel === 'telegram'
           ? !thread.leadTelegramPeer
             ? 'This lead has no Telegram contact.'
-            : health.data?.telegram.status !== 'ready'
-              ? 'Telegram is not connected.'
-              : null
+            : null
           : !(
                 (thread.leadMobile && /^\+?[\d\s()-]{7,20}$/.test(thread.leadMobile)) ||
                 (channel === 'whatsapp' &&
                   /^[A-Z]{2}(?:\.ENT)?\.[A-Za-z0-9]{1,128}$/.test(thread.waUserId || ''))
               )
             ? 'This lead has no valid phone number.'
-            : health.data?.[channel]?.status !== 'ready'
-              ? `${CHANNELS[channel].label} is not connected.`
-              : null
+            : null
   const send = useMutation({
     networkMode: 'always',
     retry: false,
     mutationFn: () => {
+      if (!availableChannels.includes(channel)) throw new Error('Select a connected channel first.')
       if (disabledReason) throw new Error(disabledReason)
       const fingerprint = JSON.stringify([
         thread.leadId,

@@ -1,3 +1,5 @@
+import { useOutreachChannels } from '@/hooks/use-outreach-channels'
+import { Link } from 'react-router-dom'
 /** The campaign creation modal. Extracted from campaigns.tsx. */
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -50,18 +52,42 @@ const exclusionLabels: Record<string, string> = {
   no_phone_number: 'No phone number',
 }
 
-export function CreateCampaignModal({ onClose, onCreated, draft }: {
+type CampaignModalProps = {
   onClose: () => void
   onCreated: (id: number) => void
   draft?: Campaign
-}) {
+}
+
+export function CreateCampaignModal(props: CampaignModalProps) {
+  const { campaigns, loading, error } = useOutreachChannels()
+  if (!campaigns.length || (props.draft && !campaigns.includes(props.draft.channel))) {
+    return (
+      <Dialog open onOpenChange={(open) => { if (!open) props.onClose() }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{loading ? 'Checking senders…' : error ? 'Unable to check senders' : 'Connect a sender'}</DialogTitle>
+            <DialogDescription>
+              {loading ? 'Checking available channels.' : props.draft
+                ? 'Reconnect the original channel to edit this draft. Your draft is unchanged.'
+                : 'Enable a campaign channel and connect a sender to start a campaign.'}
+            </DialogDescription>
+          </DialogHeader>
+          {!loading && <Link className="text-primary" to="/settings/channels">Manage channels</Link>}
+        </DialogContent>
+      </Dialog>
+    )
+  }
+  return <CampaignForm {...props} channels={campaigns} />
+}
+
+function CampaignForm({ onClose, onCreated, draft, channels }: CampaignModalProps & { channels: Campaign['channel'][] }) {
   const queryClient = useQueryClient()
   const isPreview = useAuthStore((state) => state.dashboardScope === 'demo')
   const [showPreflight, setShowPreflight] = useState(false)
   const [form, setForm] = useState({
     name: draft?.name ?? '',
     description: draft?.description ?? '',
-    channel: draft?.channel ?? ('whatsapp' as Campaign['channel']),
+    channel: draft?.channel ?? channels[0],
     messageTemplate: draft?.messageTemplate ?? '',
     emailSubject: draft?.emailSubject ?? '',
     targetFilter: draft?.targetFilter ?? '',
@@ -111,8 +137,10 @@ export function CreateCampaignModal({ onClose, onCreated, draft }: {
     (form.whatsappSenderAccountId == null || account.id === form.whatsappSenderAccountId),
   ))
 
-  const selectedSender = senderOptions.find((sender) => sender.id === form.senderAccountId) ?? null
-  const senderReady =
+  const senderAccountId = form.senderAccountId ?? (draft ? null :
+    senderOptions.find(sender => sender.enabled && sender.status === 'verified')?.id ?? null)
+  const selectedSender = senderOptions.find((sender) => sender.id === senderAccountId) ?? null
+  const senderReady = channels.includes(form.channel) &&
     (!requiresEmail ||
     Boolean(selectedSender && selectedSender.enabled && selectedSender.status === 'verified')
     ) && whatsappReady
@@ -143,7 +171,7 @@ export function CreateCampaignModal({ onClose, onCreated, draft }: {
         messageTemplate: form.messageTemplate,
         emailSubject: form.emailSubject || null,
         targetFilter: parsedTargetFilter || null,
-        emailSenderAccountId: requiresEmail ? form.senderAccountId : null,
+        emailSenderAccountId: requiresEmail ? senderAccountId : null,
         whatsappSenderAccountId: requiresWhatsApp ? form.whatsappSenderAccountId : null,
         waCampaignName: requiresWhatsApp ? form.waCampaignName || null : null,
         variantBTemplate: form.variantBTemplate || null,
@@ -218,7 +246,7 @@ export function CreateCampaignModal({ onClose, onCreated, draft }: {
                 className={inputClass}
                 value={form.name}
                 onChange={(event) => setForm({ ...form, name: event.target.value })}
-                placeholder="Q1 distributor outreach"
+                placeholder="Spring introductions"
               />
             </Field>
 
@@ -239,10 +267,8 @@ export function CreateCampaignModal({ onClose, onCreated, draft }: {
                   setForm({ ...form, channel: event.target.value as Campaign['channel'] })
                 }
               >
-                <option value="whatsapp">WhatsApp</option>
-                <option value="email">Email</option>
-                <option value="imessage">iMessage (BlueBubbles)</option>
-                <option value="both">WhatsApp + Email</option>
+                {!channels.includes(form.channel) && <option disabled value={form.channel}>Channel unavailable</option>}
+                {channels.map(channel => <option key={channel} value={channel}>{formatCampaignChannel(channel)}</option>)}
               </select>
             </Field>
 
@@ -296,7 +322,7 @@ export function CreateCampaignModal({ onClose, onCreated, draft }: {
                 <Field label="Sender mailbox" required>
                   <SenderAccountSelect
                     accounts={senderOptions}
-                    value={form.senderAccountId}
+                    value={senderAccountId}
                     onChange={(value) => setForm({ ...form, senderAccountId: value })}
                     className={cn(inputClass, 'min-h-9')}
                   />
@@ -371,14 +397,14 @@ export function CreateCampaignModal({ onClose, onCreated, draft }: {
             <Field
               label="Message template"
               required
-              hint="Use {{placeholders}} so operators can see what gets personalised."
+              hint="Use {{name}} to include each contact’s name."
             >
               <textarea
                 className={textareaClass}
                 rows={5}
                 value={form.messageTemplate}
                 onChange={(event) => setForm({ ...form, messageTemplate: event.target.value })}
-                placeholder="Hi {{name}}, we have {{product}} available…"
+                placeholder="Hi {{name}}, thanks for your interest…"
               />
             </Field>
 

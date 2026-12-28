@@ -6,20 +6,15 @@ import {
   toEmailAccountForm,
   type EmailAccountFormState,
 } from '@/components/settings/settings-format'
+import { useAuthStore } from '@/stores/auth-store'
+import { workspaceId } from '@/lib/workspace-path'
 
-/**
- * Email accounts: the `/email/accounts` list, the selected-account editor form,
- * and the save mutation that enforces the brand-persona mapping.
- *
- * Query key (`['settings-email-accounts']`), 30s refetch, and the
- * `whatsappAccountId` validation ('' → null, Number.isFinite) are preserved
- * verbatim — the validation gates real sends.
- */
 export function useEmailAccounts() {
   const queryClient = useQueryClient()
+  const scope = useAuthStore((state) => state.dashboardScope)
 
   const { data: rawEmailAccounts, isLoading: emailAccountsLoading } = useQuery({
-    queryKey: ['settings-email-accounts'],
+    queryKey: ['settings-email-accounts', workspaceId, scope],
     queryFn: async () => {
       const res = await emailAccountsApi.list()
       if (!Array.isArray(res)) return []
@@ -32,11 +27,6 @@ export function useEmailAccounts() {
     () => (Array.isArray(rawEmailAccounts) ? rawEmailAccounts : []),
     [rawEmailAccounts],
   )
-  const unmappedEmailAccounts = useMemo(
-    () => emailAccounts.filter((acc) => acc.whatsappAccountId == null),
-    [emailAccounts],
-  )
-
   const [selectedEmailAccountId, setSelectedEmailAccountId] = useState<number | null>(null)
   const selectedEmailAccount =
     emailAccounts.find((acc) => acc.id === selectedEmailAccountId) ?? null
@@ -68,17 +58,17 @@ export function useEmailAccounts() {
       const whatsappAccountId = waIdRaw === '' ? null : Number(waIdRaw)
       if (
         whatsappAccountId !== null &&
-        (!Number.isFinite(whatsappAccountId) || whatsappAccountId < 1)
+        (!Number.isSafeInteger(whatsappAccountId) || whatsappAccountId < 1)
       ) {
-        throw new Error('Brand persona must be a valid WhatsApp account or unset')
+        throw new Error('Choose a valid sender identity')
       }
       return emailAccountsApi.update(selectedEmailAccount.id, {
         name: emailAccountForm.name,
-        senderName: emailAccountForm.senderName,
+        senderName: emailAccountForm.senderName.trim(),
         signature: emailAccountForm.signature,
         hourlyLimit: Number.isFinite(hourlyLimitNum) ? hourlyLimitNum : undefined,
         dailyLimit: Number.isFinite(dailyLimitNum) ? dailyLimitNum : undefined,
-        whatsappAccountId,
+        ...(whatsappAccountId !== selectedEmailAccount.whatsappAccountId && { whatsappAccountId }),
       })
     },
     onSuccess: () => {
@@ -91,7 +81,6 @@ export function useEmailAccounts() {
   return {
     emailAccounts,
     emailAccountsLoading,
-    unmappedEmailAccounts,
     selectedEmailAccountId,
     setSelectedEmailAccountId,
     selectedEmailAccount,

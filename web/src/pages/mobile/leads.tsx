@@ -1,3 +1,4 @@
+import { useOutreachChannels } from '@/hooks/use-outreach-channels'
 import { useDeferredValue, useEffect } from 'react'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -25,7 +26,9 @@ export default function MobileLeadsPage() {
   const online = useOnlineStatus()
   const canManageCampaigns = user?.role === 'admin' || user?.role === 'manager'
   const [params, setParams] = useSearchParams()
-  const status = params.get('status') || ''
+  const { isEnabled } = useOutreachChannels()
+  const requested = params.get('status') || ''
+  const status = requested.startsWith('wa_') && !isEnabled('whatsapp') ? '' : requested
   const search = params.get('search') || ''
   const page = mobileLeadId(params.get('page')) ?? 1
   const deferred = useDeferredValue(search.trim())
@@ -108,7 +111,7 @@ export default function MobileLeadsPage() {
             'paused',
             'wa_unavailable',
             'wa_undelivered',
-          ].map((value) => (
+          ].filter(value => !value.startsWith('wa_') || isEnabled('whatsapp')).map((value) => (
             <option key={value} value={value}>
               {value.replace(/^wa_/, 'WhatsApp ').replace(/_/g, ' ')}
             </option>
@@ -168,12 +171,12 @@ export default function MobileLeadsPage() {
                       <span className="mt-1 block truncate text-xs text-text-secondary">
                         {lead.company ||
                           lead.email ||
-                          (!lead.mobile.startsWith('no-phone:')
+                          (lead.mobile && !lead.mobile.startsWith('no-phone:')
                             ? lead.mobile
                             : 'Contact details pending')}
                       </span>
                       <span className="mt-1 block text-xs capitalize text-text-muted">
-                        {lead.status.replace(/_/g, ' ')}
+                        {lead.status.startsWith('wa_') && !isEnabled('whatsapp') ? 'Contact unavailable' : lead.status.replace(/_/g, ' ')}
                         {lead.country ? ` · ${lead.country}` : ''}
                       </span>
                     </span>

@@ -31,7 +31,7 @@ export function EmailVerificationPanel() {
     queryKey: ['email-verification-jobs', dashboardScope],
     queryFn: async () => {
       const result = await api.get<{ enabled: boolean; jobs: Job[] }>('/email/verification/jobs')
-      if (!result) throw new Error('The verification response was empty.')
+      if (!Array.isArray(result?.jobs) || typeof result?.enabled !== 'boolean') throw new Error('The verification response was incomplete.')
       return result
     },
     enabled: allowed,

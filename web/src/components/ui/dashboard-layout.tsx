@@ -74,7 +74,9 @@ function AccountDashboardLayout({
   const layout = draft ?? query.data?.layout ?? defaultDashboardLayout(page)
   const editing = draft !== null
   const gridRef = useRef<HTMLDivElement>(null)
-  const layoutKey = layout.widgets
+  // Omit widgets for disabled channels without erasing their saved positions.
+  const available = layout.widgets.filter(widget => widgets[widget.id] != null)
+  const layoutKey = available
     .map(({ id, width, visible }) => `${id}:${width}:${visible}`)
     .join('|')
 
@@ -214,7 +216,7 @@ function AccountDashboardLayout({
         >
           <legend className="px-1 text-sm font-medium">Visible widgets</legend>
           <div className="flex flex-wrap gap-x-5 gap-y-3">
-            {layout.widgets.map((widget) => (
+            {available.map((widget) => (
               <label
                 key={widget.id}
                 className="flex items-center gap-2 text-sm text-text-secondary"
@@ -230,7 +232,7 @@ function AccountDashboardLayout({
           </div>
         </fieldset>
       )}
-      {layout.widgets.every((widget) => !widget.visible) && (
+      {available.every((widget) => !widget.visible) && (
         <p className="rounded-lg border border-border p-6 text-sm text-text-secondary">
           All widgets are hidden. Use Customize layout to show them again.
         </p>
@@ -239,10 +241,10 @@ function AccountDashboardLayout({
         ref={gridRef}
         className="grid grid-cols-1 items-start gap-4 lg:auto-rows-[1px] lg:grid-cols-2"
       >
-        {layout.widgets
+        {available
           .filter((widget) => widget.visible)
           .map((widget) => {
-            const index = layout.widgets.findIndex((item) => item.id === widget.id)
+            const index = available.findIndex((item) => item.id === widget.id)
             return (
               <div
                 key={widget.id}
@@ -282,16 +284,16 @@ function AccountDashboardLayout({
                       type="button"
                       disabled={index === 0 || save.isPending}
                       aria-label={`Move ${titles[widget.id]} up`}
-                      onClick={() => move(widget.id, layout.widgets[index - 1].id)}
+                      onClick={() => move(widget.id, available[index - 1].id)}
                       className="rounded p-1 disabled:opacity-30 focus-visible:outline-2 focus-visible:outline-focus"
                     >
                       <ArrowUp className="h-4 w-4" />
                     </button>
                     <button
                       type="button"
-                      disabled={index === layout.widgets.length - 1 || save.isPending}
+                      disabled={index === available.length - 1 || save.isPending}
                       aria-label={`Move ${titles[widget.id]} down`}
-                      onClick={() => move(widget.id, layout.widgets[index + 1].id)}
+                      onClick={() => move(widget.id, available[index + 1].id)}
                       className="rounded p-1 disabled:opacity-30 focus-visible:outline-2 focus-visible:outline-focus"
                     >
                       <ArrowDown className="h-4 w-4" />

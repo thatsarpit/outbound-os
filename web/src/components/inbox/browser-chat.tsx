@@ -29,7 +29,7 @@ export function BrowserChatComposer({
   thread, transport, transportChoices, senderAccountId, controls, visible, stale, onSent,
 }: {
   thread: InboxThreadDetail
-  transport: InboxChannel
+  transport: InboxChannel | null
   transportChoices: InboxChannel[]
   senderAccountId: number | null
   controls: ReactNode
@@ -57,8 +57,8 @@ export function BrowserChatComposer({
   const chat = chats.data?.chats.find(item => Boolean(item.widgetKey) === website && isActive(item))
   const inviteUrl = chat?.id === link?.id ? link?.url : undefined
   const requestedTransport = chosenTransport ?? transport
-  const handoffChannel = transportChoices.includes(requestedTransport) ? requestedTransport : transportChoices[0]
-  const channelName = CHANNELS[handoffChannel].label
+  const handoffChannel = requestedTransport && transportChoices.includes(requestedTransport) ? requestedTransport : transportChoices[0]
+  const channelName = CHANNELS[handoffChannel]?.label
   const email = inboxEmailContext(thread, senderAccountId)
   const revise = useMutation({
     networkMode: 'always',
@@ -96,6 +96,7 @@ export function BrowserChatComposer({
         void queryClient.invalidateQueries({ queryKey })
         throw new Error('This link expired or was revoked. Create a new invite.')
       }
+      if (!handoffChannel) throw new Error('Select a connected channel first.')
       const accountId = handoffChannel === 'email' ? email.accountId : undefined
       const context = JSON.stringify([chat.id, handoffChannel, accountId])
       if (attempt.current?.context !== context) attempt.current = { context, key: crypto.randomUUID() }
@@ -181,7 +182,7 @@ export function BrowserChatComposer({
                   })()
                 }}>{copied ? 'Copied' : 'Copy link'}</Button>
               </div>
-              {!sentChannel && <>
+              {!sentChannel && handoffChannel && <>
                 <div className="flex flex-wrap items-center gap-2">
                   <select aria-label="Send invite via" value={handoffChannel} disabled={busy}
                     className="min-h-11 rounded-lg border border-border bg-surface px-2 text-base"

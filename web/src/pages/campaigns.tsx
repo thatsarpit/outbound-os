@@ -1,3 +1,4 @@
+import { useOutreachChannels } from '@/hooks/use-outreach-channels'
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query'
@@ -102,6 +103,7 @@ function CampaignList() {
   const canCheckHealth = useAuthStore(
     (s) => s.user?.role === 'admin' && s.hasCapability('page.integrations'),
   )
+  const { campaigns: availableChannels, loading: checkingSenders } = useOutreachChannels()
   const canSelectLeads = useAuthStore((s) => s.hasCapability('page.leads'))
   const status = readCampaignStatus(params.get('status'))
   const [searchInput, setSearchInput] = useState('')
@@ -456,8 +458,10 @@ function CampaignList() {
     getCoreRowModel: getCoreRowModel(),
   })
 
-  const newCampaignButton = (
-    <Button onClick={() => setShowCreate(true)} leftIcon={<Plus className="h-4 w-4" />}>
+  const newCampaignButton = !checkingSenders && !availableChannels.length ? (
+    <Button asChild><Link to="/settings/channels">Connect a sender</Link></Button>
+  ) : (
+    <Button disabled={checkingSenders} onClick={() => setShowCreate(true)} leftIcon={<Plus className="h-4 w-4" />}>
       New campaign
     </Button>
   )
@@ -534,7 +538,7 @@ function CampaignList() {
                     Channel health
                   </Link>
                 )}
-                {canSelectLeads && (
+                {canSelectLeads && availableChannels.includes('whatsapp') && (
                   <Link
                     to="/leads"
                     className="inline-flex items-center gap-1.5 hover:text-text-primary hover:underline"
@@ -570,8 +574,8 @@ function CampaignList() {
           ) : campaigns.length === 0 ? (
             <EmptyState
               icon={Megaphone}
-              title="No campaigns yet"
-              description="Start from selected leads for a WhatsApp template, or create a campaign from filters."
+              title="Create your first campaign"
+              description={availableChannels.length ? "Choose your audience, write your message, and review before launching." : "Connect a sender to reach your first audience."}
               action={newCampaignButton}
             />
           ) : (

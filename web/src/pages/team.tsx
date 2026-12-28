@@ -637,7 +637,7 @@ function ClerkTeamPanel() {
           <p className="mb-4 text-sm text-text-secondary">Sales agents work leads and conversations. Partner viewers can follow operations for their own lead source. Admins manage workspace settings and team access.</p>
           {controlPlaneManaged ? (
             <div role="status" className="rounded-md border border-border bg-surface-raised p-4 text-sm text-text-secondary">
-              Manage team members and invitations from the hosted control plane or your primary Clerk organization.
+              Invite teammates and manage access from your organization settings.
             </div>
           ) : error ? (
             <div role="alert" className="space-y-3 rounded-md border border-danger/20 bg-danger-muted p-4 text-sm">

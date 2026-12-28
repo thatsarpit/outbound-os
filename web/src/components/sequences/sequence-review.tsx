@@ -52,25 +52,26 @@ function Message({ step, zone }: { step: PlannedStep; zone: string }) {
   )
 }
 
-export function SequenceReview({ draft }: { draft: SequenceDraft }) {
+export function SequenceReview({ draft, available }: { draft: SequenceDraft; available: boolean }) {
   const { dashboardScope, user } = useAuthStore()
   if (user?.role !== 'admin' && user?.role !== 'manager') return null
   return (
     <Review
       key={JSON.stringify([dashboardScope, draft.id, draft.version])}
       scope={dashboardScope}
+      available={available}
       draft={draft}
     />
   )
 }
 
-function Review({ draft, scope }: { draft: SequenceDraft; scope: string }) {
+function Review({ draft, scope, available }: { draft: SequenceDraft; scope: string; available: boolean }) {
   const path = '/sequences/' + draft.id
   const online = useOnlineStatus()
   const { timezone } = useWorkspaceTimezone()
   const [deliveryBusy, setDeliveryBusy] = useState(false)
   const [selectionVersion, setSelectionVersion] = useState(0)
-  const [tab, setTab] = useState('audience')
+  const [tab, setTab] = useState(available ? 'audience' : 'queue')
   const [search, setSearch] = useState('')
   const [query, setQuery] = useState('')
   const [picked, setPicked] = useState<Picked[]>([])
@@ -116,6 +117,7 @@ function Review({ draft, scope }: { draft: SequenceDraft; scope: string }) {
     retry: false,
     networkMode: 'always',
     mutationFn: async () => {
+      if (!available) throw new Error('Connect a sender for each step first.')
       const result = await api.post<Preview>(path + '/preview', payload)
       const ids = new Set(payload.leadIds)
       if (
@@ -138,6 +140,7 @@ function Review({ draft, scope }: { draft: SequenceDraft; scope: string }) {
     networkMode: 'always',
     mutationFn: async (action: 'enroll' | 'review' | 'stop') => {
       if (!online) throw new Error('Reconnect to continue.')
+      if (action !== 'stop' && !available) throw new Error('Connect a sender for each step first.')
       if (action === 'enroll') {
         if (!confirmed || !preview.data || !eligible)
           throw new Error('Preview and confirm the audience first.')
@@ -215,6 +218,10 @@ function Review({ draft, scope }: { draft: SequenceDraft; scope: string }) {
           {write.error.message}
         </p>
       )}
+      {!available && <p role="status" className="rounded-lg border border-border p-3 text-sm text-text-secondary">
+        A channel in this sequence is unavailable. Reconnect it or edit the steps to add new leads.
+        You can still stop pending reviews and deliveries.
+      </p>}
       <Tabs
         value={tab}
         onValueChange={(next) => {
@@ -224,7 +231,7 @@ function Review({ draft, scope }: { draft: SequenceDraft; scope: string }) {
         }}
       >
         <TabsList className="max-w-full" aria-label="Manual review">
-          <TabsTrigger className="px-2 text-xs sm:text-sm" disabled={busy} value="audience">
+          <TabsTrigger className="px-2 text-xs sm:text-sm" disabled={busy || !available} value="audience">
             Audience
           </TabsTrigger>
           <TabsTrigger className="px-2 text-xs sm:text-sm" disabled={busy} value="queue">
@@ -412,7 +419,7 @@ function Review({ draft, scope }: { draft: SequenceDraft; scope: string }) {
                           {index + 1}
                           <span className="hidden sm:inline">
                             {' '}
-                            · {step.channel === 'email' ? 'Email' : 'WhatsApp'}
+                            · {available ? step.channel === 'email' ? 'Email' : 'WhatsApp' : 'Unavailable'}
                           </span>
                         </th>
                         <td>{reviewed.length}</td>
@@ -461,10 +468,10 @@ function Review({ draft, scope }: { draft: SequenceDraft; scope: string }) {
                 {current.reason && <p>{current.reason}</p>}
                 {current.status === 'active' && current.step && (
                   <>
-                    <Message step={current.step} zone={timezone} />
+                    {available && <Message step={current.step} zone={timezone} />}
                     <div className="flex flex-wrap gap-2">
                       <Button
-                        disabled={disabled || queueBusy || !due}
+                        disabled={disabled || !available || queueBusy || !due}
                         onClick={() => write.mutate('review')}
                       >
                         Mark reviewed
@@ -497,6 +504,7 @@ function Review({ draft, scope }: { draft: SequenceDraft; scope: string }) {
         </TabsContent>
       </Tabs>
       <SequenceDelivery
+        available={available}
         selectionVersion={selectionVersion}
         draft={draft}
         leadIds={payload.leadIds}

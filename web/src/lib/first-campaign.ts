@@ -1,6 +1,7 @@
 type FirstCampaign = {
   profile: boolean
   leads: number
+  leadSource?: boolean
   emailVerified: number
   whatsappConfigured: number
   latest?: { id: number; status: string }
@@ -21,14 +22,14 @@ export function firstCampaign(input: FirstCampaign) {
     },
     {
       done: sender,
-      label: 'WhatsApp or email sender',
+      label: 'Connect a sender',
       to: '/setup?step=channels',
       action: 'Connect a sender',
-      detail: 'Configure WhatsApp or verify an email sender. Test a reply before contacting leads.',
+      detail: 'Connect an account for your selected channel. Test a reply before contacting leads.',
     },
     {
-      done: input.leads > 0,
-      label: 'Leads in the workspace',
+      done: input.leadSource ?? input.leads > 0,
+      label: 'Lead source or import',
       to: '/import?setup=sources',
       action: 'Import leads',
       detail: 'Preview a CSV of opted-in contacts. Importing alone sends no messages.',

@@ -1,3 +1,6 @@
+import { useOutreachChannels } from '@/hooks/use-outreach-channels'
+import { pickReply, replyChannels } from '@/lib/outreach-channels'
+import { getChannel } from '@/lib/channels'
 /** The per-lead conversation panel. Extracted from leads.tsx. */
 import { useState, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -33,9 +36,8 @@ export function LeadCommunicationsPanel({
   const { user } = useAuthStore()
   const canOperate = user?.role === 'agent' || user?.role === 'manager' || user?.role === 'admin'
   const canManageSender = user?.role === 'manager' || user?.role === 'admin'
-  const [composerChannel, setComposerChannel] = useState<InboxChannel>(
-    lead.email ? 'email' : 'whatsapp',
-  )
+  const { connected, loading, isEnabled } = useOutreachChannels()
+  const [selectedChannel, setComposerChannel] = useState<InboxChannel | null>(null)
   const [replyText, setReplyText] = useState('')
   const [composerSubject, setComposerSubject] = useState('')
   const [htmlBody, setHtmlBody] = useState('')
@@ -59,6 +61,8 @@ export function LeadCommunicationsPanel({
     refetchInterval: 10_000,
   })
 
+  const replyOptions = replyChannels(connected, lead)
+  const composerChannel = pickReply(replyOptions, selectedChannel ?? (thread?.messages?.length ? thread.channel : null))
   const { data: templates = [], isLoading: templatesLoading } = useQuery({
     queryKey: EMAIL_TEMPLATE_LIST_QUERY_KEY,
     queryFn: async () => {
@@ -89,13 +93,6 @@ export function LeadCommunicationsPanel({
 
   useEffect(() => {
     if (!thread) return
-    setComposerChannel(
-      thread.channel === 'email' && lead.email
-        ? 'email'
-        : thread.channel === 'imessage' && lead.mobile
-          ? 'imessage'
-          : 'whatsapp',
-    )
     setComposerSubject(buildReplySubject(latestEmailMessage?.subject || thread.subject))
     setSenderAccountId(
       thread.senderAccount?.id ||
@@ -115,8 +112,14 @@ export function LeadCommunicationsPanel({
     setSenderAccountId(thread.availableSenderAccounts[0].id)
   }, [composerChannel, senderAccountId, thread?.availableSenderAccounts])
 
+  const unavailableDraft = selectedChannel && selectedChannel !== composerChannel &&
+    (replyText.trim() || attachments.length > 0)
   const replyDisabledReason = !canOperate
     ? 'Read-only access. Agents, managers, and admins can reply from this drawer.'
+    : unavailableDraft
+      ? 'The original channel is unavailable. Reconnect it or clear the draft before switching channels.'
+    : !composerChannel
+      ? loading ? 'Checking channels…' : 'To reply, connect a sender and add matching contact details to this lead.'
     : composerChannel === 'email'
       ? !lead.email
         ? 'This lead does not have an email address yet.'
@@ -125,17 +128,15 @@ export function LeadCommunicationsPanel({
           : thread?.availableSenderAccounts?.length
             ? null
             : 'No verified sender account is available for this lead.'
-      : !lead.mobile
-        ? 'This lead does not have a mobile number yet.'
-        : null
+      : null
 
   const sendMutation = useMutation({
     mutationFn: async () => {
+      if (!composerChannel || replyDisabledReason) throw new Error(replyDisabledReason || 'Select a channel first.')
       const messageBody = replyText.trim()
       if (!messageBody) throw new Error('Reply cannot be empty')
 
       if (composerChannel === 'email') {
-        if (replyDisabledReason) throw new Error(replyDisabledReason)
         const emailHtml = htmlBody.trim()
         return inboxApi.send({
           leadId: lead.id,
@@ -171,7 +172,7 @@ export function LeadCommunicationsPanel({
           ? 'Email sent from lead drawer'
           : composerChannel === 'imessage'
             ? 'iMessage sent'
-            : 'WhatsApp reply sent',
+            : composerChannel === 'telegram' ? 'Telegram reply sent' : 'WhatsApp reply sent',
       )
       onLeadUpdated({
         ...lead,
@@ -249,7 +250,7 @@ export function LeadCommunicationsPanel({
             Communications
           </p>
           <p className="mt-1 text-sm text-text-secondary">
-            Reply from the lead context using email or WhatsApp without leaving the drawer.
+            Review this lead’s history and reply from a connected sender.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -261,7 +262,7 @@ export function LeadCommunicationsPanel({
             variant="secondary"
             size="sm"
           />
-          <ChannelBadge channel={thread?.channel || composerChannel} variant="inline" />
+          {composerChannel && <ChannelBadge channel={composerChannel} variant="inline" />}
           {thread?.threadState && <ThreadStatePill state={thread.threadState} compact />}
         </div>
       </div>
@@ -301,7 +302,7 @@ export function LeadCommunicationsPanel({
         />
       )}
 
-      {canManageSender && (
+      {canManageSender && isEnabled('email') && (
         <div className="mt-4 rounded-md border border-border bg-surface-raised/70 p-4">
           <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
             <div>
@@ -353,23 +354,42 @@ export function LeadCommunicationsPanel({
           messages={thread?.messages}
           state={timelineState}
           error={threadError instanceof Error ? threadError.message : null}
-          emptyDescription="This lead has no conversation history yet. Start the first reply from the composer below."
+          emptyDescription="This lead has no conversation history yet."
         />
         <div className="px-4 sm:px-5">
           <div className="pointer-events-none h-px bg-border" />
         </div>
 
-        <ComposerBar
+        {unavailableDraft && <button type="button" className="m-3 text-sm text-accent" onClick={() => {
+          setReplyText('')
+          setHtmlBody('')
+          setAttachments([])
+          setComposerChannel(null)
+        }}>Discard draft</button>}
+        {!unavailableDraft && composerChannel && <ComposerBar
+          channels={replyOptions}
           channel={composerChannel}
-          onChannelChange={setComposerChannel}
+          onChannelChange={channel => {
+            if (channel === composerChannel) return
+            setComposerChannel(channel)
+            setReplyText('')
+            setHtmlBody('')
+            setAttachments([])
+          }}
           subject={composerSubject}
           onSubjectChange={setComposerSubject}
           text={replyText}
-          onTextChange={setReplyText}
+          onTextChange={value => {
+            setComposerChannel(composerChannel)
+            setReplyText(value)
+          }}
           htmlBody={htmlBody}
           onHtmlBodyChange={setHtmlBody}
           attachments={attachments}
-          onAddAttachment={(file) => setAttachments((prev) => [...prev, file])}
+          onAddAttachment={(file) => {
+            setComposerChannel(composerChannel)
+            setAttachments((prev) => [...prev, file])
+          }}
           onRemoveAttachment={(id) => setAttachments((prev) => prev.filter((a) => a.id !== id))}
           onSend={() => sendMutation.mutate()}
           sendPending={sendMutation.isPending}
@@ -379,12 +399,12 @@ export function LeadCommunicationsPanel({
           helperLabel={
             composerChannel === 'email'
               ? 'Reply in thread from the selected sender'
-              : 'Reply on WhatsApp from the lead drawer'
+              : `Reply via ${getChannel(composerChannel).label}`
           }
           placeholder={
             composerChannel === 'email'
               ? 'Write the email reply your agent should send…'
-              : 'Type the WhatsApp reply…'
+              : 'Write your reply…'
           }
           disabled={!canOperate}
           sendDisabled={
@@ -393,7 +413,7 @@ export function LeadCommunicationsPanel({
             Boolean(replyDisabledReason) ||
             (composerChannel === 'email' && !composerSubject.trim())
           }
-        />
+        />}
 
         {(sendMutation.error || replyDisabledReason) && (
           <div

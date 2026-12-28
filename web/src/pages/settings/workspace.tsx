@@ -1,3 +1,5 @@
+import { useWorkspaceChannels } from '@/hooks/use-workspace-channels'
+import { regionalOptions, regionalDefaults } from '@/lib/workspace-region'
 import { Building2, Globe, Mail, UserRound } from 'lucide-react'
 import { SettingsPanel } from '@/components/settings/settings-panel'
 import { SettingsField } from '@/components/settings/settings-fields'
@@ -56,6 +58,7 @@ const GROUPS = [
 ] as const
 
 export default function WorkspaceSettingsPage() {
+  const { isEnabled } = useWorkspaceChannels()
   const {
     profile,
     profileLoading,
@@ -83,16 +86,51 @@ export default function WorkspaceSettingsPage() {
             disabled={envMutation.isPending}
             className="grid min-w-0 gap-4 sm:grid-cols-2 2xl:grid-cols-3"
           >
-            {fields.map(([key, label, ...rest]) => (
-              <SettingsField
-                key={key}
-                label={label}
-                value={envForm[key] ?? ''}
-                placeholder={rest[0]}
-                onChange={(value) => setEnvForm((current) => ({ ...current, [key]: value }))}
-              />
-            ))}
+            {fields
+              .filter(([key]) => key !== 'BUSINESS_WHATSAPP_NUMBER' || isEnabled('whatsapp'))
+              .map(([key, label, ...rest]) =>
+                key === 'BUSINESS_CURRENCY' || key === 'BUSINESS_TIMEZONE' ? (
+                  <label className="grid min-w-0 gap-1 text-xs text-text-secondary" key={key}>
+                    {label}
+                    <select
+                      value={envForm[key] ?? ''}
+                      onChange={(event) => {
+                        const value = event.target.value
+                        setEnvForm((current) => ({ ...current, [key]: value }))
+                      }}
+                      className="h-9 min-w-0 rounded-md border border-border bg-surface px-2 text-sm text-text-primary"
+                    >
+                      {regionalOptions(key, envForm[key] ?? '').map((option) => (
+                        <option key={option}>{option}</option>
+                      ))}
+                    </select>
+                  </label>
+                ) : (
+                  <SettingsField
+                    key={key}
+                    label={label}
+                    value={envForm[key] ?? ''}
+                    placeholder={rest[0]}
+                    onChange={(value) => setEnvForm((current) => ({ ...current, [key]: value }))}
+                  />
+                ),
+              )}
           </fieldset>
+          {title === 'Regional preferences' && regionalDefaults(envForm.BUSINESS_COUNTRY || '') && (
+            <Button
+              className="mt-3"
+              variant="secondary"
+              disabled={envMutation.isPending}
+              onClick={() =>
+                setEnvForm((current) => ({
+                  ...current,
+                  ...regionalDefaults(current.BUSINESS_COUNTRY || ''),
+                }))
+              }
+            >
+              Apply defaults for {envForm.BUSINESS_COUNTRY}
+            </Button>
+          )}
         </SettingsPanel>
       ))}
       <div className="sticky bottom-3 z-10 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border-strong bg-surface px-4 py-3 shadow-lg">

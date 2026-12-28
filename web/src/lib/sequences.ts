@@ -19,12 +19,22 @@ export interface SequenceDraft extends SequencePlan {
   updatedAt: string
 }
 
-export function blankPlan(): SequencePlan {
+export type SequenceChannel = SequenceStep['channel']
+
+export function sequenceChannels(campaigns: readonly string[]): SequenceChannel[] {
+  return campaigns.filter((id): id is SequenceChannel => id === 'email' || id === 'whatsapp')
+}
+
+export function sequenceAvailable(plan: SequencePlan, channels: SequenceChannel[]): boolean {
+  return plan.steps.length > 0 && plan.steps.every(step => channels.includes(step.channel))
+}
+
+export function blankPlan(channel: SequenceChannel = 'email'): SequencePlan {
   return {
     name: '',
     steps: [
       {
-        channel: 'email',
+        channel,
         delayHours: 0,
         subject: '',
         subjectB: '',

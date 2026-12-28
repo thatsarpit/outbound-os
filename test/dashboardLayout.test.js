@@ -78,3 +78,17 @@ test('the first campaign checklist links to setup, import, drafting and review w
     assert.equal(firstCampaign({ ...input, latest: { id: 7, status } }), null);
   }
 });
+
+test('country defaults are explicit, editable and include the local reporting options', async () => {
+  const { regionalDefaults, regionalOptions } = await import('../web/src/lib/workspace-region.ts');
+  assert.deepEqual(regionalDefaults(' canada '), {
+    BUSINESS_COUNTRY: 'Canada', BUSINESS_TIMEZONE: 'America/Toronto',
+    BUSINESS_CURRENCY: 'CAD', DEFAULT_COUNTRY_CODE: '1',
+  });
+  assert.equal(regionalDefaults('India').DEFAULT_COUNTRY_CODE, '91');
+  assert.equal(regionalDefaults(''), undefined);
+  assert.ok(regionalOptions('BUSINESS_TIMEZONE', 'UTC').includes('Asia/Kolkata'));
+  assert.ok(regionalOptions('BUSINESS_CURRENCY', 'CAD').includes('CAD'));
+  const { firstCampaign } = await import('../web/src/lib/first-campaign.ts');
+  assert.equal(firstCampaign({ leads: 1200, leadSource: false }).steps[2].done, false);
+});

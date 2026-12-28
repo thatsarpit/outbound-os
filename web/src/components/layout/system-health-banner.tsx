@@ -1,19 +1,64 @@
+import { useState } from 'react'
+import { workspaceId } from '@/lib/workspace-path'
+import { dismissed, dismissalDuration, dismissalKey } from '@/lib/health-dismissal'
+import { campaignsApi } from '@/api/endpoints/campaigns'
+import { ConfirmDialog } from '@/components/ui/dialog'
+import { toast } from '@/stores/toast-store'
 import { Link } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, CheckCircle2, RefreshCw, XCircle } from 'lucide-react'
 import { systemApi } from '@/api/endpoints/system'
 import { cn } from '@/lib/utils'
 import { useAuthStore } from '@/stores/auth-store'
 
-/**
- * App-wide health banner. Polls /api/system/health every 60s and renders only
- * when something is wrong (overall !== 'ok'), listing each issue. This is the
- * antidote to the silent-failure problem: a dead AI model, broken email, or a
- * disconnected WhatsApp account now shows up immediately instead of going
- * unnoticed for weeks. Invisible (renders null) when everything is healthy.
- */
+const labels: Record<string, string> = {
+  whatsapp: 'WhatsApp', email: 'Email', sms: 'SMS', imessage: 'iMessage', telegram: 'Telegram',
+}
+
+function PauseCampaigns({ ids }: { ids: number[] }) {
+  const [pending, setPending] = useState<number[]>([])
+  const client = useQueryClient()
+  const pause = useMutation({
+    mutationFn: async (affected: number[]) => {
+      for (const id of affected) await campaignsApi.pause(id)
+    },
+    onSuccess: () => toast.success('Affected campaigns paused'),
+    onError: () => toast.error('Some campaigns could not be paused. Check running campaigns.'),
+    meta: { silent: true },
+    onSettled: async () => {
+      setPending([])
+      await Promise.all(['campaigns', 'campaign-detail', 'system-health'].map(key =>
+        client.invalidateQueries({ queryKey: [key] })))
+    },
+  })
+  return (
+    <>
+      <button className="font-medium underline" type="button" onClick={() => setPending(ids)}>
+        Pause campaigns
+      </button>
+      <ConfirmDialog
+        open={pending.length > 0}
+        onOpenChange={open => { if (!open && !pause.isPending) setPending([]) }}
+        title="Pause affected campaigns?"
+        description={`This pauses ${pending.length} campaign${pending.length === 1 ? '' : 's'} across all their channels. Messages already in progress may finish.`}
+        confirmLabel="Pause campaigns"
+        destructive
+        isLoading={pause.isPending}
+        onConfirm={() => pause.mutate(pending)}
+      />
+    </>
+  )
+}
+
 export function SystemHealthBanner() {
-  const { dashboardScope, isManagerOrAbove } = useAuthStore()
+  const { dashboardScope, isManagerOrAbove, hasCapability } = useAuthStore()
+  const canConfigure = hasCapability('page.settings')
+  const [snoozed, setSnoozed] = useState<Record<string, number>>({})
+  function dismiss(key: string) {
+    const until = Date.now() + dismissalDuration
+    try { localStorage.setItem(key, String(until)) } catch { /* Session only */ }
+    setSnoozed(current => ({ ...current, [key]: until }))
+  }
   const canViewHealth = isManagerOrAbove()
   const { data, isError, refetch } = useQuery({
     queryKey: ['system-health', dashboardScope],
@@ -78,6 +123,7 @@ export function SystemHealthBanner() {
       (reconciled?.whatsappQueued || 0) +
       (reconciled?.emailQueued || 0) +
       (reconciled?.imessageQueued || 0)
+    if (!repaired) return null
     return (
       <div className="mb-4 rounded-md border border-success/30 bg-success-muted/25 px-4 py-3">
         <div className="flex items-center gap-3">
@@ -96,7 +142,11 @@ export function SystemHealthBanner() {
 
   if (!health || health.overall === 'ok' || health.issues.length === 0) return null
 
-  const isDown = health.overall === 'down'
+  const visible = health.issues.map(issue => ({
+    issue, key: dismissalKey(workspaceId, dashboardScope, issue),
+  })).filter(({ issue, key }) => !labels[issue.area] || !dismissed(key, snoozed, Date.now()))
+  if (!visible.length) return null
+  const isDown = visible.some(({ issue }) => issue.severity === 'down')
 
   return (
     <div
@@ -114,20 +164,44 @@ export function SystemHealthBanner() {
         )}
         <div className="min-w-0">
           <p className={cn('text-sm font-semibold', isDown ? 'text-danger' : 'text-warning')}>
-            {isDown
-              ? 'System issue — outreach may be affected'
-              : 'Heads up — some checks are degraded'}
+            {isDown ? 'Action needed' : 'Needs attention'}
           </p>
-          <ul className="mt-1 space-y-0.5">
-            {health.issues.map((issue, i) => (
-              <li key={`${issue.area}-${i}`} className="text-xs leading-5 text-text-secondary">
-                <span className="font-medium capitalize text-text-primary">{issue.area}:</span>{' '}
-                {issue.message}
-                {['email', 'whatsapp'].includes(issue.area.toLowerCase()) && (
-                  <Link className="ml-2 font-medium underline" to={'/integrations/' + issue.area.toLowerCase()}>Fix {issue.area.toLowerCase() === 'whatsapp' ? 'WhatsApp' : 'email'}</Link>
-                )}
-              </li>
-            ))}
+          <ul className="mt-1 space-y-2">
+            {visible.map(({ issue, key }) => {
+              const channel = labels[issue.area]
+              const review = issue.code === 'delivery_failed'
+              const destination = review ? '/delivery?channel=' + issue.area
+                : canConfigure && issue.area === 'email' ? '/integrations/email/defaults'
+                : canConfigure && issue.area === 'whatsapp' ? '/integrations/whatsapp/configure'
+                : '/integrations/' + issue.area
+              return (
+                <li key={key} className="text-xs leading-5 text-text-secondary">
+                  <span className="font-medium text-text-primary">
+                    {channel || issue.area.charAt(0).toUpperCase() + issue.area.slice(1)} ·{' '}
+                  </span>
+                  {issue.message}
+                  {channel && (
+                    <div className="flex flex-wrap gap-x-4 gap-y-1 text-text-primary">
+                      <Link className="font-medium underline" to={destination}>
+                        {review ? 'Review failures' : 'Fix ' + (issue.area === 'email' ? 'email' : channel)}
+                      </Link>
+                      {!!issue.campaignIds?.length && <PauseCampaigns ids={issue.campaignIds} />}
+                      {!!issue.sequenceCount && (
+                        <Link className="underline" to="/campaigns?view=sequences">Review sequences</Link>
+                      )}
+                      {canConfigure && (
+                        <Link className="underline" to="/settings/channels">
+                          Don’t use {channel}? Turn it off
+                        </Link>
+                      )}
+                      <button type="button" onClick={() => dismiss(key)} className="underline">
+                        Dismiss for 7 days
+                      </button>
+                    </div>
+                  )}
+                </li>
+              )
+            })}
           </ul>
         </div>
       </div>

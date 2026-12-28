@@ -1,3 +1,4 @@
+import { useWorkspaceChannels } from '@/hooks/use-workspace-channels'
 import { SenderCenter } from '@/components/integrations/sender-center'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
@@ -58,7 +59,7 @@ const GROUPS: Group[] = [
       },
       {
         name: 'Email',
-        detail: 'Any SMTP/IMAP mailbox or Brevo, with reply sync and bounce handling.',
+        detail: 'Connect your email sender and inbox for outreach and replies.',
         icon: Mail,
         to: '/integrations/email',
         channel: 'email',
@@ -174,9 +175,24 @@ export default function IntegrationCatalogue({ healthOnly = false }: { healthOnl
   })
   const health = check.isError || !check.data ? undefined : check.data
   const healthError = check.isError
-  const summary = health && channelSummary(health, CONVERSATION_CHANNELS)
+  const { isEnabled } = useWorkspaceChannels()
+  const visible = CONVERSATION_CHANNELS.filter((id) =>
+    id === 'webchat' ? health?.webchat?.status === 'ready' : isEnabled(id),
+  )
+  const groups = GROUPS.map((group) => ({
+    ...group,
+    items: group.items.filter((item) => !item.channel || visible.includes(item.channel)),
+  })).filter((group) => group.items.length)
+  const summary =
+    health &&
+    channelSummary(
+      health,
+      visible.filter((id) => health[id]?.total),
+    )
   const label = summary
-    ? `${summary.ready} of ${summary.rows.length} channels ready`
+    ? !summary.rows.length
+      ? 'Connect a channel to get started'
+      : `${summary.ready} of ${summary.rows.length} ${summary.rows.length === 1 ? 'channel' : 'channels'} connected`
     : healthError
       ? 'Channel status unavailable'
       : 'Checking channel health…'
@@ -234,7 +250,7 @@ export default function IntegrationCatalogue({ healthOnly = false }: { healthOnl
                         >
                           {
                             {
-                              ready: 'Ready',
+                              ready: 'Connected',
                               limited: 'Limited',
                               offline: 'Offline',
                               unused: 'Not configured',
@@ -255,13 +271,13 @@ export default function IntegrationCatalogue({ healthOnly = false }: { healthOnl
             })}
           </ul>
         )}
-        {health?.inbound && (
+        {isEnabled('whatsapp') && health?.inbound && (
           <p className="text-sm text-text-secondary">
             <strong>Inbound webhook</strong> · {health.inbound.detail}
           </p>
         )}
         <p className="text-xs text-text-secondary">
-          Ready reflects the current configuration. Confirm delivery and replies with a test contact
+          Connections reflect account settings. Confirm delivery and replies with a test contact
           before launching a campaign.
         </p>
       </div>
@@ -284,7 +300,7 @@ export default function IntegrationCatalogue({ healthOnly = false }: { healthOnl
           {label} · View health <ArrowUpRight aria-hidden className="size-3" />
         </Link>
       </div>
-      {GROUPS.map((group) => (
+      {groups.map((group) => (
         <section key={group.title} aria-labelledby={`group-${group.title}`}>
           <h2
             id={`group-${group.title}`}
@@ -326,7 +342,9 @@ function IntegrationCard({
   const configured = status && item.connected ? item.connected(status) : false
   const label = item.channel
     ? channel
-      ? { ready: 'Ready', limited: 'Limited', offline: 'Offline' }[channel.status]
+      ? !channel.total && channel.status !== 'ready'
+        ? 'Not connected'
+        : { ready: 'Connected', limited: 'Limited', offline: 'Offline' }[channel.status]
       : healthError
         ? 'Unavailable'
         : 'Checking…'
@@ -340,7 +358,7 @@ function IntegrationCard({
   const tone =
     channel?.status === 'ready'
       ? 'bg-success-muted text-success'
-      : channel?.status === 'offline'
+      : channel?.status === 'offline' && channel.total > 0
         ? 'bg-danger-muted text-danger'
         : channel?.status === 'limited'
           ? 'bg-warning-muted text-warning'
@@ -368,7 +386,7 @@ function IntegrationCard({
       </span>
       <span className="mt-3 text-sm font-semibold text-text-primary">{item.name}</span>
       <span className="mt-1 flex-1 text-xs leading-5 text-text-secondary">{item.detail}</span>
-      {channel && channel.status !== 'ready' && (
+      {channel && channel.total > 0 && channel.status !== 'ready' && (
         <span className="mt-2 text-[11px] leading-4 text-text-muted">
           {formatChannelHealthDetail(channel.detail)}
         </span>

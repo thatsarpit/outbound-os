@@ -43,7 +43,7 @@ const PROVIDERS: Array<{
   { id: 'other', label: 'Other agents', clients: [{ id: 'other', label: 'Remote MCP client' }] },
 ]
 const VERIFY_PROMPT =
-  'Use Outbound OS to run system_status and whatsapp_accounts. Report the connection status. Do not send messages, start campaigns, import leads or change any data.'
+  'Use Outbound OS to run system_status. Report the connection status. Do not send messages, start campaigns, import leads or change any data.'
 
 async function copyText(value: string) {
   try {

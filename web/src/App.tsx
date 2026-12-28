@@ -57,6 +57,7 @@ const SheetsIntegrationPage = lazy(() => import('@/pages/integrations/sheets'))
 const McpIntegrationPage = lazy(() => import('@/pages/integrations/mcp'))
 const McpAuthorizePage = lazy(() => import('@/pages/integrations/mcp-authorize'))
 const SettingsLayout = lazy(() => import('@/pages/settings/settings-layout'))
+const ChannelsPage = lazy(() => import('@/pages/settings/channels'))
 const WorkspaceSettingsPage = lazy(() => import('@/pages/settings/workspace'))
 const WhatsAppSettingsPage = lazy(() => import('@/pages/settings/whatsapp'))
 const EmailSettingsPage = lazy(() => import('@/pages/settings/email'))
@@ -105,7 +106,7 @@ const loadEntry = {
 }[entry]
 if (loadEntry) void loadEntry().catch(() => {})
 
-const SETUP_PROMPT_KEY = 'outboundos_setup_prompted'
+const SETUP_PROMPT_KEY = 'outboundos_setup_prompted:' + workspaceBase
 
 function DashboardEntry() {
   const { pathname, search } = useLocation()
@@ -123,7 +124,7 @@ function DashboardEntry() {
   const status = onboarding.data
   const openSetup =
     checkSetup && !onboarding.isError && status && !status.complete && !status.dismissed &&
-    (!status.steps.profile || (!status.steps.channel && !status.steps.leadSource && status.counts.users === 1))
+    !status.steps.channel && !status.steps.leadSource && status.counts.users === 1 && status.counts.leads === 0
   useEffect(() => {
     if (!canSetUp || pathname !== '/setup') return
     try {
@@ -251,6 +252,7 @@ const configurationRoutes = () => (
     <Route path="channels" element={<Navigate to="/integrations" replace />} />
     <Route path="settings" element={<SettingsLayout />}>
       <Route index element={<Navigate to="workspace" replace />} />
+      <Route path="channels" element={<ChannelsPage />} />
       <Route path="workspace" element={<WorkspaceSettingsPage />} />
       <Route path="commerce" element={<CommerceSettingsPage />} />
       <Route path="whatsapp" element={<Navigate to="/integrations/whatsapp/configure" replace />} />

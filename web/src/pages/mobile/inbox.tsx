@@ -1,3 +1,5 @@
+import { useOutreachChannels } from '@/hooks/use-outreach-channels'
+import { mobileChannels } from '@/components/mobile/channel-options'
 import { Suspense, lazy, useDeferredValue, useEffect, useRef } from 'react'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -41,7 +43,11 @@ export default function MobileInboxPage() {
   const search = params.get('search') || ''
   const deferred = useDeferredValue(search.trim())
   const channelValue = params.get('filterChannel') as ConversationChannel
-  const channel = CONVERSATION_CHANNELS.includes(channelValue) ? channelValue : 'all'
+  const { connected, health, isEnabled } = useOutreachChannels()
+  const permitted = mobileChannels(connected, privateSales)
+  const filters = CONVERSATION_CHANNELS.filter(id => id === 'webchat'
+    ? health?.webchat?.status === 'ready' : permitted.includes(id))
+  const channel = filters.includes(channelValue) ? channelValue : 'all'
   const queueValue = params.get('state') as InboxThreadState
   const queue = ['all', 'needs_reply', 'waiting', 'resolved'].includes(queueValue)
     ? queueValue
@@ -148,7 +154,8 @@ export default function MobileInboxPage() {
   )
   const openThread = (thread: InboxThreadSummary) => {
     rememberScroll()
-    const draft = loadDraft(dashboardScope, thread.leadId)
+    const stored = loadDraft(dashboardScope, thread.leadId)
+    const draft = stored && permitted.includes(stored.channel) ? stored : null
     const accountId =
       draft?.senderAccountId ??
       (thread.channel === 'email' ? thread.senderAccountId : null)
@@ -241,7 +248,7 @@ export default function MobileInboxPage() {
                   }
                 >
                   <option value="all">All channels</option>
-                  {CONVERSATION_CHANNELS.map((id) => (
+                  {filters.map((id) => (
                     <option key={id} value={id}>
                       {CHANNELS[id].label}
                     </option>
@@ -287,7 +294,7 @@ export default function MobileInboxPage() {
             }}
           />
         )}
-        <OtherEmail mobile />
+        {isEnabled('email') && <OtherEmail mobile />}
         {hasCapability('page.campaigns') && (
           <Button asChild size="sm" variant="ghost" className="min-h-11 px-2">
             <Link to="/m/delivery" state={{ inboxSearch: params.toString() }}>

@@ -96,7 +96,7 @@ function UserMenu({ onOpenShortcuts }: { onOpenShortcuts: () => void }) {
         <DropdownMenuItem asChild>
           <a href={SUPPORT_URL} target="_blank" rel="noreferrer">
             <MessageCircleMore className="h-3.5 w-3.5" />
-            Help &amp; community
+            Help &amp; support
           </a>
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={onOpenShortcuts}>
@@ -117,6 +117,7 @@ export function Topbar({ onOpenSearch, onOpenShortcuts }: { onOpenSearch: () => 
   const privateSales = usePrivateSalesAgent()
   const location = useLocation()
   const pathname = location.pathname.replace(/^\/dev\/shell(?:\/|$)/, '/') || '/overview'
+  const PageTitle = pathname === '/overview' || pathname === '/' ? 'span' : 'h1'
   const page = PAGE_TITLES.find((item) => (pathname === '/' ? '/overview' : pathname).startsWith(item.route))
 
   return (
@@ -128,9 +129,9 @@ export function Topbar({ onOpenSearch, onOpenShortcuts }: { onOpenSearch: () => 
         </button>
       </DialogTrigger>
 
-      <h1 className="min-w-0 truncate text-sm font-semibold tracking-tight">
+      <PageTitle className="min-w-0 truncate text-sm font-semibold tracking-tight">
         {page?.title || 'Dashboard'}
-      </h1>
+      </PageTitle>
 
       <span aria-hidden="true" className="hidden h-4 w-px bg-border sm:block" />
 
