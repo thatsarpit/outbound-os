@@ -86,3 +86,20 @@ test('Mobile private sales cannot add disabled channels, including via stale lin
   assert.equal(mobileReplyChannel(['email', 'whatsapp'], null, history), 'whatsapp');
   assert.equal(mobileReplyChannel(['email', 'whatsapp'], 'email', history), 'email');
 });
+
+test('email preview exposes only configured postal details and the actual unsubscribe method', async () => {
+  const { outreachFooterPreview } = await import('../web/src/lib/outreach-footer.ts');
+  const config = {
+    automatic: true, postal: ' 1 Example Street ', oneClick: true, manualLink: true,
+    recipientLink: 'https://example.test/private-link',
+  };
+  assert.deepEqual(outreachFooterPreview(config), { mode: 'one-click', postal: '1 Example Street' });
+  assert.deepEqual(outreachFooterPreview({ ...config, manualLink: false }), { mode: 'one-click', postal: '1 Example Street' });
+  assert.deepEqual(outreachFooterPreview({ ...config, oneClick: false }), { mode: 'link', postal: '1 Example Street' });
+  for (const patch of [{ automatic: false }, { postal: null }, { postal: ' ' }, { oneClick: false, manualLink: false }]) {
+    assert.deepEqual(outreachFooterPreview({ ...config, ...patch }), { mode: 'manual' });
+  }
+  for (const invalid of [undefined, {}, { ...config, oneClick: 'yes' }, { ...config, postal: {} }]) {
+    assert.equal(outreachFooterPreview(invalid), null);
+  }
+});

@@ -1,4 +1,4 @@
-import { emailPolicy } from './emailPolicy.js';
+import { emailPolicy, footerSnapshot } from './emailPolicy.js';
 import { rotationIssue } from './campaignRotation.js';
 export { emailPolicy } from './emailPolicy.js';
 import { senderPaused } from './senderCenter.js';
@@ -78,20 +78,15 @@ export async function campaignPreflight(db, campaign) {
       seen.add(key);
     }
     if (channel === 'email') {
-      let policy;
       if (campaign.emailRotation) {
         const problem = await rotationIssue(db, campaign, leads, now);
         if (problem) add('rotation', problem);
-        else
-          policy = {
-            postal: process.env.OUTBOUNDOS_POSTAL_ADDRESS?.trim(),
-            link: process.env.OUTBOUNDOS_UNSUBSCRIBE_URL?.trim(),
-          };
+        else if (!footerSnapshot()) add('email_setup', 'Configure a postal address and an unsubscribe link.');
       } else {
         const sender = senderId && (await db.emailAccount.findUnique({ where: { id: senderId } }));
         if (sender && (await senderPaused(db, channel, senderId)))
           add('email_paused', 'Resume email automation for this sender or choose another sender.');
-        policy = emailPolicy(sender || null);
+        const policy = emailPolicy(sender || null);
         if (policy.error) add('email_setup', policy.error);
         else {
           const capacity = await warmupCapacity(db, sender, now);
@@ -116,17 +111,9 @@ export async function campaignPreflight(db, campaign) {
           }
         }
       }
-      if (policy && !policy.error) {
-        const copies = [campaign.messageTemplate, campaign.variantBTemplate].filter(Boolean);
-        if (
-          !campaign.messageTemplate?.trim() ||
-          copies.some(
-            (text) =>
-              !text.split(/[\s<>"']+/).some((part) => part === policy.link) || !text.includes(policy.postal),
-          )
-        ) {
-          add('email_footer', 'Add the configured unsubscribe URL and postal address to each email variant.');
-        }
+      // The transport adds the same configured footer to either variant.
+      if (!campaign.messageTemplate?.trim() || (campaign.variantBTemplate && !campaign.variantBTemplate.trim())) {
+        add('email_content', 'Enter content for each email variant.');
       }
       const eligible = [...seen].filter(Boolean);
       for (let offset = 0; offset < eligible.length; offset += 400) {

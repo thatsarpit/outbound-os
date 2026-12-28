@@ -42,6 +42,8 @@ function configure(t) {
     ...original,
     OUTBOUNDOS_WORKSPACE_ID: 'sales',
     OUTBOUNDOS_REVENUE_TOOLS: 'true',
+    OUTBOUNDOS_UNSUBSCRIBE_SECRET: '',
+    OUTBOUNDOS_UNSUBSCRIBE_ORIGIN: '',
     OUTBOUNDOS_POSTAL_ADDRESS: postal,
     OUTBOUNDOS_UNSUBSCRIBE_URL: link,
     OUTBOUNDOS_VERIFIED_EMAIL_DOMAINS: 'other.test, EXAMPLE.TEST',
@@ -119,14 +121,34 @@ test('preflight checks both variants, duplicate destinations, verification, paus
     emailVerification: { count: async () => 1 },
   };
   assert.deepEqual(await campaignPreflight(db, campaign), { enabled: true, issues: [] });
+  assert.deepEqual(await campaignPreflight(db, { ...campaign, messageTemplate: 'Hi', variantBTemplate: 'Hello' }),
+    { enabled: true, issues: [] });
   db.systemConfig.findUnique = async ({ where }) => (where.key === 'sending_paused' ? { value: 'true' } : null);
   db.campaignLead.findMany = async () => [{ lead }, { lead: { ...lead, id: 10, email: 'BUYER@example.test' } }];
   db.message.count = async () => 9;
   db.emailVerification.count = async () => 0;
-  const bad = { ...campaign, variantBTemplate: 'Missing footer' };
+  const bad = { ...campaign, variantBTemplate: '   ' };
   const result = await campaignPreflight(db, bad);
   const codes = result.issues.map((issue) => issue.code);
-  for (const code of ['paused', 'email_duplicate', 'email_capacity', 'email_footer', 'verification'])
+  for (const code of ['paused', 'email_duplicate', 'email_capacity', 'email_content', 'verification'])
     assert.ok(codes.includes(code), code);
   await assert.rejects(enforcePreflight(db, bad), { statusCode: 409 });
+});
+
+test('a signed footer needs no static page and changes to its destination invalidate review', async t => {
+  configure(t);
+  const { campaignLaunchReview, requireCampaignLaunchReview } = await import('../src/services/campaignLaunchReview.js');
+  const { randomUUID } = await import('node:crypto');
+  const db = { campaignLead: { findMany: async () => [{ id: 1, lead }] } };
+  process.env.OUTBOUNDOS_UNSUBSCRIBE_ORIGIN = 'https://outreach.example.test';
+  process.env.OUTBOUNDOS_UNSUBSCRIBE_SECRET = randomUUID();
+  delete process.env.OUTBOUNDOS_UNSUBSCRIBE_URL;
+  assert.deepEqual(emailPolicy(sender), { postal, link: null, oneClickOrigin: 'https://outreach.example.test' });
+  const before = await campaignLaunchReview(db, campaign);
+  process.env.OUTBOUNDOS_UNSUBSCRIBE_ORIGIN = 'https://other.example.test';
+  const after = await campaignLaunchReview(db, campaign);
+  assert.notEqual(after.audienceHash, before.audienceHash);
+  await assert.rejects(requireCampaignLaunchReview(db, campaign, before.token), { statusCode: 409 });
+  delete process.env.OUTBOUNDOS_POSTAL_ADDRESS;
+  assert.ok(emailPolicy(sender).error);
 });

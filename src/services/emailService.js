@@ -1,7 +1,7 @@
 import { ACTIVATION_REQUIRED, isEmailActivationError } from '../utils/emailActivation.js';
 import { senderPaused, senderOrder } from './senderCenter.js';
 import { revenueEnabled } from '../utils/revenueTools.js';
-import { oneClickHeaders } from '../utils/oneClick.js';
+import { outreachEmail, recipientPolicy } from './outreachEmail.js';
 import { loadWarmup, warmupCapacity } from './emailWarmup.js';
 import { encrypt, decrypt } from '../utils/mailPassword.js';
 import { openBrevo, sealBrevo } from '../utils/brevoCredential.js';
@@ -31,7 +31,6 @@ import { usesCloudflareReceiving, emailReceivingStatus, loadEmailReceiptEvidence
 import emailVerification from './emailVerification.js';
 import { emailIdentity, recipientAddresses } from '../utils/emailVerification.js';
 import { HUMAN_REPLY_WHERE } from '../utils/emailInbound.js';
-import { listUnsubscribeHeader } from '../utils/emailUnsubscribe.js';
 import { EmailAttachmentError, emailAttachmentIds, resolveEmailAttachments } from './emailAttachments.js';
 
 export const SCHEDULED_EMAIL_KEY_PREFIX = 'scheduled-email:';
@@ -622,6 +621,8 @@ class EmailService {
     }
     await emailVerification.assertRecipients(recipients);
 
+    const shared = !!cc || !!bcc || recipients.length > 1;
+    const policy = recipientPolicy(shared);
     const capacity = await this._reserveSendCapacity(account.id, { excludeMessageId: existingMessageId, automated });
     if (!capacity.ok) return { success: false, error: capacity.error, ...(capacity.reason && { reason: capacity.reason }) };
     account = capacity.account;
@@ -642,15 +643,19 @@ class EmailService {
       previousSubject: inReplyTo ? subject : null,
     });
 
+    let delivery;
+    try {
+      const text = policy.automatic && (!body || body === htmlBody) ? this._htmlToText(fullHtml) : body;
+      delivery = outreachEmail({ lead, sender: account.email, shared, policy, text, html: fullHtml });
+    } catch (error) {
+      await this._releaseSendCapacity(account.id).catch(() => {});
+      throw error;
+    }
     const mailOptions = {
       from: `"${fromName}" <${account.email}>`,
       to: lead.email,
       subject: normalizedSubject,
-      text: body,
-      html: fullHtml,
-      headers: {
-        ...oneClickHeaders(lead, listUnsubscribeHeader(account.email, lead.email)),
-      },
+      ...delivery,
     };
 
     if (cc) mailOptions.cc = cc;
@@ -768,8 +773,7 @@ class EmailService {
         const headers = {
           'X-Mailin-custom': `lead_id:${lead.id}|outboundos_message_id:${existingMessageId || ''}`,
           'Idempotency-Key': stableBrevoIdempotencyKey(`outboundos:email:${existingMessageId || `${lead.id}:${normalizedSubject}`}`),
-          ...oneClickHeaders(lead, listUnsubscribeHeader(account.email, lead.email)),
-          ...(inReplyTo ? { 'In-Reply-To': inReplyTo, References: inReplyTo } : {}),
+          ...delivery.headers,
         };
         const result = await this._brevoRequest(account, '/smtp/email', {
           method: 'POST',
@@ -780,8 +784,8 @@ class EmailService {
             ...(bcc ? { bcc: String(bcc).split(',').map((email) => ({ email: email.trim() })).filter((item) => item.email) } : {}),
             replyTo: { name: fromName, email: account.email },
             subject: normalizedSubject,
-            htmlContent: fullHtml,
-            textContent: body || this._htmlToText(fullHtml),
+            htmlContent: delivery.html,
+            textContent: delivery.text || this._htmlToText(fullHtml),
             headers,
             tags: ['outboundos'],
           },

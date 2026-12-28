@@ -12,8 +12,16 @@ Automatic processing requires complete reports received over the sending account
 
 Supported permanent address failures are 5.1.1, 5.1.2, 5.1.3 and 5.1.6. A structured abuse feedback report with a verifiable original recipient records a complaint. Temporary errors, forwarded mail, free-text claims and ambiguous or redacted reports cannot suppress contacts this way. Many providers use different formats or separate feedback loops. Check your provider console and record confirmed requests manually when necessary.
 
-## Optional one-click headers
+## Recipient unsubscribe
 
-Use a dedicated HTTPS origin that routes directly to this workspace. Set OUTBOUNDOS_UNSUBSCRIBE_ORIGIN to the origin without a trailing slash. Set OUTBOUNDOS_UNSUBSCRIBE_SECRET to a unique random secret of at least 32 characters. Keep it outside source control and redact the opt-out path in proxy logs. Changing the key, workspace ID or address invalidates previous links.
+These settings apply to individual outreach email in opted-in secondary workspaces. The primary workspace keeps its existing delivery behavior. System email and provider-managed marketing batches have separate delivery paths.
 
-The individual email path adds signed HTTPS and mailto options plus List-Unsubscribe-Post. Only a valid form POST can opt out. A link preview or GET has no effect. Without both settings, mailto remains available. Configure your provider to sign the headers and verify them in a delivered test before relying on mailbox buttons. This is separate from the visible unsubscribe page in the message footer.
+1. Set `OUTBOUNDOS_POSTAL_ADDRESS` to the business mailing address.
+2. Set `OUTBOUNDOS_UNSUBSCRIBE_ORIGIN` to a dedicated HTTPS origin without a path or trailing slash. Route only the public opt-out endpoint to the intended workspace. The trusted proxy must replace any incoming `x-outboundos-workspace` header with that workspace’s own ID. Never log the signed path or send it to analytics.
+3. Set `OUTBOUNDOS_UNSUBSCRIBE_SECRET` to a unique random secret of at least 32 characters. Keep it outside source control. Changing the key, workspace ID or contact address invalidates earlier links.
+4. For a static alternative, configure a working HTTPS opt-out page in `OUTBOUNDOS_UNSUBSCRIBE_URL`. Confirm that it records requests for the correct workspace. Messages with copied recipients use this page. Without a static fallback, send separately so a copied recipient cannot opt out another person.
+5. Review **Integrations → Email → Sender defaults** and the **Email preview** in campaign creation. The preview shows the address and link type. Each recipient’s signed URL is generated at delivery. Existing matching footer links can be used in either email variant. For a custom HTML template, use `{{ unsubscribe }}` as an unsubscribe anchor’s destination.
+
+Opening a signed link shows a confirmation page. Only a confirmed form submission or a mail client's one-click POST updates matching contacts and cancels queued outreach. Repeating a successful request does not add another opt-out record. Normal link previews leave consent unchanged.
+
+Before launch, deliver to a controlled test inbox and check the actual footer and reply path. Confirm that the provider preserves and signs both `List-Unsubscribe` and `List-Unsubscribe-Post`. Test the mail client action and the browser confirmation separately, then verify that suppression blocks further email to that address. A successful local test cannot establish public routing or mailbox support.
