@@ -8,7 +8,16 @@ import type {
   PaginatedResponse,
 } from '../types'
 
+export interface EmailCheckJob {
+  id: string
+  status: string
+  total: number
+  checked: number
+  error?: string | null
+}
+
 export interface LeadFilters {
+  emailVerdict?: import('../../lib/lead-verification').EmailVerdict
   page?: number
   limit?: number
   hasQueuedMessages?: boolean
@@ -71,6 +80,11 @@ export interface BulkLeadReview {
 }
 
 export const leadsApi = {
+  verifyEmails: (leadIds: number[]) =>
+    api.post<EmailCheckJob>('/email/verification/jobs', { leadIds, force: true }),
+  getEmailCheck: (id: string) =>
+    api.get<EmailCheckJob>(`/email/verification/jobs/${encodeURIComponent(id)}`),
+
   closeDeal: (leadId: number, dealValue: number) => api.patch(`/leads/${leadId}/deal`, { dealValue }),
   /** Distinct lead tags with counts, derived from the data rather than hardcoded. */
   getTags: () => api.get<{ tags: Array<{ tag: string; count: number }> }>('/leads/tags'),

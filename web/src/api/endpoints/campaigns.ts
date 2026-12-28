@@ -79,6 +79,7 @@ export interface CampaignMutationPayload {
 
 export interface CampaignPreviewLeadsResponse {
   emailVerificationRequired?: boolean
+  verification?: { counts: Record<string, number>; warning: string | null; unknownPercent: number; unknownPolicy: 'hold' | 'send' }
   count: number
   sample: Lead[]
   matchedCount?: number

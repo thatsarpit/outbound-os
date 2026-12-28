@@ -9,6 +9,8 @@ import {
   type VisibilityState,
 } from '@tanstack/react-table'
 import { DataTable } from '@/components/ui/data-table'
+import { EmailCheckBadge, useLeadEmailCheck } from '@/components/leads/lead-email-check'
+import { verdictLabels, verificationSelection, type EmailVerdict } from '@/lib/lead-verification'
 import { LeadQuality } from '@/components/leads/lead-quality'
 import { LeadDetailDrawer } from '@/components/leads/lead-detail-drawer'
 import { WhatsAppCampaignComposer } from '@/components/campaigns/whatsapp-campaign-composer'
@@ -63,6 +65,7 @@ import {
   Pause,
   Play,
   MessageSquare,
+  MailCheck,
 } from 'lucide-react'
 import { useAuthStore } from '@/stores/auth-store'
 import { useOnlineStatus } from '@/hooks/use-online-status'
@@ -167,13 +170,20 @@ export default function LeadsPage() {
     sortDir: 'desc',
   })
   const showWhatsApp = isEnabled('whatsapp')
-  const filters = useMemo(() => showWhatsApp ? requestedFilters : {
+  const showEmail = isEnabled('email')
+  const allowChecks = showEmail && user?.role === 'admin' && dashboardScope !== 'demo'
+  const canVerify = allowChecks && online
+  const checks = useLeadEmailCheck(dashboardScope, allowChecks)
+  const filters = useMemo(() => ({
     ...requestedFilters,
-    status: requestedFilters.status === 'wa_unavailable' ? '' : requestedFilters.status,
-    tags: requestedFilters.tags === 'whatsapp_opt_in_attested' ? '' : requestedFilters.tags,
-    whatsappAvailability: undefined,
-    whatsappConsent: undefined,
-  }, [requestedFilters, showWhatsApp])
+    emailVerdict: showEmail ? requestedFilters.emailVerdict : undefined,
+    ...(!showWhatsApp && {
+      status: requestedFilters.status === 'wa_unavailable' ? '' : requestedFilters.status,
+      tags: requestedFilters.tags === 'whatsapp_opt_in_attested' ? '' : requestedFilters.tags,
+      whatsappAvailability: undefined,
+      whatsappConsent: undefined,
+    }),
+  }), [requestedFilters, showWhatsApp, showEmail])
   /* Saved views: named filter presets. Operators repeat the same few filter
      combinations daily; rebuilding them by hand each time is the tax this
      removes. */
@@ -306,10 +316,6 @@ export default function LeadsPage() {
   delete selectionFilters.sortBy
   delete selectionFilters.sortDir
   delete selectionFilters.sortOrder
-  const filterKey = JSON.stringify([dashboardScope, Object.entries(selectionFilters).sort(([a], [b]) => a.localeCompare(b))])
-  const [selection, setSelection] = useState(() => emptySelection(filterKey))
-  if (selection.filterKey !== filterKey) setSelection(emptySelection(filterKey))
-
   const {
     data,
     isLoading,
@@ -317,10 +323,20 @@ export default function LeadsPage() {
     refetch: refetchLeads,
     isPlaceholderData,
   } = useQuery({
-    queryKey: ['leads', pooledFilters],
+    queryKey: ['leads', dashboardScope, pooledFilters],
     queryFn: () => leadsApi.getLeads(pooledFilters),
-    placeholderData: (prev) => prev,
+    placeholderData: (prev, query) => query?.queryKey[1] === dashboardScope ? prev : undefined,
   })
+
+  // A recheck can remove a lead from a filtered page while it is selected.
+  // Do not export or modify addresses that are no longer shown there.
+  const filterKey = JSON.stringify([
+    dashboardScope,
+    Object.entries(selectionFilters).sort(([a], [b]) => a.localeCompare(b)),
+    filters.emailVerdict && data?.data.map((lead) => lead.id),
+  ])
+  const [selection, setSelection] = useState(() => emptySelection(filterKey))
+  if (selection.filterKey !== filterKey) setSelection(emptySelection(filterKey))
 
   const deleteLeadMutation = useMutation({
     networkMode: 'always',
@@ -372,12 +388,14 @@ export default function LeadsPage() {
     onError: (error: Error) => toast.error(error.message),
   })
   const selectedCount = selection.all ? Math.max(0, total - selection.ids.size) : selection.ids.size
+  const selectedEmailIds = verificationSelection(selection, leads, total)
   const rowIsSelected = (id: number) => selection.all !== selection.ids.has(id)
   const pageSelectedCount = leads.filter((lead) => rowIsSelected(lead.id)).length
   const pageIsSelected = leads.length > 0 && pageSelectedCount === leads.length
   const hasActiveFilters = Boolean(
     filters.status ||
     filters.outreachHistory ||
+    filters.emailVerdict ||
     filters.country ||
     filters.whatsappAvailability ||
     filters.whatsappConsent ||
@@ -416,6 +434,7 @@ export default function LeadsPage() {
       ...f,
       status: '',
       outreachHistory: undefined,
+      emailVerdict: undefined,
       country: undefined,
       whatsappAvailability: undefined,
       whatsappConsent: undefined,
@@ -533,6 +552,12 @@ export default function LeadsPage() {
       size: 130,
     },
     {
+      id: 'emailVerification',
+      header: 'Email check',
+      cell: ({ row }) => <EmailCheckBadge lead={row.original} />,
+      size: 150,
+    },
+    {
       accessorKey: 'leadTier',
       header: 'Tier',
       cell: ({ getValue }) => {
@@ -621,7 +646,7 @@ export default function LeadsPage() {
           leadAutomationMutation.isPending && leadAutomationMutation.variables?.leadId === lead.id
 
         return (
-          <div className="flex items-center justify-end gap-1">
+          <div className="flex items-center justify-end gap-1" onClick={(event) => event.stopPropagation()}>
             {canEdit && (
               <AiOutreachButton
                 iconOnly
@@ -651,6 +676,15 @@ export default function LeadsPage() {
                   <Eye className="h-4 w-4" />
                   View details
                 </DropdownMenuItem>
+                {canVerify && lead.email?.trim() && (
+                  <DropdownMenuItem
+                    disabled={!canSelect || checks.busy}
+                    onClick={() => checks.verify([lead.id])}
+                  >
+                    <MailCheck className="h-4 w-4" />
+                    {lead.emailVerification ? 'Recheck email' : 'Verify email'}
+                  </DropdownMenuItem>
+                )}
                 <DropdownMenuItem
                   onClick={() => toggleLeadAutomation(lead)}
                   disabled={!canEdit || pending}
@@ -697,7 +731,9 @@ export default function LeadsPage() {
 
   const table = useReactTable({
     data: leads,
-    columns: canManage ? columns : columns.filter((column) => column.id !== 'select'),
+    columns: columns.filter((column) =>
+      (canManage || column.id !== 'select') && (showEmail || column.id !== 'emailVerification'),
+    ),
     getCoreRowModel: getCoreRowModel(),
     manualPagination: true,
     pageCount: pages,
@@ -893,7 +929,7 @@ export default function LeadsPage() {
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
-            {canManage && total > 0 && selectedCount === 0 && !selection.all && (
+            {canManage && !filters.emailVerdict && total > 0 && selectedCount === 0 && !selection.all && (
               <div className="flex flex-wrap gap-2">
                 <Button size="sm" variant="ghost" disabled={!canSelect}
                   onClick={() => setSelection({ filterKey, all: true, ids: new Set() })}>
@@ -921,11 +957,23 @@ export default function LeadsPage() {
                 <span className="text-sm text-text-secondary" aria-live="polite">
                   {selectedCount.toLocaleString()} selected
                 </span>
-                {!selection.all && total > selectedCount && (
+                {!filters.emailVerdict && !selection.all && total > selectedCount && (
                   <Button size="sm" variant="ghost" disabled={!canSelect}
                     onClick={() => setSelection({ filterKey, all: true, ids: new Set() })}>
                     Select all {total.toLocaleString()} results
                   </Button>
+                )}
+                {canVerify && selectedEmailIds && selectedEmailIds.length > 0 && (
+                  <Button size="sm" variant="secondary"
+                    disabled={!canSelect || checks.busy || selectedEmailIds.length > 20_000}
+                    leftIcon={<MailCheck className="size-4" />}
+                    onClick={() => checks.verify(selectedEmailIds)}
+                  >
+                    Recheck selected emails
+                  </Button>
+                )}
+                {canVerify && !selectedEmailIds && (
+                  <span className="text-xs text-text-secondary">Select individual leads or a page to verify email addresses.</span>
                 )}
                 {campaigns.includes('whatsapp') && <Button
                   size="sm"
@@ -962,6 +1010,14 @@ export default function LeadsPage() {
         </div>
       </section>
 
+      {checks.notice}
+      {canManage && filters.emailVerdict && (
+        <p className="text-xs text-text-secondary">
+          Email check · {verdictLabels[filters.emailVerdict]}. Select leads on this page to export or edit these results.
+          <button className="ml-2 underline" onClick={() => setFilters((f) => ({ ...f, emailVerdict: undefined, page: 1 }))}>Clear email filter</button>
+        </p>
+      )}
+
       {/* Filter bar */}
       {showFilters && (
         <div className="glass rounded-lg p-4 animate-slide-up">
@@ -988,6 +1044,19 @@ export default function LeadsPage() {
                 <option key={country} value={country}>{country} ({count.toLocaleString()})</option>
               ))}
             </select>
+            {showEmail && (
+              <select
+                aria-label="Filter by email verification"
+                value={filters.emailVerdict ?? ''}
+                onChange={(e) => setFilters((f) => ({ ...f, emailVerdict: (e.target.value || undefined) as EmailVerdict | undefined, page: 1 }))}
+                className={filterSelectClass}
+              >
+                <option value="">All email checks</option>
+                {Object.entries(verdictLabels).map(([value, label]) => (
+                  <option key={value} value={value}>{label}</option>
+                ))}
+              </select>
+            )}
             <select
               aria-label="Filter by lead status"
               value={filters.status}
@@ -1208,6 +1277,21 @@ export default function LeadsPage() {
                           <Badge size="md">{lead.score ?? '—'} score</Badge>
                         </div>
 
+                        {showEmail && lead.email?.trim() && (
+                          <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
+                            <span className="text-text-secondary">Email</span>
+                            <EmailCheckBadge lead={lead} />
+                            {canVerify && (
+                              <button type="button" className="ml-auto py-2 font-medium text-accent disabled:opacity-50"
+                                disabled={!canSelect || checks.busy} onClick={() => checks.verify([lead.id])}>
+                                {lead.emailVerification ? 'Recheck email' : 'Verify email'}
+                              </button>
+                            )}
+                            {lead.emailVerification?.reasonText && (
+                              <p className="w-full text-text-secondary">{lead.emailVerification.reasonText}</p>
+                            )}
+                          </div>
+                        )}
                         <div className="mt-3 grid grid-cols-2 gap-2 text-xs text-text-muted">
                           <span className="rounded-md bg-surface-raised px-3 py-2">
                             Source:{' '}
@@ -1228,8 +1312,10 @@ export default function LeadsPage() {
                             </span>
                           </span>
                           <span className="rounded-md bg-surface-raised px-3 py-2">
-                            Follow-ups:{' '}
-                            <span className="text-text-secondary">{lead.followupCount ?? 0}</span>
+                            Follow-ups{' '}
+                            <span className="text-text-secondary">
+                              {(showWhatsApp ? lead.followupCount ?? 0 : 0) + (showEmail ? lead.emailFollowupCount ?? 0 : 0)}
+                            </span>
                           </span>
                         </div>
 

@@ -526,23 +526,27 @@ export function LeadDetailDrawer({
                 {canManage && <div className="px-4 pt-3 sm:px-6"><LeadResearch key={lead.id} id={lead.id} /></div>}
                 {canManage && <ScoreDetails key={"score-" + lead.id} id={lead.id} />}
 
-                <div className="grid grid-cols-2 gap-3 border-b border-border px-4 py-4 sm:grid-cols-4 sm:px-6">
-                  <div className="rounded-md border border-border bg-surface-raised p-3">
-                    <p className="text-[11px] uppercase tracking-[0.16em] text-text-muted">
-                      WA follow-ups
-                    </p>
-                    <p className="mt-2 text-sm font-semibold text-text-primary">
-                      {lead.followupCount ?? 0}
-                    </p>
-                  </div>
-                  <div className="rounded-md border border-border bg-surface-raised p-3">
-                    <p className="text-[11px] uppercase tracking-[0.16em] text-text-muted">
-                      Email follow-ups
-                    </p>
-                    <p className="mt-2 text-sm font-semibold text-text-primary">
-                      {lead.emailFollowupCount ?? 0}
-                    </p>
-                  </div>
+                <div className="grid grid-cols-2 gap-3 border-b border-border px-4 py-4 sm:grid-cols-[repeat(auto-fit,minmax(90px,1fr))] sm:px-6">
+                  {isEnabled('whatsapp') && (
+                    <div className="rounded-md border border-border bg-surface-raised p-3">
+                      <p className="text-[11px] uppercase tracking-[0.16em] text-text-muted">
+                        WA follow-ups
+                      </p>
+                      <p className="mt-2 text-sm font-semibold text-text-primary">
+                        {lead.followupCount ?? 0}
+                      </p>
+                    </div>
+                  )}
+                  {isEnabled('email') && (
+                    <div className="rounded-md border border-border bg-surface-raised p-3">
+                      <p className="text-[11px] uppercase tracking-[0.16em] text-text-muted">
+                        Email follow-ups
+                      </p>
+                      <p className="mt-2 text-sm font-semibold text-text-primary">
+                        {lead.emailFollowupCount ?? 0}
+                      </p>
+                    </div>
+                  )}
                   <div className="rounded-md border border-border bg-surface-raised p-3">
                     <p className="text-[11px] uppercase tracking-[0.16em] text-text-muted">
                       Last touch

@@ -540,8 +540,25 @@ function sampleSourceOption(value: string, label: string) {
   return { value, label, count: FIXTURE_LEADS.filter(lead => fixtureSourceMatches(lead, value)).length }
 }
 
+function sampleEmailCheck(lead: (typeof FIXTURE_LEADS)[number]) {
+  if (!lead.email?.trim()) return null
+  const examples = [
+    null,
+    { status: 'ready', score: 90, reasonText: 'A recent delivery was confirmed for this address.' },
+    { status: 'unknown', score: 42, reasonText: 'Mailbox delivery could not be confirmed.' },
+    { status: 'invalid', score: 0, reasonText: 'A previous message permanently bounced.' },
+    { status: 'role', score: 48, reasonText: 'This address may be shared by a team.' },
+    { status: 'catch_all', score: 40, reasonText: 'This domain accepts mail for multiple aliases.' },
+    { status: 'risky', score: 25, reasonText: 'Review the address before sending.' },
+    { status: 'disposable', score: 0, reasonText: 'This domain provides temporary addresses.' },
+  ]
+  return examples[lead.id % examples.length]
+}
+
 function fixtureLeadMatchesFilters(lead: (typeof FIXTURE_LEADS)[number], params: URLSearchParams) {
   const status = params.get('status')
+  const verdict = params.get('emailVerdict')
+  if (verdict && (!lead.email?.trim() || (sampleEmailCheck(lead)?.status ?? 'unchecked') !== verdict)) return false
   const history = params.get('outreachHistory')
   const country = params.get('country')
   const availability = params.get('whatsappAvailability')
@@ -2198,7 +2215,9 @@ const FIXTURE_RESPONSES: Array<[RegExp, FixtureValue]> = [
       const page = Math.max(1, Number(params.get('page')) || 1)
       const limit = Math.max(1, Number(params.get('limit')) || 50)
       return {
-        leads: leads.slice((page - 1) * limit, page * limit),
+        leads: leads.slice((page - 1) * limit, page * limit).map((lead) => ({
+          ...lead, emailVerification: sampleEmailCheck(lead),
+        })),
         total: leads.length,
         page,
         pages: Math.ceil(leads.length / limit),
