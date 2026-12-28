@@ -2,9 +2,10 @@ import { Router } from 'express';
 import { createHash } from 'node:crypto';
 import isEmail from 'validator/lib/isEmail.js';
 import { suppressEmailLeads } from '../utils/emailUnsubscribe.js';
+import { verificationSettings } from '../services/verificationEvidence.js';
 import { revenueEnabled } from '../utils/revenueTools.js';
 
-const filters = ['blocked', 'all', 'opt-out', 'whatsapp', 'bounced', 'complained', 'unsubscribed', 'suppressed'];
+const filters = ['blocked', 'all', 'opt-out', 'whatsapp', 'bounced', 'complained', 'unsubscribed', 'suppressed', 'verification'];
 const limit = 20;
 const invalid = (statusCode, message) => Object.assign(new Error(message), { statusCode });
 
@@ -20,19 +21,26 @@ async function list(db, { filter = 'blocked', q = '', page = '1' }) {
   }
   // Split comma-separated tags before matching, so substrings cannot create
   // an opt-out. Only the boolean leaves the database, never the lead's tags.
+  const { enabled } = await verificationSettings(db);
   const rows = await db.$queryRaw`
     WITH contacts AS (
-      SELECT id, name, email, emailOptOut, lower(emailStatus) AS status,
+      SELECT id, name, Lead.email AS email, emailOptOut, lower(emailStatus) AS status,
+        v.reason AS verificationReason,
         EXISTS (
           SELECT 1 FROM json_each('[' || replace(json_quote(coalesce(tags, '')), ',', '","') || ']')
           WHERE lower(trim(value)) IN ('optout','opt_out','opted_out','unsubscribed','do_not_contact','dnc',
             'whatsapp_optout','whatsapp_opt_out','whatsapp_opted_out','whatsapp_unsubscribed','whatsapp_do_not_contact','whatsapp_dnc')
         ) AS wa
-      FROM Lead WHERE instr(lower(name), lower(${q.trim()})) > 0
+      FROM Lead LEFT JOIN EmailVerification v ON ${enabled ? 1 : 0} = 1 AND v.email = lower(trim(Lead.email))
+        AND v.status IN ('invalid','disposable') AND v.reason NOT IN ('suppressed','hard_bounce')
+        AND json_valid(v.result) AND json_extract(v.result,'$.version') = 2
+        AND (julianday(v.expiresAt) > julianday('now') OR (typeof(v.expiresAt)='integer' AND v.expiresAt > ${Date.now()}))
+      WHERE instr(lower(name), lower(${q.trim()})) > 0 OR instr(lower(Lead.email), lower(${q.trim()})) > 0
     ), filtered AS (
       SELECT * FROM contacts WHERE CASE ${filter}
         WHEN 'all' THEN 1
-        WHEN 'blocked' THEN wa OR emailOptOut OR status IN ('bounced','complained','unsubscribed','suppressed')
+        WHEN 'verification' THEN verificationReason IS NOT NULL
+        WHEN 'blocked' THEN verificationReason IS NOT NULL OR wa OR emailOptOut OR status IN ('bounced','complained','unsubscribed','suppressed')
         WHEN 'opt-out' THEN emailOptOut
         WHEN 'whatsapp' THEN wa
         ELSE status = ${filter} END
@@ -54,7 +62,8 @@ async function list(db, { filter = 'blocked', q = '', page = '1' }) {
         email: row.email,
         emailOptOut: Boolean(row.emailOptOut),
         whatsappOptOut: Boolean(row.wa),
-        status: filters.slice(4).includes(row.status) ? row.status : null,
+        ...(row.verificationReason && { verificationReason: row.verificationReason }),
+        status: filters.slice(4,8).includes(row.status) ? row.status : null,
       })),
   };
 }

@@ -217,6 +217,16 @@ export async function leadListWhere(db, req, filters = req.query) {
   if (search) clauses.push({ OR: ['name', 'websiteLeadLabel', 'websiteSourceName', 'company', 'product', 'mobile', 'email']
     .map((field) => ({ [field]: { contains: search } })) });
 
+  if (filters.emailVerdict !== undefined) {
+    const { verdicts } = await import('./verificationEvidence.js');
+    if (![...verdicts, 'unchecked'].includes(filters.emailVerdict)) badFilter('Choose a valid email verification result.');
+    const { EmailVerificationService } = await import('./emailVerification.js');
+    const { emailIdentity } = await import('../utils/emailVerification.js');
+    const rows = await db.lead.findMany({ where: { AND: clauses, email: { not: null } }, select: { id: true, email: true } });
+    const checks = await new EmailVerificationService({ db }).inspect(rows.map(row => row.email));
+    const matching = rows.filter(row => (checks.get(emailIdentity(row.email))?.status || 'unchecked') === filters.emailVerdict);
+    clauses.push({ id: { in: matching.map(row => row.id) } });
+  }
   if (whatsappAvailability === 'unavailable') clauses.push(unavailableWhatsApp);
   else if (['available', 'unverified', 'no_known_issue'].includes(whatsappAvailability)) {
     clauses.push(

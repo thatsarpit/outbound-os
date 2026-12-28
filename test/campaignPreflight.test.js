@@ -117,16 +117,23 @@ test('preflight checks both variants, duplicate destinations, verification, paus
     systemConfig: { findUnique: async () => null },
     campaignLead: { findMany: async () => [{ lead }] },
     emailAccount: { findUnique: async () => sender },
-    message: { count: async () => 0 },
-    emailVerification: { count: async () => 1 },
+    message: { count: async () => 0, findMany: async () => [{ emailRecipient: lead.email,
+      providerDeliveryStatus: 'delivered', providerDeliveryAt: new Date(confirmed) }] },
+    emailDeliveryEvent: { findMany: async () => [] },
+    emailVerification: { findMany: async () => [{ email: lead.email, status: 'ready', checkedAt: new Date(),
+      expiresAt: new Date(Date.now()+3600000), result: JSON.stringify({ version: 2, email: lead.email, status: 'ready',
+        mailboxVerified: true, canSend: true, evidenceAt: confirmed }) }] },
   };
-  assert.deepEqual(await campaignPreflight(db, campaign), { enabled: true, issues: [] });
+  const confirmed = Date.now();
+  const report = await campaignPreflight(db, campaign);
+  assert.deepEqual(report.issues, []);
+  assert.deepEqual(report.verification.counts, {ready:1});
   assert.deepEqual(await campaignPreflight(db, { ...campaign, messageTemplate: 'Hi', variantBTemplate: 'Hello' }),
-    { enabled: true, issues: [] });
+    report);
   db.systemConfig.findUnique = async ({ where }) => (where.key === 'sending_paused' ? { value: 'true' } : null);
   db.campaignLead.findMany = async () => [{ lead }, { lead: { ...lead, id: 10, email: 'BUYER@example.test' } }];
   db.message.count = async () => 9;
-  db.emailVerification.count = async () => 0;
+  db.emailVerification.findMany = async () => [];
   const bad = { ...campaign, variantBTemplate: '   ' };
   const result = await campaignPreflight(db, bad);
   const codes = result.issues.map((issue) => issue.code);

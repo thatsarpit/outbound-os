@@ -1,3 +1,4 @@
+import { EmailVerificationService } from './emailVerification.js';
 import { emailPolicy, footerSnapshot } from './emailPolicy.js';
 import { rotationIssue } from './campaignRotation.js';
 export { emailPolicy } from './emailPolicy.js';
@@ -45,6 +46,7 @@ export async function campaignPreflight(db, campaign) {
     };
   }
   if (!revenueEnabled() || campaign.channel === 'imessage') return { enabled: false, issues: [] };
+  let verification;
   const issues = new Map();
   const add = (code, message) => issues.set(code, { code, message });
   if (await isOutreachPaused(db)) add('paused', 'Resume workspace outreach before launch.');
@@ -123,15 +125,11 @@ export async function campaignPreflight(db, campaign) {
           AND (emailOptOut = 1 OR emailOptOutAt IS NOT NULL OR emailStatus IN ('bounced','suppressed','complained','unsubscribed'))
           LIMIT 1`;
         if (blocked.length) add('email_blocked', 'Remove addresses suppressed on another contact.');
-        const count = await db.emailVerification.count({
-          where: { email: { in: batch }, status: 'ready', expiresAt: { gt: now } },
-        });
-        if (count !== batch.length)
-          add(
-            'verification',
-            'Run Email verification for all recipients and exclude invalid or unknown addresses.',
-          );
       }
+      const review = await new EmailVerificationService({ db }).audience(eligible, { mandatory: true });
+      verification = review.summary;
+      if (review.ready.size !== eligible.length)
+        add('verification', 'Check recipients in Email verification and remove addresses on hold.');
     } else {
       const sender = senderId && (await db.whatsAppAccount.findUnique({ where: { id: senderId } }));
       if (!sender?.enabled || sender.role !== 'outreach' || !credentialState(sender).ready) {
@@ -184,7 +182,7 @@ export async function campaignPreflight(db, campaign) {
       }
     }
   }
-  return { enabled: true, issues: [...issues.values()] };
+  return { enabled: true, issues: [...issues.values()], ...(verification && { verification }) };
 }
 
 export async function enforcePreflight(db, campaign) {
