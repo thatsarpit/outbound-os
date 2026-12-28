@@ -18,7 +18,7 @@ export function ThreadHeader({
   isMutating = false,
 }: {
   thread?: InboxThreadDetail | null
-  activeChannel: ConversationChannel
+  activeChannel: ConversationChannel | null
   actions?: ReactNode
   drawer?: boolean
   onClose?: () => void
@@ -49,9 +49,9 @@ export function ThreadHeader({
                 <h2 className="truncate text-sm font-semibold text-text-primary">
                   {thread?.leadName || thread?.name || 'Loading conversation'}
                 </h2>
-                <span className="inline-flex items-center gap-1.5 text-[11px] text-text-muted">
+                {activeChannel && <span className="inline-flex items-center gap-1.5 text-[11px] text-text-muted">
                   Reply via <ChannelBadge channel={activeChannel} />
-                </span>
+                </span>}
                 {thread?.threadState && <ThreadStatePill state={thread.threadState} compact />}
               </div>
               <div className="mt-1 flex min-w-0 items-center gap-2 text-xs text-text-muted">

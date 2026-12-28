@@ -1,3 +1,4 @@
+import { useWorkspaceChannels } from '@/hooks/use-workspace-channels'
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { PenLine, Send, RefreshCw, Loader2, Repeat, MessageCircle, Mail } from 'lucide-react'
@@ -94,22 +95,25 @@ export function AiOutreachButton({
   onSent,
 }: AiOutreachButtonProps) {
   const queryClient = useQueryClient()
-  const hasWhatsApp = !!leadMobile?.trim()
-  const hasEmail = !!leadEmail?.trim()
+  const { isConnected } = useWorkspaceChannels()
+  const hasWhatsApp = isConnected('whatsapp') && !!leadMobile?.trim() && !leadMobile.startsWith('no-phone:')
+  const hasEmail = isConnected('email') && !!leadEmail?.trim()
 
   const [open, setOpen] = useState(false)
   const [opening, setOpening] = useState(false)
   const [sending, setSending] = useState(false)
 
   // WhatsApp channel state
-  const [waOn, setWaOn] = useState(false)
+  const [waChecked, setWaOn] = useState(false)
   const [waDraft, setWaDraft] = useState<AiOutreachDraft | null>(null)
   const [waText, setWaText] = useState('')
   const [waLoading, setWaLoading] = useState(false)
   const [waError, setWaError] = useState<string | null>(null)
 
   // Email channel state
-  const [emailOn, setEmailOn] = useState(false)
+  const [emailChecked, setEmailOn] = useState(false)
+  const waOn = waChecked && hasWhatsApp
+  const emailOn = emailChecked && hasEmail
   const [emailDraft, setEmailDraft] = useState<AiEmailDraft | null>(null)
   const [emailSubject, setEmailSubject] = useState('')
   const [emailText, setEmailText] = useState('')
@@ -248,7 +252,7 @@ export function AiOutreachButton({
         disabled={triggerDisabled}
         className={className}
         title={
-          iconOnly ? label : !hasWhatsApp && !hasEmail ? 'No phone or email on file' : undefined
+          iconOnly ? label : !hasWhatsApp && !hasEmail ? 'No connected channel for this lead' : undefined
         }
         aria-label={iconOnly ? label : undefined}
         onClick={(e) => {
@@ -357,7 +361,7 @@ export function AiOutreachButton({
             ) : (
               hasWhatsApp && (
                 <p className="text-xs text-text-muted">
-                  No email address on file for this lead — WhatsApp only.
+                  WhatsApp is available for this lead.
                 </p>
               )
             )}

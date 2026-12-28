@@ -1,3 +1,4 @@
+import { useWorkspaceChannels } from '@/hooks/use-workspace-channels'
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
@@ -78,6 +79,7 @@ export function CampaignProgress({
   dismissed: boolean
   profile: boolean
 }) {
+  const {isEnabled}=useWorkspaceChannels()
   const { data, isError, isFetching, refetch } = query
   const demo = useAuthStore((s) => s.dashboardScope === 'demo')
   if (!data || isError)
@@ -101,7 +103,7 @@ export function CampaignProgress({
       title: 'Email',
       icon: Mail,
       done: email > 0,
-      metric: email + (email === 1 ? ' verified sender' : ' verified senders'),
+      metric: email + (email === 1 ? ' connected sender' : ' connected senders'),
       detail: email
         ? seen(emailReply) +
           '. Check delivery in an inbox you own, then reply and confirm it arrives.'
@@ -168,12 +170,12 @@ export function CampaignProgress({
         ? '/campaigns?id=' + campaign.id + '&setup=campaign'
         : '/campaigns?create=1&setup=campaign',
     },
-  ]
+  ].filter(row=>!['WhatsApp','Email'].includes(row.title)||isEnabled(row.title))
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-base font-semibold">
-          First campaign · {rows.filter((r) => r.done).length} of 4
+          First campaign · {rows.filter((r) => r.done).length} of {rows.length}
         </h2>
         <Button variant="secondary" size="sm" disabled={isFetching} onClick={() => void refetch()}>
           <RefreshCw className="size-3.5" aria-hidden />

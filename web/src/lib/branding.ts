@@ -5,9 +5,7 @@ export const BRAND_NAME = 'Outbound OS'
 // marketing site.
 export const BRAND_TAGLINE = 'Multichannel sales automation for B2B teams'
 
-// Where "Help" in the account menu goes. Self-hosted installs default to the
-// project's community; a company running it for a team can point this at its
-// own helpdesk or chat at build time.
+// Teams can point the help menu at their own support site at build time.
 export const SUPPORT_URL =
   (import.meta.env.VITE_SUPPORT_URL as string | undefined) ||
-  'https://github.com/thatsarpit/outbound-os/discussions'
+  'https://outboundos.space/docs'

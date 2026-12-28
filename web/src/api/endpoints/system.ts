@@ -9,6 +9,10 @@ export interface SystemStatus {
 export interface SystemHealthIssue {
   severity: 'down' | 'warn'
   area: string
+  code?: string
+  senderIds?: number[]
+  campaignIds?: number[]
+  sequenceCount?: number
   message: string
 }
 
@@ -17,7 +21,12 @@ export interface SystemHealthIssue {
  * typed here; the endpoint also returns cpu/memory/disk raw blocks.
  */
 export interface SystemHealthCheck {
-  health?: { overall: 'ok' | 'degraded' | 'down'; issues: SystemHealthIssue[] }
+  health?: {
+    overall: 'ok' | 'degraded' | 'down'
+    issues: SystemHealthIssue[]
+    channels?: Record<string, 'not_used' | 'not_connected' | 'connected' | 'error'>
+    failedCount?: number
+  }
   db?: string
   instance?: string
   llm?: { model: string; ok: boolean; lastError: string | null; hasApiKey: boolean }

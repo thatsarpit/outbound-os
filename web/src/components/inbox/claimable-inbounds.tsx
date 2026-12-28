@@ -60,7 +60,8 @@ export function ClaimableInbounds({ onClaim }: { onClaim: (leadId: number) => vo
           {available.data?.leads.map(lead => (
             <div key={lead.id} className="flex items-center justify-between gap-3 rounded-lg border border-border p-3">
               <div className="min-w-0">
-                <p className="break-words text-sm font-medium">{lead.source.startsWith('indiamart') ? `IndiaMART · ${CHANNELS[lead.channel ?? 'whatsapp'].label}` : CHANNELS[lead.channel ?? (lead.source === 'browser_chat_widget' ? 'webchat' : 'whatsapp')].label}</p>
+                <p className="break-words text-sm font-medium">{lead.source.startsWith('indiamart') && 'IndiaMART · '}
+                  {lead.channel ? CHANNELS[lead.channel].label : lead.source === 'browser_chat_widget' ? CHANNELS.webchat.label : 'Inbound message'}</p>
                 <p className="text-xs text-text-muted">{formatRelativeTime(lead.createdAt)}</p>
               </div>
               <Button size="sm" className="min-h-11 shrink-0" disabled={claim.isPending} onClick={() => claim.mutate(lead.id)}>

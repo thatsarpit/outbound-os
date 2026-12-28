@@ -47,7 +47,7 @@ export const INTEGRATION_TABS = [
     id: 'email',
     to: '/integrations/email',
     label: 'Email',
-    description: 'Outbound inboxes, provider settings, and send-side hygiene.',
+    description: 'Connect senders, check delivery and set up an inbox for replies.',
     icon: Mail,
   },
   {

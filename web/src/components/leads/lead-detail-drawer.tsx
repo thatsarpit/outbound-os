@@ -1,3 +1,4 @@
+import { useWorkspaceChannels } from '@/hooks/use-workspace-channels'
 import { LeadResearch } from '@/components/leads/lead-research'
 import { ScoreDetails } from './score-details'
 import { LeadCallLink } from './lead-call-link'
@@ -69,6 +70,7 @@ export function LeadDetailDrawer({
   automationPending,
 }: LeadDetailDrawerProps) {
   const queryClient = useQueryClient()
+  const { isEnabled } = useWorkspaceChannels()
   const role = useAuthStore((state) => state.user?.role)
   const online = useOnlineStatus()
   const canEdit = Boolean(role && role !== 'viewer' && online)
@@ -288,12 +290,12 @@ export function LeadDetailDrawer({
                   value={(editForm.email as string) ?? ''}
                   onChange={(e) => setEditForm({ ...editForm, email: e.target.value })}
                 />
-                <Input
+                {isEnabled('telegram') && <Input
                   label="Telegram recipient"
                   placeholder="@username or peer ID"
                   value={(editForm.telegramPeer as string) ?? ''}
                   onChange={(e) => setEditForm({ ...editForm, telegramPeer: e.target.value })}
-                />
+                />}
                 <Input
                   label="Product"
                   value={(editForm.product as string) ?? ''}
@@ -331,7 +333,7 @@ export function LeadDetailDrawer({
                           ? lead.mobile
                           : 'No phone number'}
                       </span>
-                      {lead.mobile.startsWith('no-phone:') &&
+                      {isEnabled('whatsapp') && lead.mobile.startsWith('no-phone:') &&
                         (lead.waUsername || lead.waUserId) && (
                           <p className="text-xs text-text-muted">
                             WhatsApp replies use their WhatsApp identity.
@@ -340,7 +342,7 @@ export function LeadDetailDrawer({
                     </div>
                     <LeadCallLink phone={lead.mobile} />
                   </div>
-                  {lead.waUsername && (
+                  {isEnabled('whatsapp') && lead.waUsername && (
                     <div className="flex items-center gap-3 text-sm">
                       <span className="w-4 text-center text-text-muted" aria-hidden="true">
                         @
@@ -517,7 +519,7 @@ export function LeadDetailDrawer({
                   </div>
                   <div className="glass rounded-lg p-3 text-center">
                     <p className="text-xs text-text-muted">Source</p>
-                    <p className="mt-1 text-sm font-medium capitalize">{lead.source || '—'}</p>
+                    <p className="mt-1 text-sm font-medium">{lead.source === 'csv_import' ? 'CSV import' : lead.source?.replace(/_/g, ' ') || '—'}</p>
                   </div>
                 </div>
 
@@ -576,8 +578,8 @@ export function LeadDetailDrawer({
                   </div>
                 )}
 
-                {['admin', 'manager'].includes(role ?? '') && <WhatsAppConsentPanel key={lead.id} leadId={lead.id} canEdit={canManage} />}
-                <LeadCommunicationsPanel lead={lead} onLeadUpdated={onLeadUpdated} />
+                {isEnabled('whatsapp') && ['admin', 'manager'].includes(role ?? '') && <WhatsAppConsentPanel key={lead.id} leadId={lead.id} canEdit={canManage} />}
+                <LeadCommunicationsPanel key={lead.id} lead={lead} onLeadUpdated={onLeadUpdated} />
 
                 <div className="border-b border-border px-4 py-4 sm:px-6">
                   <div className="mb-3 flex items-start justify-between gap-3">

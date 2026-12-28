@@ -33,7 +33,7 @@ const RECEIVING_LABELS = {
   error: 'Check connection',
   never_synced: 'Waiting for first sync',
   invalid_timestamp: 'Sync time unavailable',
-  direct: 'Cloudflare configured',
+  direct: 'Direct delivery configured',
   stale: 'Sync stale',
   current: 'Sync current',
 }
@@ -115,7 +115,7 @@ export default function EmailSection() {
     <div className="space-y-4">
       {workspaceBase && canConfigure && setup.isError && (
         <p role="alert" className="rounded-lg border border-border p-4 text-sm">
-          Email setup is unavailable. Ask your operator to enable email setup and configure encryption for this workspace.{' '}
+          Email setup is unavailable. Try again or contact support.{' '}
           <button className="underline" onClick={() => void setup.refetch()}>Check again</button>
         </p>
       )}
@@ -136,8 +136,7 @@ export default function EmailSection() {
           <div>
             <p className="text-sm font-semibold">Email connections</p>
             <p className="mt-1 text-sm text-text-secondary">
-              Manage sending providers and reply inboxes separately. Sending verification does not
-              verify receiving.
+              Send a test message, then reply to it to check that replies reach your inbox.
             </p>
           </div>
           <Button
@@ -162,11 +161,11 @@ export default function EmailSection() {
           }
         />
         <InfoTile
-          label="Sending verified"
+          label="Sender connections"
           value={
             accountsError && !rawAccounts ? '—' : `${summary.sendingVerified} / ${summary.enabled}`
           }
-          detail="Enabled accounts with a verified provider"
+          detail="Connection checked. Delivery needs a separate test."
         />
         <InfoTile
           label="Reply inboxes"
@@ -175,7 +174,7 @@ export default function EmailSection() {
               ? '—'
               : `${summary.receivingEnabled} configured`
           }
-          detail={`${summary.receivingDirect} Cloudflare · ${summary.receivingCurrent} IMAP current · ${summary.receivingStale + summary.receivingUnconfirmed} need review`}
+          detail={summary.receivingEnabled ? `${summary.receivingDirect} direct · ${summary.receivingCurrent} synced · ${summary.receivingStale + summary.receivingUnconfirmed} need review` : 'Set up receiving on a sender below.'}
         />
         <InfoTile
           label="Latest IMAP sync"
@@ -186,15 +185,9 @@ export default function EmailSection() {
                 ? formatRelativeTime(summary.lastSyncAt)
                 : 'No sync'
           }
-          detail="Cloudflare delivers directly. IMAP inboxes are checked every five minutes."
+          detail="Connected IMAP inboxes are checked every five minutes."
         />
       </div>
-
-      {canConfigure && <EmailWarmup key={dashboardScope} />}
-      {canConfigure && <SenderOutcomes key={dashboardScope} />}
-      {canConfigure && <SuppressionCenter key={dashboardScope} />}
-      {canConfigure && <EmailVerificationPanel />}
-      {canConfigure && <EmailReceipts key={dashboardScope} accounts={accounts} />}
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {accounts.map((acc) => {
@@ -249,7 +242,7 @@ export default function EmailSection() {
                       }
                     >
                       {health.sending === 'verified'
-                        ? 'Verified'
+                        ? 'Connection checked'
                         : health.sending === 'error'
                           ? 'Verification failed'
                           : health.sending === 'paused'
@@ -344,10 +337,16 @@ export default function EmailSection() {
           <Mail className="mx-auto mb-2 h-10 w-10 text-text-muted/40 animate-pulse" />
           <p className="text-text-secondary text-sm">No email accounts configured</p>
           <p className="mt-1 text-xs text-text-muted">
-            Add a provider to test SMTP and outbound delivery from this workspace.
+            Add a sender, then send a test message to an inbox you own.
           </p>
         </div>
       )}
+
+      {canConfigure && <EmailWarmup key={dashboardScope} />}
+      {canConfigure && <SenderOutcomes key={dashboardScope} />}
+      {canConfigure && <SuppressionCenter key={dashboardScope} />}
+      {canConfigure && <EmailVerificationPanel />}
+      {canConfigure && <EmailReceipts key={dashboardScope} accounts={accounts} />}
 
       {showAdd && <AddEmailModal onClose={() => setShowAdd(false)} />}
       {inboxAccount && (

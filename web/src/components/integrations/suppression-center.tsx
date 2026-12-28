@@ -1,3 +1,4 @@
+import { useWorkspaceChannels } from '@/hooks/use-workspace-channels'
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronDown } from 'lucide-react'
@@ -33,7 +34,10 @@ export function SuppressionCenter() {
   const scope = useAuthStore((s) => s.dashboardScope)
   const client = useQueryClient()
   const [open, setOpen] = useState(false)
-  const [filter, setFilter] = useState('blocked')
+  const { isEnabled } = useWorkspaceChannels()
+  const showWhatsApp = isEnabled('whatsapp')
+  const [selected, setFilter] = useState('blocked')
+  const filter = selected === 'whatsapp' && !showWhatsApp ? 'blocked' : selected
   const [search, setSearch] = useState('')
   const [query, setQuery] = useState('')
   const [page, setPage] = useState(1)
@@ -90,7 +94,7 @@ export function SuppressionCenter() {
       {open && (
         <div className="mt-3 space-y-3">
           <p className="text-xs leading-5 text-text-secondary">
-            Review email blocks and WhatsApp opt-out tags. Select All contacts to record a new email
+            Review email blocks{showWhatsApp ? ' and WhatsApp opt-out tags' : ''}. Select All contacts to record a new email
             opt-out. This action applies to everyone sharing an address.
           </p>
           <form
@@ -111,7 +115,7 @@ export function SuppressionCenter() {
               }}
               className="h-9 max-w-full rounded-md border border-border bg-surface px-2"
             >
-              {Object.entries(filters).map(([key, label]) => (
+              {Object.entries(filters).filter(([key]) => key !== 'whatsapp' || showWhatsApp).map(([key, label]) => (
                 <option key={key} value={key}>
                   {label}
                 </option>
@@ -186,7 +190,7 @@ export function SuppressionCenter() {
                         {[
                           row.status && 'Email ' + row.status,
                           row.emailOptOut && 'Email opt-out',
-                          row.whatsappOptOut && 'WhatsApp opt-out',
+                          row.whatsappOptOut && (showWhatsApp ? 'WhatsApp opt-out' : 'Opted out of another channel'),
                         ]
                           .filter(Boolean)
                           .join(' · ')}

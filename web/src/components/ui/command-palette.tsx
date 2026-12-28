@@ -1,3 +1,4 @@
+import { useWorkspaceChannels } from '@/hooks/use-workspace-channels'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
@@ -47,6 +48,7 @@ export function CommandPalette({
   onCreateCampaign,
 }: CommandPaletteProps) {
   const navigate = useNavigate()
+  const { enabled } = useWorkspaceChannels()
   const hasCapability = useAuthStore((s) => s.hasCapability)
   const [query, setQuery] = useState('')
   const [activeIndex, setActiveIndex] = useState(0)
@@ -145,7 +147,10 @@ export function CommandPalette({
     }
 
     if (hasCapability('page.integrations'))
-      INTEGRATION_TABS.filter((tab) => tab.id !== 'all').forEach((tab) =>
+      INTEGRATION_TABS.filter((tab) =>
+        tab.id !== 'all' &&
+        (!['whatsapp', 'email', 'telegram', 'imessage'].includes(tab.id) || enabled.includes(tab.id)),
+      ).forEach((tab) =>
         list.push({
           id: `nav:${tab.to}`,
           label: `Go to ${tab.label} integration`,
@@ -216,7 +221,7 @@ export function CommandPalette({
       list.push({
         id: 'action:sequences',
         label: 'Sequence drafts',
-        hint: 'Plan email and WhatsApp steps',
+        hint: 'Plan follow-up messages and timing',
         group: 'Actions',
         icon: Megaphone,
         keywords: ['new sequence', 'follow-up plan'],
@@ -245,7 +250,7 @@ export function CommandPalette({
         list.push({
           id: `lead:${lead.id}`,
           label: lead.name || `Lead #${lead.id}`,
-          hint: [lead.company, lead.mobile].filter(Boolean).join(' • '),
+          hint: [lead.company, lead.mobile?.startsWith('no-phone:') ? lead.email : lead.mobile].filter(Boolean).join(' • '),
           group: 'Leads',
           icon: Users,
           run: () => {
@@ -275,6 +280,7 @@ export function CommandPalette({
     return list
   }, [
     hasCapability,
+    enabled,
     leadHits,
     campaignList,
     query,

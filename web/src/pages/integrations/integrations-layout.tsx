@@ -1,4 +1,5 @@
-import { NavLink, Outlet, useLocation } from 'react-router-dom'
+import { useWorkspaceChannels } from '@/hooks/use-workspace-channels'
+import { Navigate, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { cn } from '@/lib/utils'
 import { PageHeader } from '@/components/ui/page-header'
 import { ErrorBoundary } from '@/components/error-boundary'
@@ -15,8 +16,17 @@ export default function IntegrationsLayout() {
   const fromSetup = new URLSearchParams(location.search).get('setup')
   const setupSearch =
     fromSetup === 'channels' || fromSetup === 'sources' ? `?setup=${fromSetup}` : ''
-  const tabs = INTEGRATION_TABS
+  const { isEnabled, loading, isError, refetch } = useWorkspaceChannels()
+  const tabs = INTEGRATION_TABS.filter(
+    (tab) => !['whatsapp', 'email', 'telegram', 'imessage'].includes(tab.id) || isEnabled(tab.id),
+  )
   const canonicalPath = location.pathname.replace(/^\/dev\/shell/, '')
+  const requested = INTEGRATION_TABS.find((tab) => canonicalPath.startsWith(tab.to))
+  if (requested && !tabs.includes(requested)) {
+    if (loading) return <p role="status">Loading channels…</p>
+    if (isError) return <button onClick={() => void refetch()}>Retry loading channels</button>
+    return <Navigate replace to="/integrations/all" />
+  }
   const active = tabs.find((tab) => canonicalPath.startsWith(tab.to)) ?? tabs[0]
 
   return (

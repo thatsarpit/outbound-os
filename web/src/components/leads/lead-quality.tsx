@@ -1,3 +1,4 @@
+import { useWorkspaceChannels } from '@/hooks/use-workspace-channels'
 import { useState } from 'react'
 import { ArrowUpRight, ChevronDown, ListChecks } from 'lucide-react'
 import type { Lead } from '@/api/types'
@@ -14,7 +15,13 @@ export function LeadQuality({
   onOpen: (lead: Lead) => void
 }) {
   const [filter, setFilter] = useState<QualityIssue | 'all'>('all')
-  const { counts, rows } = reviewLeadPage(leads)
+  const { isEnabled, loading, isError } = useWorkspaceChannels()
+  const checks = {
+    email: isEnabled('email'),
+    phone: isEnabled('whatsapp') || isEnabled('imessage'),
+  }
+  if (loading || isError) return null
+  const { counts, rows } = reviewLeadPage(leads, checks)
   const active = filter !== 'all' && counts[filter] ? filter : 'all'
   const visible = active === 'all' ? rows : rows.filter((row) => row.issues.includes(active))
   const choices = { all: 'All gaps', ...qualityLabels }
@@ -24,7 +31,8 @@ export function LeadQuality({
         <ListChecks aria-hidden className="size-4 text-text-secondary" />
         <span className="font-medium">Data quality</span>
         <span className="text-xs text-text-secondary">
-          {rows.length} of {leads.length} {loadedList ? 'loaded leads' : 'on this page'}{' '}
+          {rows.length} of {leads.length}{' '}
+          {loadedList ? (leads.length === 1 ? 'loaded lead' : 'loaded leads') : 'on this page'}{' '}
           {rows.length === 1 ? 'has gaps' : 'have gaps'}
         </span>
         <ChevronDown aria-hidden className="ml-auto size-4 group-open:rotate-180" />
@@ -34,33 +42,35 @@ export function LeadQuality({
           {rows.length
             ? loadedList
               ? 'Open a lead to review its details. Use the desktop view to edit contact fields.'
-              : 'Open a lead to review its details. Use Edit lead to add an email or company.'
-            : 'Every lead here has an email, a dialable phone and a company.'}{' '}
+              : 'Open a lead to review its details. Use Edit lead to add missing details.'
+            : 'No missing contact details for the channels you use.'}{' '}
           These checks do not verify delivery or consent.
         </p>
         {!!rows.length && (
           <>
             <div className="flex flex-wrap gap-2" role="group" aria-label="Review data gaps">
-              {(Object.keys(choices) as (QualityIssue | 'all')[]).map((key) => (
-                <button
-                  type="button"
-                  key={key}
-                  disabled={key !== 'all' && !counts[key]}
-                  aria-pressed={active === key}
-                  onClick={() => setFilter(key)}
-                  className={cn(
-                    'rounded-md border px-3 py-2 text-xs font-medium transition-colors disabled:opacity-60',
-                    active === key
-                      ? 'border-accent bg-accent-muted text-text-primary'
-                      : 'border-border text-text-secondary hover:bg-surface-raised',
-                  )}
-                >
-                  {choices[key]}{' '}
-                  <span className="ml-1 tabular-nums">
-                    {key === 'all' ? rows.length : counts[key]}
-                  </span>
-                </button>
-              ))}
+              {(Object.keys(choices) as (QualityIssue | 'all')[])
+                .filter((key) => key === 'all' || key === 'company' || checks[key])
+                .map((key) => (
+                  <button
+                    type="button"
+                    key={key}
+                    disabled={key !== 'all' && !counts[key]}
+                    aria-pressed={active === key}
+                    onClick={() => setFilter(key)}
+                    className={cn(
+                      'rounded-md border px-3 py-2 text-xs font-medium transition-colors disabled:opacity-60',
+                      active === key
+                        ? 'border-accent bg-accent-muted text-text-primary'
+                        : 'border-border text-text-secondary hover:bg-surface-raised',
+                    )}
+                  >
+                    {choices[key]}{' '}
+                    <span className="ml-1 tabular-nums">
+                      {key === 'all' ? rows.length : counts[key]}
+                    </span>
+                  </button>
+                ))}
             </div>
             <ul
               className="max-h-56 divide-y divide-border overflow-auto"

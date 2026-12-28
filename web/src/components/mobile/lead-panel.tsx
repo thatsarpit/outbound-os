@@ -1,3 +1,5 @@
+import { useOutreachChannels } from '@/hooks/use-outreach-channels'
+import { replyChannels } from '@/lib/outreach-channels'
 import { LeadResearch } from '@/components/leads/lead-research'
 import { ScoreDetails } from '@/components/leads/score-details'
 import { LeadCallLink } from '@/components/leads/lead-call-link'
@@ -25,6 +27,7 @@ export function MobileLeadPanel({
   leadId: number
   showConversation?: boolean
 }) {
+  const { connected } = useOutreachChannels()
   const client = useQueryClient()
   const { dashboardScope, user } = useAuthStore()
   const online = useOnlineStatus()
@@ -116,6 +119,7 @@ export function MobileLeadPanel({
   if (lead.error || !lead.data)
     return <MobileError message="Could not load this lead." retry={() => lead.refetch()} />
   const data = lead.data
+  const canEmail = replyChannels(connected, data).includes('email')
   const phone = leadPhoneHref(data.mobile) ? data.mobile : null
   const taskRows = Array.isArray(tasks.data) ? tasks.data : []
   const noteRows = Array.isArray(notes.data) ? notes.data : []
@@ -146,7 +150,7 @@ export function MobileLeadPanel({
             </Link>
           )}
           <LeadCallLink phone={phone} />
-          {data.email && (
+          {canEmail && data.email && (
             <a href={`mailto:${data.email}`} className={mobileButton}>
               <Mail className="h-4 w-4" />
               Mail app

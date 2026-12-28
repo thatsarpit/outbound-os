@@ -20,7 +20,7 @@ import { EmailMessageCard } from '@/components/inbox/email-message-card'
 import { ThreadHeader } from '@/components/inbox/thread-header'
 import { MessageBubble } from '@/components/inbox/whatsapp-message-bubble'
 import { Button, SkeletonLine } from '@/components/ui'
-import { CHANNEL_ORDER, CONVERSATION_CHANNELS, getChannel } from '@/lib/channels'
+import { getChannel } from '@/lib/channels'
 import { cn } from '@/lib/utils'
 import { AlertCircle, Mail, MessagesSquare } from 'lucide-react'
 /**
@@ -115,7 +115,8 @@ export interface ConversationSurfaceProps {
   setReplyText: (value: string) => void
   htmlBody: string
   setHtmlBody: (value: string) => void
-  composerChannel: InboxChannel
+  composerChannel: InboxChannel | null
+  replyOptions: InboxChannel[]
   browserChatSelected: boolean
   openBrowserChat: () => void
   setComposerChannel: (value: InboxChannel, emailAccountId?: number | null) => void
@@ -159,6 +160,7 @@ export function ConversationSurface({
   htmlBody,
   setHtmlBody,
   composerChannel,
+  replyOptions,
   browserChatSelected,
   openBrowserChat,
   setComposerChannel,
@@ -192,7 +194,7 @@ export function ConversationSurface({
   onScheduleSend,
 }: ConversationSurfaceProps) {
   const privateSales = usePrivateSalesAgent()
-  const inviteTransports = privateSales ? (['whatsapp', 'email'] satisfies InboxChannel[]) : CHANNEL_ORDER
+  const inviteTransports = privateSales ? replyOptions.filter(id => id === 'whatsapp' || id === 'email') : replyOptions
   const [selectedReply, setSelectedReply] = useState<InboxMessage | null>(null)
   const readOnly = replyDisabledReason?.startsWith('Read-only')
   const replyTarget =
@@ -279,8 +281,7 @@ export function ConversationSurface({
                 No conversation history yet
               </p>
               <p className="mt-2 max-w-sm text-sm leading-6 text-text-secondary">
-                Start the first outbound reply from the composer below. WhatsApp, email, iMessage,
-                and Telegram are available here.
+                Messages with this lead will appear here.
               </p>
             </div>
           ) : (
@@ -293,7 +294,7 @@ export function ConversationSurface({
                 <MessageInteractions
                   key={message.id}
                   message={message}
-                  onReply={readOnly ? undefined : (m) => {
+                  onReply={readOnly || !replyOptions.some(id => id === message.channel) ? undefined : (m) => {
                     if (m.channel === 'webchat') return
                     setSelectedReply({ ...m })
                     setComposerChannel(m.channel, m.channel === 'email' ? m.emailAccountId : undefined)
@@ -313,7 +314,7 @@ export function ConversationSurface({
                   key={message.id}
                   message={message}
                   showChannel={showChannel}
-                  onReply={readOnly ? undefined : (m) => {
+                  onReply={readOnly || !replyOptions.some(id => id === message.channel) ? undefined : (m) => {
                     if (m.channel === 'webchat') return
                     setSelectedReply({ ...m })
                     setComposerChannel(m.channel, m.channel === 'email' ? m.emailAccountId : undefined)
@@ -349,14 +350,17 @@ export function ConversationSurface({
           <BrowserChatComposer key={activeThread.leadId} thread={activeThread} transport={composerChannel}
             visible={browserChatSelected} transportChoices={inviteTransports} senderAccountId={senderAccountId}
             stale={Boolean(threadError)}
-            controls={<ReplyChannelPicker channels={CONVERSATION_CHANNELS} value="webchat"
+            controls={<ReplyChannelPicker channels={[...replyOptions, 'webchat']} value="webchat"
               onChange={channel => { if (channel !== 'webchat') setComposerChannel(channel) }} />} />
         </div>
       )}
-      {!readOnly && <div className={browserChatSelected ? 'hidden' : 'contents'}>
+      {!readOnly && !browserChatSelected && activeThread && !composerChannel &&
+        <p className="p-4 text-sm text-text-secondary">To reply, connect a sender and add matching contact details to this lead.</p>}
+      {!readOnly && composerChannel && <div className={browserChatSelected ? 'hidden' : 'contents'}>
       <ComposerBar
         key={`${activeThread?.leadId ?? 'none'}:${composerChannel}:${senderAccountId ?? 'default'}`}
         channel={composerChannel}
+        channels={replyOptions}
         onBrowserChat={activeThread?.browserChatEnabled ? openBrowserChat : undefined}
         onChannelChange={(channel) => {
           setSelectedReply(null)

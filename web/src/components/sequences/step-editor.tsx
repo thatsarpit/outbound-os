@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { getChannel } from '@/lib/channels'
-import type { SequenceStep } from '@/lib/sequences'
+import { blankPlan, type SequenceChannel, type SequenceStep } from '@/lib/sequences'
 
 const MAX_STEPS = 12
 const BODY_LIMIT = 4000
@@ -12,11 +12,12 @@ const tokens = ['firstName', 'name', 'company', 'country', 'product']
 
 type Props = {
   steps: SequenceStep[]
+  channels: SequenceChannel[]
   onChange: (steps: SequenceStep[]) => void
   disabled: boolean
 }
 
-export function StepEditor({ steps, onChange, disabled }: Props) {
+export function StepEditor({ steps, channels, onChange, disabled }: Props) {
   const id = useId()
   const [open, setOpen] = useState<number | null>(0)
   const [announcement, setAnnouncement] = useState('')
@@ -45,18 +46,9 @@ export function StepEditor({ steps, onChange, disabled }: Props) {
   }
 
   function add() {
-    onChange([
-      ...steps,
-      {
-        channel: 'email',
-        delayHours: steps.length ? 24 : 0,
-        subject: '',
-        subjectB: '',
-        body: '',
-        templateName: '',
-        language: 'en',
-      },
-    ])
+    if (!channels.length) return
+    const next = blankPlan(channels[0]).steps[0]
+    onChange([...steps, { ...next, delayHours: steps.length ? 24 : 0 }])
     showStep(steps.length, `Added step ${steps.length + 1}.`)
   }
 
@@ -66,7 +58,7 @@ export function StepEditor({ steps, onChange, disabled }: Props) {
         {announcement}
       </span>
       {steps.map((step, index) => {
-        const channel = getChannel(step.channel)
+        const channel = channels.includes(step.channel) ? getChannel(step.channel) : null
         const expanded = open === index
         const number = index + 1
         const summary = step.channel === 'email' ? step.subject : step.templateName
@@ -80,14 +72,14 @@ export function StepEditor({ steps, onChange, disabled }: Props) {
                 onClick={() => setOpen(expanded ? null : index)}
                 className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1 py-1.5 text-left hover:bg-surface-raised focus-visible:outline-focus"
               >
-                <channel.icon aria-hidden className={`size-4 shrink-0 ${channel.text}`} />
+                {channel && <channel.icon aria-hidden className={`size-4 shrink-0 ${channel.text}`} />}
                 <span className="min-w-0 flex-1">
                   <span className="block text-sm font-medium text-text-primary">
-                    Step {number} · {channel.label}
+                    Step {number} · {channel?.label ?? 'Channel unavailable'}
                   </span>
                   <span className="block truncate text-xs text-text-muted">
                     {step.delayHours ? `After ${step.delayHours}h` : 'Immediately'}
-                    {summary && ` · ${summary}`}
+                    {channel && summary && ` · ${summary}`}
                   </span>
                 </span>
                 <ChevronDown
@@ -128,6 +120,7 @@ export function StepEditor({ steps, onChange, disabled }: Props) {
             {expanded && (
               <StepFields
                 step={step}
+                channels={channels}
                 first={index === 0}
                 disabled={disabled}
                 update={(patch) =>
@@ -142,7 +135,7 @@ export function StepEditor({ steps, onChange, disabled }: Props) {
         <Button
           ref={addButton}
           variant="secondary"
-          disabled={disabled || steps.length >= MAX_STEPS}
+          disabled={disabled || !channels.length || steps.length >= MAX_STEPS}
           leftIcon={<Plus aria-hidden className="size-4" />}
           onClick={add}
         >
@@ -157,11 +150,13 @@ export function StepEditor({ steps, onChange, disabled }: Props) {
 }
 
 function StepFields({
+  channels,
   step,
   first,
   disabled,
   update,
 }: {
+  channels: SequenceChannel[]
   step: SequenceStep
   first: boolean
   disabled: boolean
@@ -205,8 +200,8 @@ function StepFields({
               )
             }
           >
-            <option value="email">Email</option>
-            <option value="whatsapp">WhatsApp</option>
+            {!channels.includes(step.channel) && <option disabled value={step.channel}>Choose a connected channel</option>}
+            {channels.map(id => <option key={id} value={id}>{getChannel(id).label}</option>)}
           </select>
         </label>
         <Input
@@ -263,8 +258,7 @@ function StepFields({
             />
           </div>
           <p className="text-xs leading-5 text-text-muted">
-            Planning only. Use an approved WhatsApp template. This editor does not verify approval
-            or send the sample.
+            Use an approved template. Saving a draft does not verify approval or send the sample.
           </p>
         </>
       )}

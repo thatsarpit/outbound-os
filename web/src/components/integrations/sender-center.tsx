@@ -1,3 +1,4 @@
+import { useWorkspaceChannels } from '@/hooks/use-workspace-channels'
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowUp, ArrowDown, RefreshCw } from 'lucide-react'
@@ -43,10 +44,14 @@ const channels = { email: 'Email', whatsapp: 'WhatsApp' } as const
 export function SenderCenter() {
   const scope = useAuthStore((s) => s.dashboardScope)
   const admin = useAuthStore((s) => s.user?.role === 'admin')
-  return admin ? <Panel key={scope} scope={scope} /> : null
+  const { isEnabled } = useWorkspaceChannels()
+  const active = Object.keys(channels).filter(isEnabled)
+  return admin && active.length
+    ? <Panel key={scope + ':' + active.join(',')} scope={scope} active={active} />
+    : null
 }
 
-function Panel({ scope }: { scope: string }) {
+function Panel({ scope, active }: { scope: string; active: string[] }) {
   const client = useQueryClient()
   const online = useOnlineStatus()
   const [order, setOrder] = useState<Order | null>(null)
@@ -141,6 +146,7 @@ function Panel({ scope }: { scope: string }) {
         </p>
       )}
       {Object.entries(channels).map(([key, label]) => {
+        if (!active.includes(key)) return null
         const channel = key as Channel
         const rows = data.senders.filter((sender) => sender.channel === channel)
         const draft = order?.channel === channel ? order : null

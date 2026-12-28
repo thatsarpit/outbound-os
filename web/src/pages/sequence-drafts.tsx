@@ -1,3 +1,4 @@
+import { useOutreachChannels } from '@/hooks/use-outreach-channels'
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
@@ -9,7 +10,7 @@ import { useOnlineStatus } from '@/hooks/use-online-status'
 import { StepEditor } from '@/components/sequences/step-editor'
 import { SequenceReview } from '@/components/sequences/sequence-review'
 import { SequencePreview } from '@/components/sequences/sequence-preview'
-import { blankPlan, planIssues, type SequencePlan, type SequenceDraft } from '@/lib/sequences'
+import { blankPlan, planIssues, sequenceChannels, sequenceAvailable, type SequencePlan, type SequenceDraft } from '@/lib/sequences'
 import { toast } from '@/stores/toast-store'
 
 type Edit = { plan: SequencePlan; original?: SequenceDraft; dirty: boolean }
@@ -23,6 +24,8 @@ export default function SequenceDrafts() {
 }
 
 function DraftWorkspace({ scope }: { scope: string }) {
+  const { campaigns, loading, error } = useOutreachChannels()
+  const channels = sequenceChannels(campaigns)
   const client = useQueryClient()
   const online = useOnlineStatus()
   const [edit, setEdit] = useState<Edit | null>(null)
@@ -117,21 +120,26 @@ function DraftWorkspace({ scope }: { scope: string }) {
           <div>
             <h1 className="text-xl font-semibold">Sequence drafts</h1>
             <p className="mt-1 max-w-xl text-sm text-text-secondary">
-              Plan email and WhatsApp follow-ups. Save first, then review leads and delivery
+              Plan follow-ups with your connected senders. Save first, then review leads and delivery
               options. {help}
             </p>
           </div>
           <Button
-            disabled={!online || !list.data}
+            disabled={!online || !list.data || !channels.length}
             onClick={() => {
               write.reset()
-              setEdit({ plan: blankPlan(), dirty: false })
+              if (!channels.length) return
+              setEdit({ plan: blankPlan(channels[0]), dirty: false })
             }}
             leftIcon={<Plus size={16} />}
           >
             New sequence
           </Button>
         </header>
+        {online && !channels.length && <p role="status" className="text-sm text-text-secondary">
+          {loading ? 'Checking senders…' : error ? 'Unable to check senders.' :
+            <Link className="text-accent" to="/settings/channels">Connect a sender to create a sequence</Link>}
+        </p>}
         {!online && <p role="status">Reconnect to edit sequence drafts.</p>}
         {list.isError ? (
           <div role="alert">
@@ -172,7 +180,9 @@ function DraftWorkspace({ scope }: { scope: string }) {
                     <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-text-secondary">
                       {row.steps.length} {row.steps.length === 1 ? 'step' : 'steps'} ·{' '}
                       {row.steps.map((step, i) =>
-                        step.channel === 'email' ? (
+                        !channels.includes(step.channel) ? (
+                          <span key={i}>Unavailable</span>
+                        ) : step.channel === 'email' ? (
                           <Mail key={i} size={15} aria-label="Email" />
                         ) : (
                           <MessageSquare key={i} size={15} aria-label="WhatsApp" />
@@ -191,7 +201,8 @@ function DraftWorkspace({ scope }: { scope: string }) {
       </div>
     )
   const { plan, original } = edit
-  const issues = planIssues(plan)
+  const available = sequenceAvailable(plan, channels)
+  const issues = available ? planIssues(plan) : ['Select a connected channel for every step.']
   const conflict =
     write.error instanceof ApiClientError &&
     [404, 409].includes(write.error.status) &&
@@ -258,7 +269,7 @@ function DraftWorkspace({ scope }: { scope: string }) {
               <Button
                 variant="secondary"
                 leftIcon={<Copy size={15} />}
-                disabled={!online || busy}
+                disabled={!online || busy || !available}
                 onClick={() => submit('copy')}
               >
                 Save a copy
@@ -266,7 +277,7 @@ function DraftWorkspace({ scope }: { scope: string }) {
             </>
           )}
           {!reviewing && (
-            <Button disabled={!dirty || !online || busy || conflict} onClick={() => submit('save')}>
+            <Button disabled={!dirty || !online || busy || conflict || !available} onClick={() => submit('save')}>
               {busy ? 'Working…' : 'Save draft'}
             </Button>
           )}
@@ -309,7 +320,7 @@ function DraftWorkspace({ scope }: { scope: string }) {
         </ul>
       )}
       {reviewing && original ? (
-        <SequenceReview draft={original} />
+        <SequenceReview key={String(available)} draft={original} available={available} />
       ) : (
         <div className="grid min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
           <div className="min-w-0 space-y-4">
@@ -327,12 +338,18 @@ function DraftWorkspace({ scope }: { scope: string }) {
             <StepEditor
               key={original?.id ?? 'new'}
               steps={plan.steps}
+              channels={channels}
               disabled={busy}
               onChange={(steps) => change({ steps })}
             />
           </div>
           <aside className="min-w-0">
-            <SequencePreview steps={plan.steps} />
+            {available ? <SequencePreview steps={plan.steps} /> : (
+              <p role="status" className="rounded-lg border border-border p-4 text-sm text-text-secondary">
+                {loading ? 'Checking senders…' : <>Choose a connected channel for each step to preview and save.
+                  {' '}<Link className="text-accent" to="/settings/channels">Manage channels</Link></>}
+              </p>
+            )}
           </aside>
         </div>
       )}

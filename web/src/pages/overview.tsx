@@ -1,3 +1,6 @@
+import { useWorkspaceChannels } from '@/hooks/use-workspace-channels'
+import { systemApi } from '@/api/endpoints/system'
+import { groupChannelHistory } from '@/lib/outreach-channels'
 import { DashboardLayout } from '@/components/ui/dashboard-layout'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
@@ -93,6 +96,8 @@ function AttentionRow({
 }
 
 export default function OverviewPage() {
+  const { enabled, isEnabled } = useWorkspaceChannels()
+  const canViewHealth = useAuthStore(s => s.isManagerOrAbove())
   const canCampaign = useAuthStore((s) => s.hasCapability('page.campaigns'))
   const canConnect = useAuthStore((s) => s.hasCapability('page.integrations'))
   const canImport = useAuthStore((s) => s.hasCapability('page.import'))
@@ -110,15 +115,29 @@ export default function OverviewPage() {
     queryFn: () => overviewApi.getCharts(days),
     refetchInterval: 30_000,
   })
+  const healthQuery = useQuery({
+    queryKey: ['system-health', scope],
+    enabled: canViewHealth,
+    queryFn: () => systemApi.getHealth(),
+    staleTime: 30_000,
+    meta: { silent: true },
+  })
+  const health = healthQuery.data?.health
+  const activeChannels = CHANNEL_ORDER.filter(id => isEnabled(id) &&
+    ['connected', 'error'].includes(health?.channels?.[id] ?? ''))
   const emailQuery = useQuery({
+    enabled: isEnabled('email'),
     queryKey: ['email-performance', days, scope],
     queryFn: () => overviewApi.getEmailPerformance(`${days}d`),
     refetchInterval: 120_000,
   })
   const stats = statsQuery.data
-  const charts = chartsQuery.data
+  const rawCharts = chartsQuery.data
+  const charts = rawCharts && {
+    ...rawCharts,
+    msgsByDay: rawCharts.msgsByDay.map(day => groupChannelHistory(day, enabled)),
+  }
   const email = emailQuery.data
-  const hasOtherMessages = (charts?.msgsByDay ?? []).some((day) => day.other > 0)
   const visibleChannels = CHANNEL_KEYS.filter((channel) =>
     (charts?.msgsByDay ?? []).some((day) => day[channel] > 0),
   )
@@ -127,22 +146,21 @@ export default function OverviewPage() {
   const previous = stats?.period?.previous
   const messageRows = (charts?.msgsByDay ?? []).map((day) => ({
     day: day.day,
-    WhatsApp: day.whatsapp,
-    Email: day.email,
-    iMessage: day.imessage,
-    Telegram: day.telegram,
-    ...(hasOtherMessages ? { Other: day.other } : {}),
+    ...Object.fromEntries(visibleChannels.map(id => [id === 'other' ? 'Other' : CHANNEL_META[id].label, day[id]])),
     total: day.count,
     previousTotal: day.previousTotal,
   }))
-  const stageRows = [...(charts?.statusDist ?? [])].sort(
+  const stageRows = [...(charts?.statusDist ?? [])]
+    .map(stage => !isEnabled('whatsapp') && stage.status.startsWith('wa_')
+      ? { ...stage, status: 'contact_unavailable' } : stage)
+    .sort(
     (a, b) => STAGES.indexOf(a.status) - STAGES.indexOf(b.status),
   )
   const stageColors = theme.ordinalStages
   const stages = stageRows.map((stage) => ({
     label: labelFor(stage.status),
     value: stage._count.id,
-    href: `/leads?status=${encodeURIComponent(stage.status)}`,
+    href: stage.status === 'contact_unavailable' ? '/leads' : `/leads?status=${encodeURIComponent(stage.status)}`,
     color: STAGES.includes(stage.status) ? stageColors[STAGES.indexOf(stage.status)] : theme.axis,
     offProgression: !STAGES.includes(stage.status),
   }))
@@ -178,7 +196,8 @@ export default function OverviewPage() {
   ) as ChartConfig
   channelConfig.previousTotal = { label: 'Previous period', color: theme.axis }
   channelConfig.count = { label: 'Total', color: theme.axis }
-  const attentionTotal = (stats?.pending ?? 0) + (stats?.waUnavailable ?? 0)
+  const scored = stats ? stats.scoreDistribution.hot + stats.scoreDistribution.warm + stats.scoreDistribution.cold : 0
+  const attentionTotal = (stats?.pending ?? 0) + (isEnabled('whatsapp') ? stats?.waUnavailable ?? 0 : 0)
   const deltaLabel = `vs previous ${days} days`
   const metric = (now?: number, then?: number) =>
     now === undefined || then === undefined ? undefined : change(now, then)
@@ -328,7 +347,7 @@ export default function OverviewPage() {
                 to="/leads?hasQueuedMessages=true"
               />
             )}
-            {stats.waUnavailable > 0 && (
+            {isEnabled('whatsapp') && stats.waUnavailable > 0 && (
               <AttentionRow
                 icon={PhoneOff}
                 label="WhatsApp unavailable"
@@ -341,7 +360,7 @@ export default function OverviewPage() {
         )}
         {stats ? (
           <div className="mt-5 border-t border-border pt-4">
-            <p className="text-xs font-semibold text-text-secondary">Scored leads · all time</p>
+            <p className="text-xs font-semibold text-text-secondary">Engagement · {formatCount(scored)} of {formatCount(stats.totalLeads)} leads rated</p>
             <div className="mt-3 grid grid-cols-3 gap-2">
               {(['hot', 'warm', 'cold'] as const).map((tier) => (
                 <div key={tier} className="rounded-md border border-border px-2 py-2">
@@ -384,7 +403,7 @@ export default function OverviewPage() {
         )}
       </WidgetCard>
     ),
-    email: (
+    email: !isEnabled('email') ? null : (
       <WidgetCard
         title="Email template reply rates"
         description={`Replies per recipient, last ${days} days. Small samples are not reliable performance estimates.`}
@@ -546,6 +565,20 @@ export default function OverviewPage() {
         }
       />
       <SetupChecklist />
+      {canViewHealth && canConnect && (activeChannels.length > 0 || !!health?.failedCount) && (
+        <section aria-label="Channel health" className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-surface px-4 py-3 text-sm">
+          <h2 className="font-semibold">Channel health</h2>
+          {activeChannels.map(id => (
+            <span key={id} className={health?.channels?.[id] === 'error' ? 'text-warning' : 'text-text-secondary'}>
+              {CHANNEL_META[id].label} · {health?.channels?.[id] === 'error' ? 'Needs attention' : 'Connected'}
+            </span>
+          ))}
+          {!!health?.failedCount && canCampaign &&
+            <Link to="/delivery" className="ml-auto text-accent hover:underline">
+              Review {formatCount(health.failedCount)} failed deliveries · all time
+            </Link>}
+        </section>
+      )}
       <WorkQueues />
 
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -614,7 +647,7 @@ export default function OverviewPage() {
       <p className="text-xs text-text-secondary">
         Chart data refreshed{' '}
         {chartsQuery.dataUpdatedAt ? new Date(chartsQuery.dataUpdatedAt).toLocaleTimeString() : '—'}{' '}
-        · {Intl.DateTimeFormat().resolvedOptions().timeZone}. Confirmed messages currently have
+        · {Intl.DateTimeFormat().resolvedOptions().timeZone.replace('Asia/Calcutta', 'Asia/Kolkata')}. Confirmed messages currently have
         sent, delivered or read status. Delivery failures are separate.
       </p>
       <DashboardLayout page="overview" widgets={widgets} />

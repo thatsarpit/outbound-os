@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom'
 import type { InboxChannelHealth, ConversationChannel } from '@/api/types'
-import { CHANNELS, CONVERSATION_CHANNELS, formatChannelHealthDetail } from '@/lib/channels'
+import { CHANNELS, formatChannelHealthDetail } from '@/lib/channels'
 import { cn } from '@/lib/utils'
 
 const STATUS_DOT: Record<string, string> = {
@@ -26,10 +26,10 @@ const SETTINGS_ROUTE: Record<ConversationChannel, string> = {
  * the detail text revealed on hover via the title. Anything not "ready" keeps
  * its label visible so a real problem is still impossible to miss.
  */
-export function ChannelHealthStrip({ health }: { health?: InboxChannelHealth }) {
+export function ChannelHealthStrip({ health, channels }: { channels: ConversationChannel[]; health?: InboxChannelHealth }) {
   if (!health) return null
 
-  const items = CONVERSATION_CHANNELS.flatMap(id => {
+  const items = channels.flatMap(id => {
     const data = health[id]
     return data ? [{ id, meta: CHANNELS[id], data }] : []
   })

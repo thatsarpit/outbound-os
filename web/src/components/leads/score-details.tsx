@@ -60,7 +60,7 @@ export function ScoreDetails({ id }: { id: number }) {
             </dl>
             {!data.factors.length && <p>No scoring signals yet.</p>}
             {data.score !== data.storedScore && (
-              <p>Saved score is {data.storedScore}. Opening this view leaves it unchanged.</p>
+              <p>Saved score · {data.storedScore} / 100. Opening this view leaves it unchanged.</p>
             )}
             <p className="leading-5 text-text-muted">
               The score reflects the lead’s profile, replies and recent activity. The tier tracks

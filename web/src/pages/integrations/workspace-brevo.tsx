@@ -104,103 +104,109 @@ export function WorkspaceBrevo({
   }
   return (
     <section className="space-y-4 rounded-lg border border-border bg-surface p-5 text-sm">
-      <h2 className="flex items-center gap-2 font-semibold">
-        <MailCheck size={18} />
-        Connect Brevo
-      </h2>
-      <p className="text-text-secondary">
-        Use a separate Brevo account for this workspace. Only email people who opted in. Brevo may
-        require account approval before sending.
-      </p>
-      <form
-        className="space-y-3"
-        onSubmit={(e) => {
-          e.preventDefault()
-          void connect()
-        }}
-      >
-        <label className="block font-medium">
-          Brevo API key
-          <input
-            type="password"
-            autoComplete="off"
-            required
-            disabled={busy}
-            value={key}
-            className="mt-1 block w-full rounded-md border border-border bg-transparent px-3 py-2"
-            onChange={(e) => {
-              setKey(e.target.value)
-              setRows([])
-              setMessage('')
-            }}
-          />
-        </label>
-        {rows.length > 0 && (
-          <>
-            <div className="grid gap-3 xl:grid-cols-2">
-              {Array.from(domains, ([domain, sender]) => (
-                <DomainRecords key={domain} domain={domain} sender={sender} />
-              ))}
-            </div>
-            <p className="text-xs leading-5 text-text-secondary">
-              These checks show public DNS records only. Confirm authentication in Brevo. Add SPF
-              only if your provider requests it.
+      <details className="space-y-3">
+        <summary className="cursor-pointer font-semibold">
+          <MailCheck size={18} className="mx-2 inline" aria-hidden />
+          Connect senders with an API key
+        </summary>
+        <p className="text-text-secondary">
+          Use a separate Brevo account for this workspace. Only email people who opted in. Brevo may
+          require account approval before sending.
+        </p>
+        <form
+          className="space-y-3"
+          onSubmit={(e) => {
+            e.preventDefault()
+            void connect()
+          }}
+        >
+          <label className="block font-medium">
+            Brevo API key
+            <input
+              type="password"
+              autoComplete="off"
+              required
+              disabled={busy}
+              value={key}
+              className="mt-1 block w-full rounded-md border border-border bg-transparent px-3 py-2"
+              onChange={(e) => {
+                setKey(e.target.value)
+                setRows([])
+                setMessage('')
+              }}
+            />
+          </label>
+          {rows.length > 0 && (
+            <>
+              <div className="grid gap-3 xl:grid-cols-2">
+                {Array.from(domains, ([domain, sender]) => (
+                  <DomainRecords key={domain} domain={domain} sender={sender} />
+                ))}
+              </div>
+              <p className="text-xs leading-5 text-text-secondary">
+                These checks show public DNS records only. Confirm authentication in Brevo. Add SPF
+                only if your provider requests it.
+              </p>
+            </>
+          )}
+          {rows.length > 0 && (
+            <p className="text-xs text-text-secondary">
+              Choose senders and daily limits. Your provider’s shared account limit still applies.
             </p>
-          </>
-        )}
-        {rows.length > 0 && (
-          <p className="text-xs text-text-secondary">
-            Choose senders and daily limits. Your provider’s shared account limit still applies.
-          </p>
-        )}
-        {rows.map((row) => (
-          <div
-            key={row.email}
-            className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3"
-          >
-            <label className="flex min-w-0 items-center gap-2">
-              <input
-                type="checkbox"
-                disabled={busy}
-                checked={row.selected}
-                onChange={(e) => change(row.email, { selected: e.target.checked })}
-              />
-              <span className="break-all">{row.email}</span>
-            </label>
-            <label className="flex items-center gap-2 text-xs">
-              <input
-                aria-label={row.email + ' daily limit'}
-                type="number"
-                required
-                min={1}
-                max={300}
-                disabled={busy || !row.selected}
-                value={row.dailyLimit || ''}
-                className="w-20 rounded-md border border-border bg-transparent p-2"
-                onChange={(e) => change(row.email, { dailyLimit: Number(e.target.value) })}
-              />
-              per day
-            </label>
-          </div>
-        ))}
-        <Button type="submit" disabled={busy || (!!rows.length && !chosen.length)}>
-          {busy ? 'Checking…' : rows.length ? 'Connect selected senders' : 'Find verified senders'}
-        </Button>
-        {rows.length > 0 && (
-          <button
-            type="button"
-            disabled={busy}
-            className="ml-3 underline"
-            onClick={() => {
-              setRows([])
-              setKey('')
-            }}
-          >
-            Cancel
-          </button>
-        )}
-      </form>
-      {message && <p role="status">{message}</p>}
+          )}
+          {rows.map((row) => (
+            <div
+              key={row.email}
+              className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3"
+            >
+              <label className="flex min-w-0 items-center gap-2">
+                <input
+                  type="checkbox"
+                  disabled={busy}
+                  checked={row.selected}
+                  onChange={(e) => change(row.email, { selected: e.target.checked })}
+                />
+                <span className="break-all">{row.email}</span>
+              </label>
+              <label className="flex items-center gap-2 text-xs">
+                <input
+                  aria-label={row.email + ' daily limit'}
+                  type="number"
+                  required
+                  min={1}
+                  max={300}
+                  disabled={busy || !row.selected}
+                  value={row.dailyLimit || ''}
+                  className="w-20 rounded-md border border-border bg-transparent p-2"
+                  onChange={(e) => change(row.email, { dailyLimit: Number(e.target.value) })}
+                />
+                per day
+              </label>
+            </div>
+          ))}
+          <Button type="submit" disabled={busy || (!!rows.length && !chosen.length)}>
+            {busy
+              ? 'Checking…'
+              : rows.length
+                ? 'Connect selected senders'
+                : 'Find verified senders'}
+          </Button>
+          {rows.length > 0 && (
+            <button
+              type="button"
+              disabled={busy}
+              className="ml-3 underline"
+              onClick={() => {
+                setRows([])
+                setKey('')
+              }}
+            >
+              Cancel
+            </button>
+          )}
+        </form>
+        {message && <p role="status">{message}</p>}
+      </details>
       <div className="space-y-2 rounded-md border border-border bg-surface-raised p-3 text-xs leading-5">
         <h3 className="font-semibold">Delivery events</h3>
         {callback ? (
@@ -215,11 +221,11 @@ export function WorkspaceBrevo({
             <p>
               {callback.lastEvent
                 ? 'Last event received ' + new Date(callback.lastEvent).toLocaleString()
-                : 'Waiting for the first event. Ask your operator to test the Brevo webhook.'}
+                : 'No events yet. Send a test event from the delivery settings in your email account.'}
             </p>
           </>
         ) : (
-          <p>Sending only. Ask your operator to set up the Brevo webhook for this workspace.</p>
+          <p>Sending only. Contact support to connect delivery events for this workspace.</p>
         )}
         <p className="text-text-secondary">
           Check opt-outs manually until event delivery is verified. Connect a reply inbox

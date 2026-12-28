@@ -37,6 +37,7 @@ type Preview = {
   recipients: { leadId: number; name: string; steps: (PlannedStep & { destination: string })[] }[]
 }
 type Props = {
+  available: boolean
   selectionVersion: number
   draft: SequenceDraft
   leadIds: number[]
@@ -112,6 +113,7 @@ function StepOutcomes({ stats }: { stats: Listing['stats'] }) {
 }
 
 export function SequenceDelivery({
+  available,
   selectionVersion,
   draft,
   leadIds,
@@ -151,6 +153,7 @@ export function SequenceDelivery({
     networkMode: 'always',
     retry: false,
     mutationFn: async () => {
+      if (!available) throw new Error('Connect a sender for each step first.')
       const result = await api.post<Preview>(path + '/preview', payload)
       if (
         !result?.reviewToken ||
@@ -176,7 +179,7 @@ export function SequenceDelivery({
         if (!result?.ok) throw new Error('Could not confirm the stop. Refresh delivery status.')
         return 'Delivery stopped.'
       }
-      if (!plan || !confirmed) throw new Error('Preview and approve the current selection.')
+      if (!available || !plan || !confirmed) throw new Error('Preview and approve the current selection.')
       const result = await api.post<{ count: number }>(path + '/approve', {
         ...payload,
         reviewToken: plan.reviewToken,
@@ -219,7 +222,7 @@ export function SequenceDelivery({
   const pending = preview.isPending || write.isPending || blocked
   const disabled = pending || !online || listing.isError || listing.isFetching
   const ready =
-    leadIds.length > 0 &&
+    available && leadIds.length > 0 &&
     (!usesEmail || email.some((row) => row.id === Number(emailId))) &&
     (!usesWhatsApp || whatsapp.some((row) => row.id === Number(whatsappId)))
   const clock = new Intl.DateTimeFormat('en-GB', {
@@ -247,80 +250,84 @@ export function SequenceDelivery({
           <RefreshCw aria-hidden className="size-3.5" /> Refresh delivery
         </Button>
       </div>
-      <p className="text-xs leading-5 text-text-secondary">
-        {demo
-          ? 'Demo only. Scheduling here sends nothing and resets on reload.'
-          : 'Approving schedules real messages. A due step may send immediately.'}{' '}
-        Select leads in Audience above. Skip the manual queue for these leads.
-      </p>
-      <fieldset
-        disabled={pending}
-        className="grid min-w-0 gap-3 text-xs font-medium sm:grid-cols-3"
-        onChange={reset}
-      >
-        {usesEmail && (
-          <label className="min-w-0">
-            Email sender
-            <select className={field} value={emailId} onChange={(e) => setEmailId(e.target.value)}>
-              <option value="">{email.length ? 'Choose a sender' : 'No verified sender'}</option>
-              {email.map((row) => (
-                <option key={row.id} value={row.id}>
-                  {row.email}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        {usesWhatsApp && (
-          <label className="min-w-0">
-            WhatsApp sender
-            <select
-              className={field}
-              value={whatsappId}
-              onChange={(e) => setWhatsappId(e.target.value)}
+      {available && (
+        <>
+          <p className="text-xs leading-5 text-text-secondary">
+            {demo
+              ? 'Demo only. Scheduling here sends nothing and resets on reload.'
+              : 'Approving schedules real messages. A due step may send immediately.'}{' '}
+            Select leads in Audience above. Skip the manual queue for these leads.
+          </p>
+          <fieldset
+            disabled={pending}
+            className="grid min-w-0 gap-3 text-xs font-medium sm:grid-cols-3"
+            onChange={reset}
+          >
+            {usesEmail && (
+              <label className="min-w-0">
+                Email sender
+                <select className={field} value={emailId} onChange={(e) => setEmailId(e.target.value)}>
+                  <option value="">{email.length ? 'Choose a sender' : 'No verified sender'}</option>
+                  {email.map((row) => (
+                    <option key={row.id} value={row.id}>
+                      {row.email}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {usesWhatsApp && (
+              <label className="min-w-0">
+                WhatsApp sender
+                <select
+                  className={field}
+                  value={whatsappId}
+                  onChange={(e) => setWhatsappId(e.target.value)}
+                >
+                  <option value="">{whatsapp.length ? 'Choose a sender' : 'No outreach sender'}</option>
+                  {whatsapp.map((row) => (
+                    <option key={row.id} value={row.id}>
+                      {row.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {usesEmail && (
+              <label className="min-w-0">
+                Email subject
+                <select className={field} value={variant} onChange={(e) => setVariant(e.target.value)}>
+                  <option value="A">Subject A</option>
+                  <option value="B">Subject B when available</option>
+                </select>
+              </label>
+            )}
+          </fieldset>
+          <div className="flex flex-wrap items-center gap-3">
+            <Button
+              variant="secondary"
+              disabled={disabled || !ready}
+              pending={preview.isPending}
+              onClick={() => {
+                reset()
+                preview.mutate()
+              }}
             >
-              <option value="">{whatsapp.length ? 'Choose a sender' : 'No outreach sender'}</option>
-              {whatsapp.map((row) => (
-                <option key={row.id} value={row.id}>
-                  {row.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        {usesEmail && (
-          <label className="min-w-0">
-            Email subject
-            <select className={field} value={variant} onChange={(e) => setVariant(e.target.value)}>
-              <option value="A">Subject A</option>
-              <option value="B">Subject B when available</option>
-            </select>
-          </label>
-        )}
-      </fieldset>
-      <div className="flex flex-wrap items-center gap-3">
-        <Button
-          variant="secondary"
-          disabled={disabled || !ready}
-          pending={preview.isPending}
-          onClick={() => {
-            reset()
-            preview.mutate()
-          }}
-        >
-          Preview delivery
-        </Button>
-        <span className="text-xs text-text-secondary">
-          {leadIds.length} selected · v{draft.version}
-        </span>
-      </div>
+              Preview delivery
+            </Button>
+            <span className="text-xs text-text-secondary">
+              {leadIds.length} selected · v{draft.version}
+            </span>
+          </div>
+        </>
+      )}
       {error && (
         <p role="alert" className="text-danger">
           {error.message}
         </p>
       )}
       {notice && <p role="status">{notice}</p>}
-      {plan && (
+      {available && plan && (
         <div className="space-y-3 border-t border-border pt-3">
           <p className="font-medium">From {plan.sender}</p>
           {plan.signature && (
@@ -412,7 +419,7 @@ export function SequenceDelivery({
           </ul>
         </div>
       )}
-      {!!stats?.length && <StepOutcomes stats={stats} />}
+      {available && !!stats?.length && <StepOutcomes stats={stats} />}
     </section>
   )
 }

@@ -1,3 +1,4 @@
+import { useWorkspaceChannels } from '@/hooks/use-workspace-channels'
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { leadsApi, type BulkLeadAction, type BulkLeadChange, type BulkLeadReview, type BulkLeadSelection } from '@/api/endpoints/leads'
@@ -33,6 +34,7 @@ export function BulkLeadEditor({ selection, count, onClose, onApplied }: {
   onClose: () => void
   onApplied: () => void
 }) {
+  const { isEnabled } = useWorkspaceChannels()
   const queryClient = useQueryClient()
   const [action, setAction] = useState<BulkLeadAction>('pause')
   const [value, setValue] = useState('')
@@ -93,6 +95,10 @@ export function BulkLeadEditor({ selection, count, onClose, onApplied }: {
         <form onSubmit={(event) => {
           event.preventDefault()
           if (busy) return
+          if (action === 'consent' && !isEnabled('whatsapp')) {
+            setError('This channel has been disabled. Close the editor and select a different action.')
+            return
+          }
           setError('')
           if (review) {
             if (review.affected && (!deleting || confirmation.trim() === expectedConfirmation)) apply.mutate()
@@ -135,7 +141,7 @@ export function BulkLeadEditor({ selection, count, onClose, onApplied }: {
                     setReason('')
                     setError('')
                   }}>
-                    {Object.entries(actions).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+                    {Object.entries(actions).filter(([key]) => key !== 'consent' || isEnabled('whatsapp')).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
                   </select>
                 </label>
                 {action === 'status' && (

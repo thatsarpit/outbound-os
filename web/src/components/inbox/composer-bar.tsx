@@ -5,7 +5,7 @@ import type { InboxChannel, InboxSenderAccount, MediaFile } from '@/api/types'
 import { emailScheduleDate } from '@/lib/email-compose'
 import { taskDateInput } from '@/lib/task-date'
 import { cn } from '@/lib/utils'
-import { CHANNEL_ORDER, CONVERSATION_CHANNELS, getChannel } from '@/lib/channels'
+import { getChannel } from '@/lib/channels'
 import { SenderAccountSelect } from './sender-account-select'
 import { EmailEditor } from './email-editor'
 import { AttachmentPicker } from './attachment-picker'
@@ -14,6 +14,7 @@ import { ReplyChannelPicker } from './reply-channel-picker'
 
 type ComposerBarProps = {
   channel: InboxChannel
+  channels: InboxChannel[]
   onChannelChange: (channel: InboxChannel) => void
   onBrowserChat?: () => void
   subject: string
@@ -53,6 +54,7 @@ type ComposerBarProps = {
 
 export function ComposerBar({
   channel,
+  channels,
   onChannelChange,
   onBrowserChat,
   subject,
@@ -115,7 +117,7 @@ export function ComposerBar({
     <div className="max-h-[65%] shrink-0 overflow-y-auto border-t border-border px-4 py-3 sm:px-5">
       <div className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center justify-between gap-1.5">
-          <ReplyChannelPicker value={channel} channels={onBrowserChat ? CONVERSATION_CHANNELS : CHANNEL_ORDER}
+          <ReplyChannelPicker value={channel} channels={onBrowserChat ? [...channels, 'webchat'] : channels}
             disabled={disabled || uploading || sendPending}
             onChange={next => next === 'webchat' ? onBrowserChat?.() : onChannelChange(next)} />
           <QuickReplies channel={channel} text={text} onChange={onTextChange}
