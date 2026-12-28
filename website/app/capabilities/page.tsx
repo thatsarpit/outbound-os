@@ -146,6 +146,7 @@ export default function CapabilitiesPage() {
             <p>
               The inbox is not a second record. It is the customer history attached to the same lead
               the pipeline uses.
+              Filter loaded conversations by wait time, unread status or assignment and open the oldest request.
             </p>
           </div>
         </div>

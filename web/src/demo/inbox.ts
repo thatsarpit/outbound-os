@@ -357,10 +357,10 @@ const MESSAGES: InboxMessage[] = [
 ]
 
 files.set(
-  MESSAGES[2].id,
+  MESSAGES.find((message) => message.mediaType === 'pdf')!.id,
   new Blob(['%PDF-1.4\n% Acme Supplies price list (demo)\n'], { type: 'application/pdf' }),
 )
-files.set(MESSAGES[3].id, new Blob([DRAWING_SVG], { type: 'image/svg+xml' }))
+files.set(MESSAGES.find((message) => message.mediaType === 'image')!.id, new Blob([DRAWING_SVG], { type: 'image/svg+xml' }))
 
 /* One reply per lead, the first time you write to them. */
 const REPLIES: Record<number, string> = {

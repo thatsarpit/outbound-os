@@ -15,10 +15,11 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
 import { inboxApi } from '@/api/endpoints/inbox'
 import { EMAIL_TEMPLATE_LIST_QUERY_KEY, templatesApi } from '@/api/endpoints/templates'
-import type { ConversationChannel, InboxChannel, InboxThreadState, MediaFile } from '@/api/types'
+import type { ConversationChannel, InboxChannel, InboxThreadState, InboxThreadSummary, MediaFile } from '@/api/types'
 import { ChannelHealthStrip } from '@/components/inbox/channel-health-strip'
 import { OtherEmail } from '@/components/inbox/other-email'
 import { ComposeEmailDrawer } from '@/components/inbox/compose-email-drawer'
+import { ReplyQueue } from '@/components/inbox/reply-queue'
 import { ThreadListItem } from '@/components/inbox/thread-list-item'
 import { LeadContextPanel } from '@/components/inbox/lead-context-panel'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
@@ -539,6 +540,38 @@ function InboxInner() {
     })
   }
 
+  const openThread = (thread: InboxThreadSummary) => {
+    persistCurrentDraft()
+    startTransition(() => {
+      const draft = loadDraft(dashboardScope, thread.leadId)
+      const accountId = draft?.senderAccountId ??
+        (thread.channel === 'email' ? thread.senderAccountId : null)
+      updateRoute({
+        leadId: String(thread.leadId),
+        channel: thread.channel === 'webchat' ? 'webchat' : draft?.channel ?? thread.channel,
+        browserChat: null,
+        accountId: accountId ? String(accountId) : null,
+        threadKey: thread.threadKey,
+        templateId: null,
+      })
+    })
+  }
+
+  const replyQueue = !threadsError && threadStateFilter === 'needs_reply' && threads.length > 0 ? (
+    <ReplyQueue
+      compact={isMobileViewport}
+      threads={threads}
+      onOpen={openThread}
+      scope={threadListData && threadListData.pages > 1
+        ? `Page ${page} only · ${threads.length} of ${threadListData.total}`
+        : 'Current inbox filters'}
+      focus={searchParams.get('replyFocus')}
+      onFocusChange={(id) => updateRoute({ replyFocus: id === 'all' ? null : id })}
+      latest={searchParams.get('replyOrder') === 'latest'}
+      onOrderChange={(latest) => updateRoute({ replyOrder: latest ? 'latest' : null })}
+    />
+  ) : null
+
   const threadActionPending =
     resolveThreadMutation.isPending ||
     reopenThreadMutation.isPending ||
@@ -632,6 +665,19 @@ function InboxInner() {
               </Button>}
             </div>
 
+            {selectedLeadId && threadStateFilter === 'needs_reply' && (
+              <Button
+                size="sm"
+                variant="secondary"
+                className="mt-3 hidden w-full lg:flex"
+                onClick={() => {
+                  persistCurrentDraft()
+                  setSelectedLeadId(null)
+                }}
+              >
+                Back to reply queue
+              </Button>
+            )}
             <div className="relative mt-3">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-text-muted" />
               <input
@@ -650,7 +696,7 @@ function InboxInner() {
             {/* Channel filter. Each option carries its own icon and colour, so
                 the mix of channels in the workspace is legible before any
                 thread is opened. */}
-            <div className="mt-3 flex items-center gap-1 overflow-x-auto scrollbar-hide">
+            <div className="mt-3 flex flex-wrap items-center gap-1">
               <button
                 type="button"
                 onClick={() => setChannelFilter('all')}
@@ -711,7 +757,10 @@ function InboxInner() {
               ))}
             </div>
             <label className="mt-3 flex items-center justify-between gap-2 text-xs text-text-muted">
-              <span>{threadListData?.total ?? 0} conversations</span>
+              <span>
+                {!isMobileViewport && replyQueue && !selectedLeadId ? 'Recent activity · ' : 'Conversations · '}
+                {threadListData?.total ?? 0}
+              </span>
               <select
                 aria-label="Conversation assignment"
                 value={assignment}
@@ -725,7 +774,10 @@ function InboxInner() {
             </label>
           </div>
 
-          <div className="max-h-[32vh] overflow-y-auto lg:flex-1 lg:min-h-0 lg:max-h-none">
+          <div className={cn(
+            'overflow-y-auto lg:flex-1 lg:min-h-0 lg:max-h-none',
+            !replyQueue && 'max-h-[32vh]',
+          )}>
             {threadsLoading ? (
               <div className="flex flex-col gap-2 p-2">
                 {Array.from({ length: 6 }).map((_, index) => (
@@ -755,28 +807,15 @@ function InboxInner() {
                     : 'Choose All to review history, or change the channel and assignment filters.'}
                 </p>
               </div>
+            ) : isMobileViewport && replyQueue ? (
+              replyQueue
             ) : (
               threads.map((thread) => (
                 <ThreadListItem
                   key={thread.leadId}
                   thread={thread}
                   selected={thread.leadId === selectedLeadId}
-                  onSelect={() => {
-                    persistCurrentDraft()
-                    startTransition(() => {
-                      const draft = loadDraft(dashboardScope, thread.leadId)
-                      const accountId = draft?.senderAccountId ??
-                        (thread.channel === 'email' ? thread.senderAccountId : null)
-                      updateRoute({
-                        leadId: String(thread.leadId),
-                        channel: thread.channel === 'webchat' ? 'webchat' : draft?.channel ?? thread.channel,
-                        browserChat: null,
-                        accountId: accountId ? String(accountId) : null,
-                        threadKey: thread.threadKey,
-                        templateId: null,
-                      })
-                    })
-                  }}
+                  onSelect={() => openThread(thread)}
                 />
               ))
             )}
@@ -811,7 +850,7 @@ function InboxInner() {
 
         {!isMobileViewport && (
           <div className="hidden min-h-136 min-w-0 flex-1 gap-4 lg:flex lg:min-h-0">
-            {!selectedLeadId ? (
+            {!selectedLeadId ? replyQueue ?? (
               <div className="glass flex flex-1 flex-col items-center justify-center rounded-lg border border-border px-6 text-center text-text-muted sm:px-8">
                 <div className="flex h-14 w-14 items-center justify-center rounded-md bg-accent-muted text-accent shadow-sm">
                   <MessageSquare className="h-6 w-6" />

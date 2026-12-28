@@ -6,7 +6,8 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { MobileConversationSkeleton, MobileListSkeleton } from '@/components/mobile/loading-skeletons'
 import { inboxApi } from '@/api/endpoints/inbox'
-import type { ConversationChannel, InboxThreadState } from '@/api/types'
+import type { ConversationChannel, InboxThreadState, InboxThreadSummary } from '@/api/types'
+import { ReplyQueue } from '@/components/inbox/reply-queue'
 import { ThreadListItem } from '@/components/inbox/thread-list-item'
 import { OtherEmail } from '@/components/inbox/other-email'
 import {
@@ -145,6 +146,25 @@ export default function MobileInboxPage() {
     result.data?.pages.map((response) => response.threads) ?? [],
     (thread) => thread.leadId,
   )
+  const openThread = (thread: InboxThreadSummary) => {
+    rememberScroll()
+    const draft = loadDraft(dashboardScope, thread.leadId)
+    const accountId =
+      draft?.senderAccountId ??
+      (thread.channel === 'email' ? thread.senderAccountId : null)
+    updateParams(
+      {
+        leadId: String(thread.leadId),
+        channel: thread.channel === 'webchat' ? 'webchat' : draft?.channel ?? thread.channel,
+        browserChat: null,
+        accountId: accountId ? String(accountId) : null,
+        threadKey: thread.threadKey,
+        replyMessageId: null,
+      },
+      false,
+    )
+  }
+
   const total = firstPage?.total ?? rows.length
   const activeFilters = Number(channel !== 'all') +
     Number(!privateSales && assignment !== (user?.role === 'agent' ? 'mine' : 'everyone'))
@@ -298,7 +318,18 @@ export default function MobileInboxPage() {
         <MobileError message="Could not load conversations." retry={() => result.refetch()} />
       ) : (
         <>
-          {rows.length ? (
+          {queue === 'needs_reply' && rows.length > 0 ? (
+            <ReplyQueue
+              compact
+              threads={rows}
+              scope={rows.length < total ? `${rows.length} of ${total} loaded` : 'Current filters'}
+              onOpen={openThread}
+              focus={params.get('replyFocus')}
+              onFocusChange={(id) => updateParams({ replyFocus: id === 'all' ? null : id })}
+              latest={params.get('replyOrder') === 'latest'}
+              onOrderChange={(latest) => updateParams({ replyOrder: latest ? 'latest' : null })}
+            />
+          ) : rows.length ? (
             <ul
               role="list"
               className="overflow-hidden rounded-2xl border border-border bg-surface [&>li:last-child>button]:border-0"
@@ -309,24 +340,7 @@ export default function MobileInboxPage() {
                     mobile
                     thread={thread}
                     selected={false}
-                    onSelect={() => {
-                      rememberScroll()
-                      const draft = loadDraft(dashboardScope, thread.leadId)
-                      const accountId =
-                        draft?.senderAccountId ??
-                        (thread.channel === 'email' ? thread.senderAccountId : null)
-                      updateParams(
-                        {
-                          leadId: String(thread.leadId),
-                          channel: thread.channel === 'webchat' ? 'webchat' : draft?.channel ?? thread.channel,
-                          browserChat: null,
-                          accountId: accountId ? String(accountId) : null,
-                          threadKey: thread.threadKey,
-                          replyMessageId: null,
-                        },
-                        false,
-                      )
-                    }}
+                    onSelect={() => openThread(thread)}
                   />
                 </li>
               ))}
