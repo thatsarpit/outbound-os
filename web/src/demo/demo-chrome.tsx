@@ -14,13 +14,13 @@ const WELCOME_KEY = 'outboundos_demo_welcomed'
 export function DemoBadge() {
   return (
     <div className="flex min-w-0 items-center gap-2">
-      <span className="hidden items-center gap-1.5 rounded-full border border-border bg-surface-raised px-2 py-0.5 text-[11px] font-medium text-text-secondary sm:inline-flex">
+      <span className="hidden items-center gap-1.5 rounded-full border border-border bg-surface-raised px-2 py-0.5 text-[11px] font-medium text-text-secondary lg:inline-flex">
         <span className="h-1.5 w-1.5 rounded-full bg-success" aria-hidden="true" />
         Live demo · sample data, nothing is sent
       </span>
       <a
         href={INSTALL_URL}
-        className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md bg-accent px-2.5 text-xs font-medium text-accent-fg transition-colors hover:bg-accent-hover"
+        className="hidden md:inline-flex h-7 shrink-0 items-center gap-1 rounded-md bg-accent px-2.5 text-xs font-medium text-accent-fg transition-colors hover:bg-accent-hover"
       >
         Install free
         <ArrowRight className="h-3 w-3" aria-hidden="true" />

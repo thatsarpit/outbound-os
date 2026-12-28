@@ -128,7 +128,7 @@ export function Topbar({ onOpenSearch, onOpenShortcuts }: { onOpenSearch: () => 
         </button>
       </DialogTrigger>
 
-      <h1 className="shrink-0 text-sm font-semibold tracking-tight">
+      <h1 className="min-w-0 truncate text-sm font-semibold tracking-tight">
         {page?.title || 'Dashboard'}
       </h1>
 
@@ -153,7 +153,7 @@ export function Topbar({ onOpenSearch, onOpenShortcuts }: { onOpenSearch: () => 
           </kbd>
         </button>
 
-        <WorkspaceSwitcher className="max-w-36 lg:max-w-52" />
+        <WorkspaceSwitcher className="min-w-0 max-w-[22vw] sm:max-w-36 lg:max-w-52" />
         {!privateSales && <NotificationCenter />}
         <ThemeToggle className="h-8 w-8 border-0 bg-transparent" />
         <UserMenu onOpenShortcuts={onOpenShortcuts} />

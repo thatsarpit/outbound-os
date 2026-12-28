@@ -21,6 +21,8 @@ import {
   PhoneOff,
   Clock,
   Inbox,
+  Activity,
+  ArrowRight,
 } from 'lucide-react'
 import { overviewApi } from '@/api/endpoints/overview'
 import { useChartTheme } from '@/hooks/use-chart-theme'
@@ -40,6 +42,10 @@ import {
   ChartLegendContent,
   type ChartConfig,
 } from '@/components/ui/chart'
+import { Button } from '@/components/ui/button'
+import { EmptyState } from '@/components/ui/empty-state'
+import { WorkQueues } from '@/components/overview/work-queues'
+import { useAuthStore } from '@/stores/auth-store'
 import { PageHeader } from '@/components/ui/page-header'
 import { SetupChecklist } from '@/components/onboarding/setup-checklist'
 import { ErrorState } from '@/components/ui/error-state'
@@ -87,21 +93,25 @@ function AttentionRow({
 }
 
 export default function OverviewPage() {
+  const canCampaign = useAuthStore((s) => s.hasCapability('page.campaigns'))
+  const canConnect = useAuthStore((s) => s.hasCapability('page.integrations'))
+  const canImport = useAuthStore((s) => s.hasCapability('page.import'))
+  const scope = useAuthStore((s) => s.dashboardScope)
   const [days, setDays] = useState<7 | 14 | 30>(14)
   const theme = useChartTheme()
   const chartNumbers = useChartFormatters()
   const statsQuery = useQuery({
-    queryKey: ['overview-stats', days],
+    queryKey: ['overview-stats', days, scope],
     queryFn: () => overviewApi.getStats(days),
     refetchInterval: 30_000,
   })
   const chartsQuery = useQuery({
-    queryKey: ['overview-charts', days],
+    queryKey: ['overview-charts', days, scope],
     queryFn: () => overviewApi.getCharts(days),
     refetchInterval: 30_000,
   })
   const emailQuery = useQuery({
-    queryKey: ['email-performance', days],
+    queryKey: ['email-performance', days, scope],
     queryFn: () => overviewApi.getEmailPerformance(`${days}d`),
     refetchInterval: 120_000,
   })
@@ -183,8 +193,10 @@ export default function OverviewPage() {
     {
       icon: Send,
       label: 'Confirmed messages',
-      now: charts?.msgsByDay.reduce((sum, day) => sum + day.count, 0),
-      before: charts?.msgsByDay.reduce((sum, day) => sum + day.previousTotal, 0),
+      now: charts?.msgsByDay.reduce((sum, day) => sum + day.count, 0) ?? current?.messagesSent,
+      before:
+        charts?.msgsByDay.reduce((sum, day) => sum + day.previousTotal, 0) ??
+        previous?.messagesSent,
       trend: (charts?.msgsByDay ?? []).map((day) => day.count),
     },
     {
@@ -288,31 +300,39 @@ export default function OverviewPage() {
       </WidgetCard>
     ),
     attention: (
-      <SectionCard
-        title="Needs attention"
-        description={attentionTotal ? 'Items waiting on a decision.' : 'Nothing is waiting on you.'}
-      >
-        {attentionTotal === 0 ? (
-          <div className="flex h-32 flex-col items-center justify-center gap-2 text-center">
-            <Inbox className="h-6 w-6 text-text-muted" />
-            <p className="text-sm text-text-secondary">The queue is clear.</p>
-          </div>
+      <SectionCard title="Needs attention" description="Current queues and contact availability.">
+        {statsQuery.isError ? (
+          <ErrorState title="Could not check the queue" onRetry={() => statsQuery.refetch()} />
+        ) : !stats ? (
+          <LoadingState label="Checking the queue…" />
+        ) : attentionTotal === 0 ? (
+          <EmptyState
+            compact
+            icon={Inbox}
+            title="Queue clear"
+            description="No messages are queued or sending."
+            action={
+              <Button asChild variant="secondary" size="sm">
+                <Link to="/leads">Browse leads</Link>
+              </Button>
+            }
+          />
         ) : (
           <div className="-mx-2 space-y-0.5">
-            {(stats?.pending ?? 0) > 0 && (
+            {stats.pending > 0 && (
               <AttentionRow
                 icon={Clock}
-                label="Queued to send"
-                count={stats!.pending}
+                label="Queued or sending"
+                count={stats.pending}
                 tone="info"
                 to="/leads?hasQueuedMessages=true"
               />
             )}
-            {(stats?.waUnavailable ?? 0) > 0 && (
+            {stats.waUnavailable > 0 && (
               <AttentionRow
                 icon={PhoneOff}
                 label="WhatsApp unavailable"
-                count={stats!.waUnavailable}
+                count={stats.waUnavailable}
                 tone="warning"
                 to="/leads?status=wa_unavailable"
               />
@@ -345,7 +365,23 @@ export default function OverviewPage() {
         error={chartsQuery.isError}
         onRetry={() => chartsQuery.refetch()}
       >
-        <StageDistribution stages={stages} formatValue={formatCount} />
+        {stages.length ? (
+          <StageDistribution stages={stages} formatValue={formatCount} />
+        ) : (
+          <EmptyState
+            compact
+            icon={Users}
+            title="No leads in view"
+            description="Your pipeline will show how leads move through each stage."
+            action={
+              <Button asChild variant="secondary" size="sm">
+                <Link to={canImport ? '/import' : '/leads'}>
+                  {canImport ? 'Import leads' : 'View leads'}
+                </Link>
+              </Button>
+            }
+          />
+        )}
       </WidgetCard>
     ),
     email: (
@@ -365,6 +401,11 @@ export default function OverviewPage() {
               {formatCount(email?.totals.sent ?? 0)} recipients in this period. Rates become more
               useful with a larger sample.
             </p>
+            <Button asChild size="sm" variant="secondary" className="mt-3">
+              <Link to={canCampaign ? '/campaigns' : '/inbox'}>
+                {canCampaign ? 'Review campaigns' : 'Open inbox'}
+              </Link>
+            </Button>
           </div>
         ) : (
           <div className="grid min-w-0 grid-cols-[minmax(0,94px)_minmax(0,1fr)_110px] gap-1 sm:grid-cols-[minmax(0,136px)_minmax(0,1fr)_120px]">
@@ -484,30 +525,59 @@ export default function OverviewPage() {
     <div className="animate-fade-in space-y-5">
       <PageHeader
         title="Overview"
-        description="Activity in the selected period, including today so far. Pipeline and scored-lead counts show current all-time state."
+        description="Review open work, then compare activity across reporting periods."
         actions={
-          <div className="flex flex-wrap items-center gap-2" aria-label="Reporting period">
-            <span className="mr-1 text-sm text-text-secondary">Last</span>
-            {([7, 14, 30] as const).map((value) => (
-              <button
-                key={value}
-                type="button"
-                onClick={() => setDays(value)}
-                aria-pressed={days === value}
-                className={cn(
-                  'rounded-md border px-3 py-1.5 text-sm focus-visible:outline-2 focus-visible:outline-focus',
-                  days === value
-                    ? 'border-accent bg-accent text-accent-fg'
-                    : 'border-border bg-surface text-text-secondary hover:bg-surface-raised',
-                )}
-              >
-                {value} days
-              </button>
-            ))}
-          </div>
+          <>
+            {canConnect && (
+              <Button variant="secondary" asChild>
+                <Link to="/integrations/health">
+                  <Activity className="size-4" aria-hidden />
+                  Channel health
+                </Link>
+              </Button>
+            )}
+            <Button asChild>
+              <Link to={canCampaign ? '/campaigns' : '/inbox'}>
+                {canCampaign ? 'Open campaigns' : 'Open inbox'}
+                <ArrowRight className="size-4" aria-hidden />
+              </Link>
+            </Button>
+          </>
         }
       />
       <SetupChecklist />
+      <WorkQueues />
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-base font-semibold tracking-tight">Sales activity</h2>
+          <p className="mt-1 text-xs text-text-secondary">
+            Through today · Compared with the previous {days} days
+          </p>
+        </div>
+        <div
+          role="group"
+          className="inline-flex rounded-lg border border-border bg-surface p-1"
+          aria-label="Reporting period"
+        >
+          {([7, 14, 30] as const).map((value) => (
+            <button
+              key={value}
+              type="button"
+              onClick={() => setDays(value)}
+              aria-pressed={days === value}
+              className={cn(
+                'rounded-md px-3 py-2 text-xs font-medium focus-visible:outline-2 focus-visible:outline-focus',
+                days === value
+                  ? 'bg-accent text-accent-fg'
+                  : 'text-text-secondary hover:bg-surface-raised',
+              )}
+            >
+              {value} days
+            </button>
+          ))}
+        </div>
+      </div>
 
       {statsQuery.isError ? (
         <ErrorState title="Could not load overview" onRetry={() => statsQuery.refetch()} />
@@ -525,9 +595,10 @@ export default function OverviewPage() {
             return (
               <MetricCard
                 key={item.label}
+                className="rounded-lg [&>div:first-child>p]:whitespace-normal"
                 icon={item.icon}
                 label={item.label}
-                value={item.now ?? 0}
+                value={item.now ?? '—'}
                 delta={
                   delta === undefined
                     ? undefined
@@ -541,10 +612,10 @@ export default function OverviewPage() {
         </div>
       )}
       <p className="text-xs text-text-secondary">
-        Activity refreshed{' '}
+        Chart data refreshed{' '}
         {chartsQuery.dataUpdatedAt ? new Date(chartsQuery.dataUpdatedAt).toLocaleTimeString() : '—'}{' '}
         · {Intl.DateTimeFormat().resolvedOptions().timeZone}. Confirmed messages currently have
-        sent, delivered or read status; delivery failures are separate.
+        sent, delivered or read status. Delivery failures are separate.
       </p>
       <DashboardLayout page="overview" widgets={widgets} />
     </div>

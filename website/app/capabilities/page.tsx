@@ -342,6 +342,7 @@ export default function CapabilitiesPage() {
                 <p>
                   Review progression, source, tier and current working state, then inspect the
                   conversations behind the summary.
+                  Overview links to conversations awaiting replies, open tasks and delivery issues.
                 </p>
               </article>
               <article>
