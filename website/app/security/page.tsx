@@ -4,8 +4,8 @@ import { ControlsMatrix } from '@/components/visuals/controls-matrix'
 import { site } from '@/lib/site-content'
 
 export const metadata = buildMetadata(
-  'Security — controls, disclosure and self-hosting duties',
-  'How Outbound OS protects a self-hosted CRM: roles, encrypted credentials, generated keys, signed webhooks. What is not certified, and how to report a vulnerability.',
+  'CRM security and vulnerability reporting',
+  'Review access roles, credential encryption and signed webhooks in Outbound OS. Learn how to secure your deployment and report a vulnerability.',
   '/security',
 )
 

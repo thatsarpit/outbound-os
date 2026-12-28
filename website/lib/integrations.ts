@@ -131,7 +131,7 @@ export const integrations: Integration[] = [
     slug: 'email',
     name: 'Email (SMTP / IMAP)',
     kind: 'Channel',
-    title: 'Email outreach from your own mailbox (SMTP/IMAP)',
+    title: 'Email outreach with your own SMTP and IMAP',
     description:
       'Send outreach and follow-ups from your own mailboxes over SMTP, sync replies over IMAP, and stop sequences on reply. Open-source and self-hosted.',
     h1: 'Email that sends from your mailbox and stops when they answer.',
@@ -195,7 +195,7 @@ export const integrations: Integration[] = [
     slug: 'brevo',
     name: 'Brevo',
     kind: 'Channel',
-    title: 'Brevo integration — consent-based email campaigns',
+    title: 'Brevo integration for email campaigns',
     description:
       'Send email through Brevo and review country-scoped marketing batches before a manual launch. Open-source CRM with recorded consent.',
     h1: 'Brevo for email, with consent tracked on every lead.',
@@ -255,7 +255,7 @@ export const integrations: Integration[] = [
     slug: 'telegram',
     name: 'Telegram',
     kind: 'Channel',
-    title: 'Telegram CRM — message leads from your own account',
+    title: 'Telegram CRM for your own account',
     description:
       'Connect your own Telegram account to Outbound OS and message leads by username or phone number, with replies in the shared inbox. Open-source.',
     h1: 'Telegram conversations in the same inbox as WhatsApp and email.',
@@ -486,7 +486,7 @@ export const integrations: Integration[] = [
     slug: 'google-sheets',
     name: 'Google Sheets',
     kind: 'Data out',
-    title: 'CRM to Google Sheets — live rows for every lead',
+    title: 'Sync CRM leads to Google Sheets',
     description:
       'Send every new lead, reply and engaged lead from Outbound OS to a Google Sheet in real time with a small Apps Script. No OAuth, no add-on.',
     h1: 'A Google Sheet that fills itself as leads arrive.',

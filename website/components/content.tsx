@@ -81,7 +81,7 @@ export function Code({ children, label }: { children: string; label?: string }) 
         {label ? <figcaption className="code__label">{label}</figcaption> : <span />}
         <CopyButton text={children} className="copy-btn--quiet" />
       </div>
-      <pre>
+      <pre tabIndex={0}>
         <code>{children}</code>
       </pre>
     </figure>
@@ -126,7 +126,7 @@ export function InstallBand({
               <span className="terminal__title">Terminal</span>
               <CopyButton text={installCommands.join('\n')} className="copy-btn--night" />
             </div>
-            <pre aria-label="Install commands">
+            <pre tabIndex={0} aria-label="Install commands">
               <code>
                 {installCommands.map((line) => (
                   <span className="terminal__line" key={line}>

@@ -21,7 +21,7 @@ export const docs: Doc[] = [
     label: 'Install with Docker',
     title: 'Install Outbound OS with Docker',
     description:
-      'Install Outbound OS, the open-source WhatsApp CRM, with Docker Compose: clone, set an admin email, start, choose your sign-in path and put the server behind HTTPS.',
+      'Install Outbound OS with Docker Compose. Configure the administrator email, choose a sign-in method and set up HTTPS for your self-hosted CRM.',
     section: 'Get started',
   },
   {
@@ -37,7 +37,7 @@ export const docs: Doc[] = [
     label: 'WhatsApp Cloud API',
     title: 'WhatsApp Cloud API setup guide',
     description:
-      'Step-by-step: create a Meta app, get a permanent System User token, connect your number to Outbound OS, receive replies by webhook and set a first-contact template.',
+      'Connect WhatsApp to Outbound OS. Create a Meta app, get a System User token, set up webhooks for replies and choose a first-contact template.',
     section: 'Connect',
   },
   {

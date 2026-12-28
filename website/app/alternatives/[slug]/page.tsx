@@ -78,7 +78,7 @@ export default async function AlternativePage({ params }: { params: Promise<Para
             <table className="comparison comparison--compact versus">
               <thead>
                 <tr>
-                  <th scope="col"></th>
+                  <th scope="col">Feature</th>
                   <th scope="col">Outbound OS</th>
                   <th scope="col">{alt.name}</th>
                 </tr>

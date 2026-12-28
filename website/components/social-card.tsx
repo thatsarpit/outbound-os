@@ -10,15 +10,15 @@ const MARK =
 // Satori has no page stylesheets or inherited theme tokens. Keep its palette
 // explicit, including data read from the shared DOM logo registry.
 const palette = {
-  background: '#0b0b0e',
-  surface: '#141419',
-  raised: '#1c1c22',
-  border: '#383842',
-  text: '#f7f7f9',
-  secondary: '#a0a0ac',
+  background: '#f6f9ff',
+  surface: '#ffffff',
+  raised: '#ffffff',
+  border: '#cbd5e5',
+  text: '#0b1221',
+  secondary: '#425169',
   email: '#9575f7',
   success: '#4ade80',
-  focus: '#8b99ff',
+  focus: '#1457dc',
 } as const
 
 function imageColor(value: string) {
@@ -31,7 +31,7 @@ function imageColor(value: string) {
   return tokens[value] ?? (/^#[0-9a-f]{3}(?:[0-9a-f]{3})?$/i.test(value) ? value : palette.text)
 }
 
-/** Actual provider marks on dark tiles. Monochrome SVG bodies inherit an
+/** Actual provider marks on paper tiles. Monochrome SVG bodies inherit an
  * explicit colour inside their data URI, independently of the outer card. */
 function Tile({ brand, size }: { brand: BrandName; size: number }) {
   const b = brandForImage(brand)
@@ -67,7 +67,7 @@ function Tile({ brand, size }: { brand: BrandName; size: number }) {
       )}
       {(b.kind === 'glyph' || b.kind === 'app') && (
         <svg viewBox="0 0 24 24" width={inner} height={inner}>
-          <path d={b.path} fill={b.kind === 'glyph' ? ink : palette.text} />
+          <path d={b.path} fill={b.kind === 'glyph' ? ink : palette.surface} />
         </svg>
       )}
       {b.kind === 'self' && (
@@ -105,7 +105,7 @@ export const socialImageSize = { width: 1200, height: 630 }
  * gradient: the mark, the page's own headline and the product line carry it. */
 export async function createSocialCard({
   eyebrow = 'Open-source WhatsApp CRM',
-  headline = 'Every conversation, one place to act.',
+  headline = 'WhatsApp and email. One shared inbox.',
   logos = DEFAULT_LOGOS,
 }: { eyebrow?: string; headline?: string; logos?: BrandName[] } = {}) {
   const size = headline.length > 60 ? 58 : headline.length > 34 ? 66 : 78
@@ -120,6 +120,7 @@ export async function createSocialCard({
           justifyContent: 'space-between',
           padding: '72px 78px',
           backgroundColor: palette.background,
+          backgroundImage: 'linear-gradient(135deg, #ffffff 25%, #dceaff 100%)',
           color: palette.text,
           fontFamily: 'sans-serif',
           border: `1px solid ${palette.border}`,
@@ -156,7 +157,7 @@ export async function createSocialCard({
               display: 'flex',
               fontSize: 24,
               fontWeight: 600,
-              color: palette.secondary,
+              color: palette.focus,
               letterSpacing: '0.01em',
             }}
           >
@@ -165,7 +166,7 @@ export async function createSocialCard({
           <div
             style={{
               display: 'flex',
-              maxWidth: 1000,
+              maxWidth: headline.length <= 40 ? 825 : 1000,
               fontSize: size,
               lineHeight: 1.06,
               fontWeight: 600,

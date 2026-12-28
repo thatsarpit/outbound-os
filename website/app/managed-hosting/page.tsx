@@ -72,11 +72,9 @@ export default function ManagedHostingPage() {
       <section className="section section--lead os-service-hero">
         <div className="page">
           <Breadcrumbs trail={[{ name: 'Setup & hosting', path: '/managed-hosting' }]} />
-          <p className="eyebrow">The product is open source. The work is what we do.</p>
+          <p className="eyebrow">Managed setup and hosting</p>
           <h1>
-            Your workflow.
-            <br />
-            Our help getting it live.
+            Get your WhatsApp CRM up and running.
           </h1>
           <p className="lede">
             We set up Outbound OS around the way your business handles enquiries. Choose a one-time

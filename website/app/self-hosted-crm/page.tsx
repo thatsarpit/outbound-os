@@ -14,7 +14,7 @@ import { installCommands, site } from '@/lib/site-content'
 
 export const metadata = buildMetadata(
   'Self-hosted CRM with Docker — open source',
-  'Run Outbound OS on your own infrastructure with Docker Compose. An open-source CRM with a shared inbox, SQLite database, backups and optional MCP server. AGPL-3.0.',
+  'Run an open-source CRM on your own server with Docker Compose. Outbound OS includes a shared inbox, a SQLite database, backups and an optional MCP server.',
   '/self-hosted-crm',
 )
 
@@ -169,7 +169,7 @@ export default function SelfHostedCrmPage() {
             <table className="comparison comparison--compact">
               <thead>
                 <tr>
-                  <th scope="col"></th>
+                  <th scope="col">Feature</th>
                   <th scope="col">Self-hosted Outbound OS</th>
                   <th scope="col">A typical hosted CRM</th>
                 </tr>

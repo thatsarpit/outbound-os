@@ -16,7 +16,7 @@ export const site = {
   /* What the product is, in one sentence. Used in metadata and anywhere the
      site has to introduce itself cold. */
   description:
-    'Outbound OS is an open-source WhatsApp CRM for leads, campaigns and customer conversations. Self-host for free, or get expert setup, managed hosting and ongoing support.',
+    'Manage WhatsApp and email in one shared inbox with Outbound OS, an open-source CRM for sales teams. Self-host for free or get managed setup and support.',
   shortDescription: 'Open-source WhatsApp CRM. Self-host or get expert setup and hosting.',
   tagline: 'Your leads, conversations and sales workflow, in one place.',
   githubUrl: 'https://github.com/thatsarpit/outbound-os',

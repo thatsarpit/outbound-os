@@ -23,8 +23,8 @@ function DocsNavLinks({ current }: { current?: string }) {
     <>
       {docSections.map((section) => (
         <div key={section} className="docs-nav__group">
-          <h2>{section}</h2>
-          <ul>
+          <p className="docs-nav__label">{section}</p>
+          <ul aria-label={section}>
             {docs
               .filter((doc) => doc.section === section)
               .map((doc) => (

@@ -94,6 +94,10 @@ export default function WhatsAppCrmPage() {
               the next action on the customer record. Start with the parts your
               team needs.
             </p>
+            <Link href="/whatsapp-automation" className="cta-link">
+              Set up WhatsApp automation
+              <ArrowRight size={15} aria-hidden="true" />
+            </Link>
           </div>
           <div className="points">
             <div>

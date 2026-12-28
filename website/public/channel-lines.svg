@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 780" preserveAspectRatio="none" fill="none">
+  <defs>
+    <linearGradient id="stroke" x2="0" y2="1">
+      <stop stop-color="#316edb" stop-opacity=".04"/>
+      <stop offset=".36" stop-color="#5389ec" stop-opacity=".34"/>
+      <stop offset="1" stop-color="#5685eb" stop-opacity=".04"/>
+    </linearGradient>
+    <g id="side" stroke="url(#stroke)">
+      <path d="M-42 12C405 82 38 498 605 606"/>
+      <path d="M-70 225C237 239 13 591 538 650" stroke-dasharray="4 6"/>
+      <path d="M-20 31C510 93 82 455 514 562" stroke-dasharray="4 6"/>
+      <path d="M-35 396C140 294 253 358 371 500S600 645 675 630"/>
+      <circle cx="166" cy="225" r="4" fill="#9cbdff"/>
+      <circle cx="200" cy="367" r="3" fill="#89b1ff"/>
+    </g>
+  </defs>
+  <use href="#side"/>
+  <use href="#side" transform="translate(1440 0) scale(-1 1)"/>
+</svg>

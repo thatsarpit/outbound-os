@@ -15,7 +15,7 @@ import { buildMetadata } from '@/lib/metadata'
 import { mcpToolCount, mcpToolGroups } from '@/lib/mcp-tools'
 
 export const metadata = buildMetadata(
-  'CRM MCP server — connect your AI client to Outbound OS',
+  'CRM MCP server for AI assistants',
   'Connect an MCP-compatible AI client to Outbound OS. Search leads, read conversations, prepare campaigns and inspect CRM data with explicit tools.',
   '/mcp',
 )
@@ -98,7 +98,7 @@ export default function McpPage() {
                   <span>Read tool</span>
                   <code>list_leads</code>
                 </div>
-                <pre>
+                <pre tabIndex={0}>
                   <code>
                     {
                       '{\n  "status": "contacted",\n  "sortBy": "lastMessageAt",\n  "sortOrder": "asc",\n  "limit": 3\n}'

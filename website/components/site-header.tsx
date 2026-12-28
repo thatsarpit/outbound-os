@@ -97,7 +97,7 @@ export function SiteHeader() {
   }
 
   return (
-    <header className="header" ref={headerRef}>
+    <header className={pathname === '/' ? 'header header--sky' : 'header'} ref={headerRef}>
       <div className="page header__inner">
         <Link
           href="/"

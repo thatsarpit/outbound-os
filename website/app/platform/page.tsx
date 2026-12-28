@@ -5,7 +5,7 @@ import { ChannelFlow } from '@/components/visuals/channel-flow'
 
 export const metadata = buildMetadata(
   'CRM platform — inbox, follow-ups & pipeline',
-  'How Outbound OS works end to end: lead capture from any source, instant first contact, a shared WhatsApp and email inbox, follow-ups that stop on reply, and a pipeline.',
+  'Capture leads and track deals in Outbound OS. Share a WhatsApp and email inbox with your team and schedule follow-ups that stop when a lead replies.',
   '/platform',
 )
 

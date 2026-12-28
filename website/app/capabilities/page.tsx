@@ -4,8 +4,8 @@ import { buildMetadata } from '@/lib/metadata'
 import { PipelineBoard } from '@/components/visuals/pipeline-board'
 
 export const metadata = buildMetadata(
-  'Features — WhatsApp CRM, campaigns, follow-ups, orders',
-  'Every Outbound OS feature: lead capture, WhatsApp and email inbox, lead scoring, campaigns, follow-ups that stop on reply, orders and invoices, MCP, reporting and roles.',
+  'WhatsApp CRM features, campaigns and orders',
+  'Explore lead capture, a shared WhatsApp and email inbox, lead scoring, campaigns, follow-ups that stop on reply, orders, invoices and reports.',
   '/capabilities',
 )
 

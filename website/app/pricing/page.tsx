@@ -6,7 +6,7 @@ import { site } from '@/lib/site-content'
 
 export const metadata = buildMetadata(
   'Pricing: free software, optional expert help',
-  'Self-host the complete Outbound OS CRM for free. Get a quote for installation, Meta WhatsApp setup, managed hosting or ongoing support. Provider fees are separate.',
+  'Self-host Outbound OS for free or request a quote for installation, WhatsApp setup, managed hosting and ongoing support. Provider fees are separate.',
   '/pricing',
 )
 const services = [

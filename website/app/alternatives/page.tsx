@@ -4,7 +4,7 @@ import { buildMetadata } from '@/lib/metadata'
 import { alternatives } from '@/lib/alternatives'
 
 export const metadata = buildMetadata(
-  'Alternatives — Wati and Interakt, Formspree compared',
+  'Compare Wati, Interakt and Formspree',
   'How Outbound OS, an open-source self-hosted WhatsApp CRM, compares with Wati and Interakt and Formspree — fairly, including when they are the better choice.',
   '/alternatives',
 )

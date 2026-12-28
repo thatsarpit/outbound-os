@@ -27,7 +27,7 @@ const staticRoutes: Route[] = [
   {
     path: '/',
     eyebrow: 'Open-source WhatsApp CRM',
-    headline: 'Every conversation, one place to act.',
+    headline: 'WhatsApp and email. One shared inbox.',
     priority: 1,
     changeFrequency: 'weekly',
   },
@@ -37,6 +37,14 @@ const staticRoutes: Route[] = [
     headline: 'The open-source WhatsApp CRM that does the chasing.',
     priority: 0.9,
     changeFrequency: 'monthly',
+  },
+  {
+    path: '/whatsapp-automation',
+    eyebrow: 'WhatsApp automation',
+    headline: 'From a quote request to a WhatsApp conversation.',
+    priority: 0.8,
+    changeFrequency: 'monthly',
+    logos: ['forms', 'outboundos', 'whatsapp'],
   },
   {
     path: '/self-hosted-crm',

@@ -5,8 +5,8 @@ import { buildMetadata } from '@/lib/metadata'
 import { LogoPair } from '@/components/logo-pair'
 
 export const metadata = buildMetadata(
-  'Open-source form backend that replies on WhatsApp',
-  'Connect website forms to your self-hosted CRM. Capture leads and consent, merge repeat submissions, and queue eligible first-contact messages on configured channels.',
+  'Form backend with WhatsApp follow-ups',
+  'Connect website forms to your self-hosted CRM. Capture consent, merge repeat submissions and queue first messages for eligible leads.',
   '/form-backend',
 )
 

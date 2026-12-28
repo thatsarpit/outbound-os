@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import { ArrowDown, ArrowRight, Cable, Database, MessageSquare } from 'lucide-react'
-import { Breadcrumbs } from '@/components/content'
+import { Breadcrumbs, Related } from '@/components/content'
 import { JsonLd } from '@/components/json-ld'
 import { LogoTile, integrationBrand } from '@/components/brand-logo'
 import { buildMetadata } from '@/lib/metadata'
@@ -9,8 +9,8 @@ import { siteUrl } from '@/lib/site-content'
 import { graph } from '@/lib/structured-data'
 
 export const metadata = buildMetadata(
-  'CRM integrations — messaging, forms & webhooks',
-  'Connect WhatsApp Cloud API, email, Telegram and iMessage to Outbound OS. Bring leads in through forms and webhooks, and send events to your own tools.',
+  'CRM integrations for WhatsApp, email & forms',
+  'Connect WhatsApp Cloud API, email, Telegram and iMessage to Outbound OS. Capture website leads and send reply events to Google Sheets or your own webhook.',
   '/integrations',
 )
 
@@ -64,15 +64,12 @@ export default function IntegrationsPage() {
           <Breadcrumbs trail={[{ name: 'Integrations', path: '/integrations' }]} />
           <div className="integrations-intro">
             <div className="integrations-hero">
-              <p className="eyebrow">Connected around the customer</p>
-              <h1>
-                Your channels.
-                <br />
-                One working system.
-              </h1>
+              <p className="eyebrow">Outbound OS integrations</p>
+              <h1>CRM integrations for WhatsApp, email and forms</h1>
               <p className="lede">
-                Bring an enquiry in, keep the conversation together, and pass the next action to the
-                tools you use. Your accounts stay yours.
+                Turn a website enquiry into a lead, answer it in the shared inbox and track
+                replies in Google Sheets. Choose a connection below to see what you need and
+                how to test it.
               </p>
             </div>
             <div className="integration-overview" aria-label="How the integrations fit together">
@@ -152,6 +149,27 @@ export default function IntegrationsPage() {
           </p>
         </div>
       </section>
+
+      <Related
+        heading="Which integration should you set up first?"
+        links={[
+          {
+            href: '/whatsapp-automation',
+            title: 'Follow up on quote requests',
+            body: 'Pair a live form with an approved WhatsApp template. Check that a reply stops the reminders.',
+          },
+          {
+            href: '/docs/website-forms#test',
+            title: 'Test a form before going live',
+            body: 'Preview how a webhook maps phone numbers and product details without creating a lead or sending a message.',
+          },
+          {
+            href: '/integrations/google-sheets',
+            title: 'Track replies in Google Sheets',
+            body: 'Connect an Apps Script receiver and verify that a new lead and a reply each add a row.',
+          },
+        ]}
+      />
 
       <section className="section section--ruled">
         <div className="page integration-next">

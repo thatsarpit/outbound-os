@@ -546,7 +546,7 @@
   flex: none;
 }
 
-.ledger__head h3 { font-size: 13px; font-weight: 560; color: inherit; margin: 0; }
+.ledger__head h2 { font-size: 13px; font-weight: 560; color: inherit; margin: 0; }
 .ledger__n { margin-left: auto; font-size: 12px; color: var(--text-muted); }
 
 .ledger__items { display: grid; gap: 14px; margin-top: 14px; }
