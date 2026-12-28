@@ -250,6 +250,7 @@ export default function CapabilitiesPage() {
             <p>
               The system can execute an approved plan. The team decides who should be contacted and
               what the message is allowed to promise.
+              Search campaigns by name or status and review audience, accepted contacts, replies and failures.
             </p>
           </div>
         </div>

@@ -2,16 +2,34 @@ import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query'
 import { getCoreRowModel, useReactTable, type ColumnDef } from '@tanstack/react-table'
-import { Megaphone, MessageSquare, Pause, Play, Plus, Send, TrendingUp, Users } from 'lucide-react'
+import {
+  Activity,
+  ChartNoAxesColumn,
+  ListOrdered,
+  Megaphone,
+  Pause,
+  Play,
+  Plus,
+  Search,
+  Users,
+} from 'lucide-react'
 import { campaignsApi, type CampaignListResponse } from '@/api/endpoints/campaigns'
 import type { Campaign } from '@/api/types'
-import { Button, EmptyState, ErrorState, LoadingState, MetricCard } from '@/components/ui'
+import { Button, EmptyState, ErrorState, LoadingState } from '@/components/ui'
 import { DataTable } from '@/components/ui/data-table'
 import { PageHeader } from '@/components/ui/page-header'
 import { cn, formatCount, formatRelativeTime } from '@/lib/utils'
+import { useAuthStore } from '@/stores/auth-store'
+import {
+  CampaignFilters,
+  CampaignStatusSummary,
+  CampaignHint,
+  CampaignOutcomes,
+  readCampaignStatus,
+  type CampaignFilter,
+} from '@/components/campaigns/campaign-list-tools'
 import { toast } from '@/stores/toast-store'
 import {
-  type CampaignStatusKey,
   num,
   percent,
   normalizeStatus,
@@ -58,7 +76,11 @@ const SequenceDrafts = lazy(() => import('@/pages/sequence-drafts'))
 export default function CampaignsPage() {
   const [params] = useSearchParams()
   if (params.get('view') === 'sequences')
-    return <Suspense fallback={<p role="status">Loading sequences…</p>}><SequenceDrafts /></Suspense>
+    return (
+      <Suspense fallback={<p role="status">Loading sequences…</p>}>
+        <SequenceDrafts />
+      </Suspense>
+    )
   return <CampaignList />
 }
 
@@ -77,6 +99,37 @@ function CampaignList() {
     }
   }
   const [page, setPage] = useState(1)
+  const canCheckHealth = useAuthStore(
+    (s) => s.user?.role === 'admin' && s.hasCapability('page.integrations'),
+  )
+  const canSelectLeads = useAuthStore((s) => s.hasCapability('page.leads'))
+  const status = readCampaignStatus(params.get('status'))
+  const [searchInput, setSearchInput] = useState('')
+  const [search, setSearch] = useState('')
+  const filtered = status !== 'all' || !!search
+
+  useEffect(() => {
+    const value = searchInput.trim()
+    if (value === search) return
+    const timer = window.setTimeout(() => {
+      setPage(1)
+      setSearch(value)
+    }, 250)
+    return () => window.clearTimeout(timer)
+  }, [searchInput, search])
+
+  function chooseStatus(value: CampaignFilter) {
+    const next = new URLSearchParams(params)
+    if (value === 'all') next.delete('status')
+    else next.set('status', value)
+    setPage(1)
+    setParams(next, { replace: true })
+  }
+  function clearFilters() {
+    setSearchInput('')
+    setSearch('')
+    chooseStatus('all')
+  }
   const [localDetailId, setDetailId] = useState<number | null>(null)
   const routedId = Number(params.get('id'))
   const detailId =
@@ -104,16 +157,27 @@ function CampaignList() {
     error,
     refetch,
   } = useQuery<CampaignListResponse>({
-    queryKey: ['campaigns', page, sort.by, sort.dir],
+    queryKey: ['campaigns', page, sort.by, sort.dir, status, search],
     queryFn: async () => {
       const result = await campaignsApi.list({
         page,
         limit: 25,
+        status: status === 'all' ? undefined : status,
+        search,
         sortBy: sort.by,
         sortOrder: sort.dir,
       })
       if (!result || !Array.isArray(result.campaigns))
         throw new Error('Campaign response was incomplete. Try again.')
+      // The offline demo provides a complete list without server-side filters.
+      if (filtered && !result.summary && result.total === result.campaigns.length) {
+        const matches = result.campaigns.filter(
+          (item) =>
+            (status === 'all' || normalizeStatus(item.status) === status) &&
+            (item.name ?? '').toLowerCase().includes(search.toLowerCase()),
+        )
+        return { ...result, campaigns: matches, total: matches.length }
+      }
       return result
     },
     refetchInterval: 15_000,
@@ -135,17 +199,8 @@ function CampaignList() {
     refetchInterval: 15_000,
   })
 
-  const pageCounts = campaigns.reduce(
-    (acc, campaign) => {
-      acc[normalizeStatus(campaign.status)] += 1
-      return acc
-    },
-    { draft: 0, scheduled: 0, running: 0, paused: 0, completed: 0 } as Record<
-      CampaignStatusKey,
-      number
-    >,
-  )
-  const counts = { ...pageCounts, ...summary?.byStatus }
+  const resultCount = summary ? (response?.total ?? campaigns.length) : campaigns.length
+  const pageOnly = !summary && (pages ?? 1) > 1
   const totalLeads =
     summary?.totalLeads ?? campaigns.reduce((sum, campaign) => sum + num(campaign.totalLeads), 0)
   const totalSent =
@@ -154,7 +209,6 @@ function CampaignList() {
     summary?.replyCount ?? campaigns.reduce((sum, campaign) => sum + num(campaign.replyCount), 0)
   const totalFailed =
     summary?.failedCount ?? campaigns.reduce((sum, campaign) => sum + num(campaign.failedCount), 0)
-  const replyRate = percent(totalReplies, totalSent)
 
   const sortedCampaigns = useMemo(() => {
     const direction = sort.dir === 'asc' ? 1 : -1
@@ -225,18 +279,20 @@ function CampaignList() {
     ? (detailResult.data ?? campaigns.find((campaign) => campaign.id === detailId) ?? null)
     : null
 
-  const handleSort = (field: string) =>
+  const handleSort = (field: string) => {
+    setPage(1)
     setSort((current) =>
       current.by === field
         ? { by: field, dir: current.dir === 'asc' ? 'desc' : 'asc' }
         : { by: field, dir: field === 'name' || field === 'channel' ? 'asc' : 'desc' },
     )
+  }
 
   const rowActions = (campaign: Campaign, compact = false) => {
     const status = normalizeStatus(campaign.status)
     return (
       <div
-        className="flex items-center justify-end gap-0.5"
+        className="flex flex-wrap items-center justify-end gap-0.5"
         onClick={(event) => event.stopPropagation()}
       >
         {status === 'draft' && !campaign.waTemplateConfig && (
@@ -249,6 +305,7 @@ function CampaignList() {
             onClick={() => populateMutation.mutate(campaign.id)}
           >
             <Users aria-hidden="true" className="h-3.5 w-3.5" />
+            {compact && 'Populate leads'}
           </Button>
         )}
         {(status === 'draft' || status === 'paused') && (
@@ -261,6 +318,7 @@ function CampaignList() {
             onClick={() => setDetailId(campaign.id)}
           >
             <Play aria-hidden="true" className="h-3.5 w-3.5" />
+            {compact && 'Review launch'}
           </Button>
         )}
         {status === 'running' && (
@@ -273,6 +331,19 @@ function CampaignList() {
             onClick={() => pauseMutation.mutate(campaign.id)}
           >
             <Pause aria-hidden="true" className="h-3.5 w-3.5" />
+            {compact && 'Pause'}
+          </Button>
+        )}
+        {(status === 'completed' || status === 'running' || status === 'scheduled') && (
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label={`Open results for ${campaign.name}`}
+            title="Campaign details and analytics"
+            onClick={() => setDetailId(campaign.id)}
+          >
+            <ChartNoAxesColumn className="size-4" aria-hidden="true" />
+            {compact && 'Details and analytics'}
           </Button>
         )}
       </div>
@@ -284,13 +355,14 @@ function CampaignList() {
       accessorKey: 'name',
       header: 'Campaign',
       cell: ({ row }) => (
-        <div className="min-w-0">
-          <p className="truncate text-[13px] font-medium text-text-primary">{row.original.name}</p>
-          {row.original.description && (
-            <p className="mt-0.5 truncate text-[11px] text-text-muted">
-              {row.original.description}
-            </p>
-          )}
+        <div className="min-w-0 space-y-1">
+          <p
+            className="max-w-60 truncate text-[13px] font-medium text-text-primary"
+            title={row.original.name}
+          >
+            {row.original.name}
+          </p>
+          <CampaignHint campaign={row.original} />
         </div>
       ),
       size: 240,
@@ -391,31 +463,28 @@ function CampaignList() {
   )
 
   return (
-    <div className="animate-fade-in space-y-6">
+    <div className="animate-fade-in space-y-3 sm:space-y-4">
       <PageHeader
         title="Campaigns"
-        description={
-          <>
-            <span className="tabular-nums">{counts.running}</span> live &middot;{' '}
-            <span className="tabular-nums">{counts.scheduled}</span> scheduled &middot;{' '}
-            <span className="tabular-nums">{counts.draft}</span>{' '}
-            {counts.draft === 1 ? 'draft' : 'drafts'} &middot;{' '}
-            <span className="tabular-nums">{counts.completed}</span> completed
-          </>
-        }
+        description="Open a campaign for launch checks and analytics."
         actions={
           <>
             <Button asChild variant="secondary">
-              <Link to="/leads">Select leads for WhatsApp</Link>
-            </Button>
-            <Button asChild variant="secondary">
-              <Link to="/campaigns?view=sequences">Sequences</Link>
+              <Link to="/campaigns?view=sequences">
+                <ListOrdered className="size-4" aria-hidden="true" />
+                Sequences
+              </Link>
             </Button>
             {newCampaignButton}
           </>
         }
       />
-
+      <CampaignFilters
+        status={status}
+        search={searchInput}
+        onStatus={chooseStatus}
+        onSearch={setSearchInput}
+      />
       {isLoading ? (
         <>
           <LoadingState
@@ -434,38 +503,71 @@ function CampaignList() {
         />
       ) : (
         <>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            <MetricCard
-              icon={Users}
-              label="Audience memberships"
-              value={formatCount(totalLeads)}
-              hint={`across ${formatCount(response?.total ?? campaigns.length)} ${
-                response?.total === 1 ? 'campaign' : 'campaigns'
-              }`}
-            />
-            <MetricCard
-              icon={Send}
-              label="Accepted messages"
-              value={formatCount(totalSent)}
-              hint={
-                totalFailed > 0 ? `${formatCount(totalFailed)} failed` : 'No failed sends recorded'
-              }
-            />
-            <MetricCard
-              icon={MessageSquare}
-              label="Replies"
-              value={formatCount(totalReplies)}
-              hint={`of ${formatCount(totalSent)} sent`}
-            />
-            <MetricCard
-              icon={TrendingUp}
-              label="Reply rate"
-              value={`${replyRate.toFixed(1)}%`}
-              hint={summary ? 'Across every campaign' : 'On this page'}
-            />
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-text-secondary">
+              <div className="flex flex-wrap items-center gap-2">
+                <span role="status" className="font-medium text-text-primary">
+                  {formatCount(resultCount)} {filtered ? 'matching ' : ''}
+                  {resultCount === 1 ? 'campaign' : 'campaigns'}
+                  {pageOnly ? ' on this page' : ''}
+                </span>
+                {status === 'all' && campaigns.length > 0 && (
+                  <CampaignStatusSummary counts={summary?.byStatus} campaigns={campaigns} />
+                )}
+                {filtered && (
+                  <button
+                    type="button"
+                    onClick={clearFilters}
+                    className="underline underline-offset-2"
+                  >
+                    Clear filters
+                  </button>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                {canCheckHealth && (
+                  <Link
+                    to="/integrations/health"
+                    className="inline-flex items-center gap-1.5 hover:text-text-primary hover:underline"
+                  >
+                    <Activity className="size-3.5" aria-hidden="true" />
+                    Channel health
+                  </Link>
+                )}
+                {canSelectLeads && (
+                  <Link
+                    to="/leads"
+                    className="inline-flex items-center gap-1.5 hover:text-text-primary hover:underline"
+                  >
+                    <Users className="size-3.5" aria-hidden="true" />
+                    Select leads for WhatsApp
+                  </Link>
+                )}
+              </div>
+            </div>
+            {campaigns.length > 0 && (
+              <CampaignOutcomes
+                audience={totalLeads}
+                accepted={totalSent}
+                replies={totalReplies}
+                failed={totalFailed}
+              />
+            )}
           </div>
 
-          {campaigns.length === 0 ? (
+          {campaigns.length === 0 && filtered ? (
+            <EmptyState
+              icon={Search}
+              title="No matching campaigns"
+              tone="filtered"
+              description="Try another name or choose a different status."
+              action={
+                <Button variant="secondary" onClick={clearFilters}>
+                  Show all campaigns
+                </Button>
+              }
+            />
+          ) : campaigns.length === 0 ? (
             <EmptyState
               icon={Megaphone}
               title="No campaigns yet"
@@ -490,22 +592,29 @@ function CampaignList() {
                         onClick={() => setDetailId(campaign.id)}
                         className="flex w-full flex-col gap-1.5 px-4 py-3 text-left transition-colors hover:bg-surface-raised"
                       >
-                        <span className="flex items-center gap-2">
+                        <span className="flex w-full items-center gap-2">
                           <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-text-primary">
                             {campaign.name}
                           </span>
                           <StatusMark status={campaign.status} className="shrink-0 text-[11px]" />
                         </span>
-                        <span className="flex items-center gap-2 text-[11px] tabular-nums text-text-muted">
-                          <ChannelMark channel={campaign.channel} className="text-[11px]" />
-                          <span aria-hidden="true">&middot;</span>
-                          <span>{formatCount(total)} leads</span>
-                          <span aria-hidden="true">&middot;</span>
-                          <span>{formatCount(sent)} sent</span>
-                          <span aria-hidden="true">&middot;</span>
-                          <span>{formatCount(num(campaign.replyCount))} replies</span>
+                        <CampaignHint campaign={campaign} />
+                        <span className="flex w-full flex-wrap items-center justify-between gap-2 text-xs tabular-nums text-text-secondary">
+                          <ChannelMark channel={campaign.channel} className="text-xs" />
+                          <span>
+                            {formatCount(sent)} of {formatCount(total)} accepted
+                          </span>
                         </span>
-                        <ProgressBar value={percent(sent, total)} />
+                        <span className="w-full">
+                          <ProgressBar value={percent(sent, total)} />
+                        </span>
+                        <span className="text-xs tabular-nums text-text-secondary">
+                          {formatCount(num(campaign.replyCount))} replies
+                          {sent > 0 &&
+                            ' · ' +
+                              percent(num(campaign.replyCount), sent).toFixed(1) +
+                              '% reply rate'}
+                        </span>
                       </button>
                       <div className="px-4 pb-2">{rowActions(campaign, true)}</div>
                     </div>
@@ -553,9 +662,18 @@ function CampaignList() {
         </nav>
       )}
 
-      {showCreate && <CreateCampaignModal onClose={() => setShowCreate(false)} onCreated={id => setDetailId(id)} />}
+      {showCreate && (
+        <CreateCampaignModal
+          onClose={() => setShowCreate(false)}
+          onCreated={(id) => setDetailId(id)}
+        />
+      )}
       {editingDraft && (
-        <CreateCampaignModal draft={editingDraft} onClose={() => setEditingDraft(null)} onCreated={setDetailId} />
+        <CreateCampaignModal
+          draft={editingDraft}
+          onClose={() => setEditingDraft(null)}
+          onCreated={setDetailId}
+        />
       )}
       {detailId && detailResult.isError && (
         <ErrorState
