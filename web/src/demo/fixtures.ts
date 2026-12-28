@@ -2597,6 +2597,7 @@ export function installFixtureFetch() {
     return lead && { ...lead, attested: fixtureWhatsAppOptedIn(lead) }
   })
   const original = window.fetch.bind(window)
+  let sampleMail = false
   let sendingPaused = false
   let setupReview: { token: string; at: string } | undefined
   let setupHidden = true
@@ -2703,6 +2704,22 @@ export function installFixtureFetch() {
 
     const method = (init?.method || 'GET').toUpperCase()
     const pathname = new URL(url, location.origin).pathname
+    if (pathname === '/api/email/builtin' && ['GET', 'PUT'].includes(method)) {
+      if (method === 'PUT') sampleMail = JSON.parse(String(init?.body)).enabled === true
+      return Response.json({
+        available: true, enabled: sampleMail, hostname: 'mail.example.test', ip: '192.0.2.15',
+        checks: sampleMail ? [
+          { label: 'Setup credentials', status: 'pass', detail: 'The bootstrap secret and workspace key are configured.' },
+          { label: 'Stalwart', status: 'pass', detail: 'The local server responded.' },
+          { label: 'Public address', status: 'pass', detail: 'The hostname points to the configured IP.' },
+          { label: 'Reverse DNS', status: 'fail', detail: 'Ask your host to set the PTR for 192.0.2.15 to mail.example.test.' },
+          { label: 'Outbound port 25', status: 'pass', detail: 'The app opened a TCP connection without submitting a message.' },
+          { label: 'Inbound port 25', status: 'unknown', detail: 'Confirm TCP port 25 is open from another network.' },
+          { label: 'Spamhaus ZEN', status: 'unknown', detail: 'Check that your DNS resolver can use this list.' },
+          { label: 'Barracuda', status: 'unknown', detail: 'Check that your DNS resolver can use this list.' },
+        ] : [],
+      })
+    }
     if (/^\/api\/leads\/\d+\/research$/.test(pathname)) {
       const current = researchById.get(pathname) ?? { version: 0 }
       if (method === 'GET') return Response.json(current)

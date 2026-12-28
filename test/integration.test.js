@@ -4370,6 +4370,36 @@ test('Meta receipts survive early arrival, reject cross-number matching, and nev
   }
 });
 
+test('built-in mail stays locked outside the setup path, including system sender selection', async () => {
+  const { default: prisma } = await import('../src/utils/prismaClient.js');
+  const { default: mail } = await import('../src/services/emailService.js');
+  const data = {
+    name: 'Setup fixture', email: 'setup@example.test', smtpHost: 'smtp.example.test',
+    smtpUser: 'fixture', smtpPass: 'test-only', enabled: true, status: 'verified',
+  };
+  const account = await prisma.emailAccount.create({ data });
+  const builtin = await prisma.emailAccount.create({
+    data: { ...data, email: 'held@example.test', provider: 'builtin-mail' },
+  });
+  try {
+    const headers = { ...authHeader(), 'X-Forwarded-For': '192.0.2.213' };
+    for (const [method, path] of [
+      ['POST', '/api/email/accounts'], ['PATCH', '/api/email/accounts/' + account.id],
+      ['POST', '/api/email/accounts/test-config'],
+    ]) {
+      const response = await request(method, path, { headers, body: { ...data, provider: 'builtin-mail' } });
+      assert.equal(response.status, 400);
+    }
+    assert.equal((await prisma.emailAccount.findUnique({ where: { id: account.id } })).provider, account.provider);
+    assert.equal((await mail._reserveSendCapacity(builtin.id)).reason, 'sender_paused');
+    assert.equal(await mail._resolveSystemSenderAccount({ accountId: builtin.id }), null);
+    assert.notEqual((await mail._resolveSystemSenderAccount())?.id, builtin.id);
+    assert.equal((await mail.testConnection(builtin.id)).success, false);
+  } finally {
+    await prisma.emailAccount.deleteMany({ where: { id: { in: [account.id, builtin.id] } } });
+  }
+});
+
 describe('MCP dashboard connection setup', () => {
   let previous;
   before(() => { previous = process.env.MCP_PUBLIC_URL; delete process.env.MCP_PUBLIC_URL; });

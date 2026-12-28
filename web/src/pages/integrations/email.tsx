@@ -1,3 +1,4 @@
+import { BuiltinMail } from '@/components/integrations/builtin-mail'
 import { SuppressionCenter } from '@/components/integrations/suppression-center'
 import { EmailWarmup } from '@/components/integrations/email-warmup'
 import { workspaceBase, workspaceId } from '@/lib/workspace-path'
@@ -109,6 +110,7 @@ export default function EmailSection() {
 
   return (
     <div className="space-y-4">
+      {canConfigure && <BuiltinMail key={dashboardScope} />}
       {workspaceBase && canConfigure && setup.isError && (
         <p role="alert" className="rounded-lg border border-border p-4 text-sm">
           Email setup is unavailable. Try again or contact support.{' '}

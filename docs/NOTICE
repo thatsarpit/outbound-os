@@ -1,0 +1,11 @@
+Outbound OS optional built-in mail integration
+
+Stalwart Server v1.3.2
+Copyright Stalwart Labs and contributors.
+Source and notices https://github.com/stalwartlabs/stalwart/tree/v1.3.2
+Community licence https://github.com/stalwartlabs/stalwart/blob/v1.3.2/LICENSES/AGPL-3.0-only.txt
+Upstream licence directory https://github.com/stalwartlabs/stalwart/tree/v1.3.2/LICENSES
+
+The mail profile references the unmodified upstream container as a separate
+process. Community use follows AGPL-3.0-only. Enterprise features have separate
+terms. Outbound OS retains its own licence and notices in the repository.

@@ -14,6 +14,10 @@
 #   docker compose --profile mcp up -d
 # It needs MCP_SERVICE_TOKEN (shared with the app) and MCP_BEARER_TOKEN in .env.
 #
+# Optional built-in mail beta. Configure BUILTIN_MAIL_* first.
+#   docker compose --profile mail up -d
+# To stop a running sidecar, explicitly run docker compose --profile mail stop mail.
+#
 # Images: Compose pulls the published image from GitHub Container Registry
 # and only builds from this folder if it cannot. Pin a version with
 # OUTBOUNDOS_VERSION=0.2.0 in .env (default: latest release). To pin the
@@ -35,6 +39,7 @@ services:
       DATABASE_URL: file:/app/data/outboundos.db
       API_PORT: "3001"
       NODE_ENV: production
+    networks: [default, mail-bridge]
     ports:
       - "${OUTBOUNDOS_BIND_ADDRESS:-127.0.0.1}:${OUTBOUNDOS_PORT:-3001}:3001"
     volumes:
@@ -56,6 +61,8 @@ services:
       BACKEND_URL: http://app:3001
       PORT: "3010"
       OAUTH_STORE_PATH: /app/data/mcp-oauth.json
+      # Never forward the bootstrap credential from the shared environment file.
+      BUILTIN_MAIL_BOOTSTRAP_SECRET: ""
     ports:
       - "${OUTBOUNDOS_MCP_BIND_ADDRESS:-127.0.0.1}:${OUTBOUNDOS_MCP_PORT:-3010}:3010"
     volumes:
@@ -64,6 +71,65 @@ services:
       app:
         condition: service_healthy
 
+  mail:
+    profiles: ["mail"]
+    image: "stalwartlabs/stalwart:v1.3.2@sha256:387e8b7a1ff8b51356c67b7f9df2e4832d6f9015ed17237324a5d0207619028a"
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 60s
+    cpus: "2.0"
+    mem_limit: 2g
+    pids_limit: 256
+    networks: [mail-bridge]
+    environment:
+      BUILTIN_MAIL_ENABLED: "${BUILTIN_MAIL_ENABLED:-false}"
+      STALWART_HOSTNAME: "${BUILTIN_MAIL_HOSTNAME:-}"
+      BUILTIN_MAIL_BOOTSTRAP_SECRET: "${BUILTIN_MAIL_BOOTSTRAP_SECRET:-}"
+    # The stock wizard prints a password if no credential is provided.
+    # A recovery credential would grant admin access even after setup.
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        fail() { echo "$$1" >&2; exit 1; }
+        [ "$$BUILTIN_MAIL_ENABLED" = true ] || fail 'Set BUILTIN_MAIL_ENABLED=true before starting mail.'
+        [ -n "$$STALWART_HOSTNAME" ] || fail 'Set BUILTIN_MAIL_HOSTNAME to the public mail hostname.'
+        unset STALWART_RECOVERY_ADMIN STALWART_RECOVERY_MODE
+        config=/etc/stalwart/config.json
+        if [ -e "$$config" ]; then
+          [ -s "$$config" ] && [ -r "$$config" ] || fail 'Restore a readable mail configuration before restarting.'
+        else
+          existing_data=$$(ls -A /var/lib/stalwart) || fail 'Check permissions on the mail data volume.'
+          [ -z "$$existing_data" ] || fail 'Mail data exists. Restore its matching mail configuration.'
+          invalid_secret() { fail 'Set a fresh BUILTIN_MAIL_BOOTSTRAP_SECRET using openssl rand -hex 32.'; }
+          case "$$BUILTIN_MAIL_BOOTSTRAP_SECRET" in *[!0-9a-f]*) invalid_secret ;; esac
+          [ "$${#BUILTIN_MAIL_BOOTSTRAP_SECRET}" -eq 64 ] || invalid_secret
+          [ "$$(printf '%s\n' "$$BUILTIN_MAIL_BOOTSTRAP_SECRET" | fold -w1 | sort -u | wc -l)" -ge 10 ] || invalid_secret
+          export STALWART_RECOVERY_ADMIN="admin:$$BUILTIN_MAIL_BOOTSTRAP_SECRET"
+        fi
+        unset BUILTIN_MAIL_BOOTSTRAP_SECRET
+        exec /usr/local/bin/stalwart --config "$$config"
+    ports:
+      - "25:25"
+      - "465:465"
+      - "587:587"
+      - "993:993"
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - mail-etc:/etc/stalwart
+      - mail-data:/var/lib/stalwart
+    # Liveness includes bootstrap. The app must verify mail readiness separately.
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsSk https://127.0.0.1:443/healthz/live || curl -fsS http://127.0.0.1:8080/healthz/live"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+
+networks:
+  mail-bridge:
+
 volumes:
   outboundos-data:
   outboundos-mcp:
+  mail-etc:
+  mail-data:
