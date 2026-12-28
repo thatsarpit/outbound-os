@@ -36,3 +36,7 @@
 
 @import './styles/components/connection-map.css';
 @import './styles/pages/sky.css';
+@import './styles/pages/reading-pass.css';
+@import './styles/pages/directory-pass.css';
+@import './styles/pages/product-pass.css';
+@import './styles/pages/second-pass.css';

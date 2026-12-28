@@ -12,7 +12,7 @@
 .legal__contents ol { list-style: none; padding: 0; margin: 12px 0 0; display: grid; grid-template-columns: 1fr 1fr; column-gap: 24px; }
 .legal__contents a { display: flex; align-items: center; min-height: 40px; color: var(--text-secondary); font-size: 13px; }
 .legal__contents a:hover { color: var(--text); text-decoration: underline; text-underline-offset: 4px; }
-.legal__body section { scroll-margin-top: 108px; }
+.legal__body section { scroll-margin-top: 10px; }
 .legal__body p { line-height: 1.85; }
 .legal .doc-meta { margin-top: 14px; }
 

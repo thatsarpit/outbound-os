@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation'
 import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, Menu, X } from 'lucide-react'
 import { directNav, navGroups, site } from '@/lib/site-content'
+import { SiteSearch, type SearchPage } from './site-search'
 import { Wordmark } from './wordmark'
 
 /** GitHub's mark, inline: lucide dropped brand icons. */
@@ -27,7 +28,7 @@ function GitHubMark() {
  * Desktop discloses one compact menu at a time; mobile renders every route in
  * source order so navigation never depends on a nested accordion working.
  */
-export function SiteHeader() {
+export function SiteHeader({pages}: {pages:SearchPage[]}) {
   const pathname = usePathname()
   const [mobileOpen, setMobileOpen] = useState(false)
   const [activeMenu, setActiveMenu] = useState<string | null>(null)
@@ -53,9 +54,14 @@ export function SiteHeader() {
       activeButtonRef.current?.focus()
     }
 
+    const closeOnBlur = (event: FocusEvent) => {
+      if (!(event.target instanceof Element) || !event.target.closest('.header__nav-group')) setActiveMenu(null)
+    }
+    document.addEventListener('focusin', closeOnBlur)
     document.addEventListener('pointerdown', closeOutside)
     document.addEventListener('keydown', closeWithEscape)
     return () => {
+      document.removeEventListener('focusin', closeOnBlur)
       document.removeEventListener('pointerdown', closeOutside)
       document.removeEventListener('keydown', closeWithEscape)
     }
@@ -97,7 +103,7 @@ export function SiteHeader() {
   }
 
   return (
-    <header className={pathname === '/' ? 'header header--sky' : 'header'} ref={headerRef}>
+    <header className="header header--sky" ref={headerRef}>
       <div className="page header__inner">
         <Link
           href="/"
@@ -170,6 +176,7 @@ export function SiteHeader() {
           ))}
         </nav>
 
+        <SiteSearch pages={pages} />
         <div className="header__actions">
           <a
             className="header__github"

@@ -1,6 +1,7 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { serviceOptions } from '@/lib/service-options'
 
 import { site } from '@/lib/site-content'
 
@@ -30,8 +31,7 @@ const SOURCES = [
   'WhatsApp',
   'Email',
   'Website form',
-  'marketplace',
-  'Other marketplaces',
+  'Marketplaces',
   'Referrals / manual',
   'Other',
 ] as const
@@ -42,6 +42,20 @@ type Status =
 export function DemoForm({ toEmail }: { toEmail: string }) {
   const [sources, setSources] = useState<string[]>([])
   const [status, setStatus] = useState<Status>({ state: 'idle' })
+
+  const [plan, setPlan] = useState('')
+
+  useEffect(() => {
+    const syncPlan = () => {
+      const selected = Object.entries(serviceOptions).find(
+        ([key]) => location.hash === '#request-' + key,
+      )
+      if (selected) setPlan(selected[1])
+    }
+    syncPlan()
+    window.addEventListener('hashchange', syncPlan)
+    return () => window.removeEventListener('hashchange', syncPlan)
+  }, [])
 
   const toggleSource = (s: string) =>
     setSources((cur) => (cur.includes(s) ? cur.filter((x) => x !== s) : [...cur, s]))
@@ -151,11 +165,17 @@ export function DemoForm({ toEmail }: { toEmail: string }) {
       </div>
       <div className="form__row">
         <label className="field">
-          <span className="field__label">Name</span>
-          <input className="field__input" name="name" required maxLength={100} autoComplete="name" />
+          <span className="field__label">Name *</span>
+          <input
+            className="field__input"
+            name="name"
+            required
+            maxLength={100}
+            autoComplete="name"
+          />
         </label>
         <label className="field">
-          <span className="field__label">Work email</span>
+          <span className="field__label">Work email *</span>
           <input
             className="field__input"
             name="workEmail"
@@ -169,81 +189,95 @@ export function DemoForm({ toEmail }: { toEmail: string }) {
 
       <div className="form__row">
         <label className="field">
-          <span className="field__label">Company</span>
-          <input className="field__input" name="company" required maxLength={160} autoComplete="organization" />
+          <span className="field__label">Company *</span>
+          <input
+            className="field__input"
+            name="company"
+            required
+            maxLength={160}
+            autoComplete="organization"
+          />
         </label>
         <label className="field">
-          <span className="field__label">Your role</span>
-          <select className="field__input" name="role" defaultValue="">
-            <option value="">Select</option>
-            <option>Founder / owner</option>
-            <option>Sales leader</option>
-            <option>Sales representative</option>
-            <option>Customer operations</option>
-            <option>Operations</option>
-            <option>Other</option>
+          <span className="field__label">Service of interest</span>
+          <select
+            className="field__input"
+            name="plan"
+            value={plan}
+            onChange={(event) => setPlan(event.target.value)}
+          >
+            <option value="">Not sure yet</option>
+            {Object.values(serviceOptions).map((name) => (
+              <option key={name}>{name}</option>
+            ))}
           </select>
         </label>
       </div>
-
-      <div className="form__row">
-        <label className="field">
-          <span className="field__label">Sales team size</span>
-          <select className="field__input" name="teamSize" defaultValue="">
-            <option value="">Select</option>
-            <option>Just me</option>
-            <option>2–5</option>
-            <option>6–15</option>
-            <option>16+</option>
-          </select>
-        </label>
-        <label className="field">
-          <span className="field__label">Customer conversations per month</span>
-          <select className="field__input" name="volume" defaultValue="">
-            <option value="">Select</option>
-            <option>Under 100</option>
-            <option>100–500</option>
-            <option>500–2,000</option>
-            <option>Over 2,000</option>
-          </select>
-        </label>
-      </div>
-
-      <label className="field">
-        <span className="field__label">
-          What would help <span className="field__optional">Optional</span>
-        </span>
-        <select className="field__input" name="plan" defaultValue="">
-          <option value="">Not sure yet</option>
-          <option>Managed hosting</option>
-          <option>Setup and launch on my own server</option>
-          <option>Ongoing support and assistance</option>
-          <option>A walkthrough of the product</option>
-        </select>
-      </label>
-
-      {/* Multi-select rather than a dropdown: most teams use several at once,
-          and which combination they use changes what the demo should show. */}
-      <fieldset className="field">
-        <legend className="field__label">Where do customer conversations reach you today?</legend>
-        <div className="chips">
-          {SOURCES.map((s) => (
-            <button
-              key={s}
-              type="button"
-              className="chip"
-              aria-pressed={sources.includes(s)}
-              onClick={() => toggleSource(s)}
-            >
-              {s}
-            </button>
-          ))}
+      <details className="request-options">
+        <summary>
+          Team and channel details <span>Optional</span>
+        </summary>
+        <div className="form__row">
+          <label className="field">
+            <span className="field__label">Your role</span>
+            <select className="field__input" name="role" defaultValue="">
+              <option value="">Select</option>
+              <option>Founder / owner</option>
+              <option>Sales leader</option>
+              <option>Sales representative</option>
+              <option>Customer operations</option>
+              <option>Operations</option>
+              <option>Other</option>
+            </select>
+          </label>
         </div>
-      </fieldset>
+
+        <div className="form__row">
+          <label className="field">
+            <span className="field__label">Sales team size</span>
+            <select className="field__input" name="teamSize" defaultValue="">
+              <option value="">Select</option>
+              <option>Just me</option>
+              <option>2–5</option>
+              <option>6–15</option>
+              <option>16+</option>
+            </select>
+          </label>
+          <label className="field">
+            <span className="field__label">Customer conversations per month</span>
+            <select className="field__input" name="volume" defaultValue="">
+              <option value="">Select</option>
+              <option>Under 100</option>
+              <option>100–500</option>
+              <option>500–2,000</option>
+              <option>Over 2,000</option>
+            </select>
+          </label>
+        </div>
+
+        {/* Multi-select rather than a dropdown: most teams use several at once,
+          and which combination they use changes what the demo should show. */}
+        <fieldset className="field">
+          <legend className="field__label">Where do customer conversations reach you today?</legend>
+          <div className="chips">
+            {SOURCES.map((s) => (
+              <button
+                key={s}
+                type="button"
+                className="chip"
+                aria-pressed={sources.includes(s)}
+                onClick={() => toggleSource(s)}
+              >
+                {s}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+      </details>
 
       <label className="field">
         <span className="field__label">
-          What would you want it to fix first? <span className="field__optional">Optional</span>
+          How can we help? <span className="field__optional">Optional</span>
         </span>
         <textarea className="field__input" name="context" rows={4} maxLength={3500} />
       </label>
@@ -254,16 +288,14 @@ export function DemoForm({ toEmail }: { toEmail: string }) {
           className="btn btn--primary btn--lg"
           disabled={status.state === 'sending'}
         >
-          {status.state === 'sending' ? 'Sending…' : 'Send'}
+          {status.state === 'sending' ? 'Sending…' : 'Request my setup plan'}
         </button>
         {status.state === 'error' ? (
           <p className="form__note form__note--error" role="alert">
             {status.message}
           </p>
         ) : (
-          <p className="form__note">
-            Send your request for our team to review. We will reply by email.
-          </p>
+          <p className="form__note">We’ll reply by email. No payment is required.</p>
         )}
       </div>
     </form>

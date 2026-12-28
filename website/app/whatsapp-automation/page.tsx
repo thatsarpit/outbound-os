@@ -1,3 +1,4 @@
+import { QuoteExample } from '@/components/quote-example'
 import Link from 'next/link'
 import { ArrowRight } from 'lucide-react'
 import { Breadcrumbs, Faq, Related, Screenshot } from '@/components/content'
@@ -52,29 +53,32 @@ export default function WhatsAppAutomationPage() {
   return (
     <>
       <section className="section section--lead hero-ground">
-        <div className="page landing-hero">
-          <Breadcrumbs
-            trail={[
-              { name: 'WhatsApp CRM', path: '/whatsapp-crm' },
-              { name: 'WhatsApp automation', path: '/whatsapp-automation' },
-            ]}
-          />
-          <LogoPair brands={['forms', 'outboundos', 'whatsapp']} />
-          <p className="eyebrow">Setup guide</p>
-          <h1>WhatsApp automation for lead follow-ups</h1>
-          <p className="lede">
-            A buyer requests a quote on your website and asks to hear back on WhatsApp. Outbound OS
-            can send an approved first message and schedule reminders. When the buyer replies, the
-            CRM cancels queued follow-ups so a teammate can take over.
-          </p>
-          <div className="hero__actions">
-            <Link href="/docs/whatsapp-cloud-api" className="btn btn--primary btn--lg">
-              Connect WhatsApp Cloud API
-            </Link>
-            <Link href="/managed-hosting" className="cta-link">
-              Get setup help <ArrowRight size={15} aria-hidden="true" />
-            </Link>
+        <div className="page product-intro">
+          <div className="landing-hero">
+            <Breadcrumbs
+              trail={[
+                { name: 'WhatsApp CRM', path: '/whatsapp-crm' },
+                { name: 'WhatsApp automation', path: '/whatsapp-automation' },
+              ]}
+            />
+            <LogoPair brands={['forms', 'outboundos', 'whatsapp']} />
+            <p className="eyebrow">Setup guide</p>
+            <h1>WhatsApp automation for lead follow-ups</h1>
+            <p className="lede">
+              A buyer requests a quote on your website and asks to hear back on WhatsApp. Outbound OS
+              can send an approved first message and schedule reminders. When the buyer replies, the
+              CRM cancels queued follow-ups so a teammate can take over.
+            </p>
+            <div className="hero__actions">
+              <Link href="/docs/whatsapp-cloud-api" className="btn btn--primary btn--lg">
+                Connect WhatsApp Cloud API
+              </Link>
+              <Link href="/managed-hosting" className="cta-link">
+                Get setup help <ArrowRight size={15} aria-hidden="true" />
+              </Link>
+            </div>
           </div>
+          <QuoteExample />
         </div>
       </section>
 

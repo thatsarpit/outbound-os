@@ -1,5 +1,5 @@
 /* A floating navigation bar keeps the same keyboard and mobile menus. */
-body:has(.header--sky), body:has(.section--lead) { background: linear-gradient(rgb(246 249 255) 100px, var(--bg) 100px); }
+body:has(.header--sky) { background: linear-gradient(rgb(246 249 255), rgb(246 249 255)) top / 100% 100px no-repeat var(--bg); }
 .header { width: min(1110px, calc(100% - 32px)); margin: 18px auto 0; top: 14px; border-radius: 32px; border: var(--rule); }
 .header__inner { padding: 0 10px 0 21px; height: 58px; }
 .header .btn, .header__link { border-radius: 40px; }
@@ -7,7 +7,7 @@ body:has(.header--sky), body:has(.section--lead) { background: linear-gradient(r
 .header .wordmark__mark { width: 27px; height: 27px; }
 .header .wordmark__name { font-size: 17px; letter-spacing: -.045em; font-weight: 600; }
 .header__menu { border-radius: 0 0 26px 26px; max-height: calc(100dvh - 96px); }
-.header--sky, body:has(.section--lead) .header { background: rgb(255 255 255 / 94%); box-shadow: var(--shadow-sm); }
+.header--sky { background: rgb(255 255 255 / 94%); box-shadow: var(--shadow-sm); }
 .header--sky .header__nav { margin-inline: auto; }
 .header--sky .header__github, .header--sky .header__demo { display: none; }
 .header--sky .header__signin { display: block; color: var(--text); margin-right: 10px; font-size: 14px; }
@@ -133,16 +133,12 @@ body .site-privacy .site-privacy-button { padding: 8px 11px; border-radius: 24px
 .sky .sample-note { margin: 28px auto 0; }
 
 .sky .sky-integrations { display: flex; flex-wrap: wrap; gap: 20px 34px; font-weight: 550; font-size: 15px; letter-spacing: -.035em; padding-block: 42px 64px; }
-.sky-integrations a:last-child, .sky-flow a, .sky-start a { color: var(--focus); font-size: 14px; font-weight: 500; }
-.sky :is(.sky-flow, .sky-start, .sky-integrations) a:hover { text-decoration: underline; text-underline-offset: 4px; }
+.sky-integrations a:last-child, .lead-journey a, .sky-start a { color: var(--focus); font-size: 14px; font-weight: 500; }
+.sky :is(.lead-journey, .sky-start, .sky-integrations) a:hover { text-decoration: underline; text-underline-offset: 4px; }
 .sky h2, .night-tour h2 { font-size: clamp(36px,4.2vw,62px); letter-spacing: -.052em; line-height: 1.065; }
-.sky-flow, .sky-start { padding-block: var(--space-section); border-top: var(--rule); }
-.sky-flow > div { display: grid; gap: 44px; grid-template-columns: repeat(3,1fr); margin-top: 53px; }
-.sky-flow article { display: flex; flex-direction: column; align-items: start; border-top: var(--rule); padding-top: 20px; }
-.sky-flow article span { color: var(--focus); font: 14px var(--font-mono); margin-bottom: 24px; }
+.lead-journey, .sky-start { padding-block: var(--space-section); border-top: var(--rule); }
 .sky article h3 { font-size: 23px; letter-spacing: -.045em; }
 .sky article p, .sky-start p { margin-block: 10px 22px; }
-.sky-flow article a { margin-top: auto; }
 .night-tour {
   background:
     radial-gradient(ellipse 65% 32% at 50% 33%, rgb(37 84 199 / 54%), transparent),
@@ -170,7 +166,6 @@ body .site-privacy .site-privacy-button { padding: 8px 11px; border-radius: 24px
   .sky-links a:nth-child(2) { right: 10%; }
   .sample { grid-template-columns: 56px 35% 1fr; }
   .sample-record { display: none; }
-  .sky-flow > div { gap: 22px; }
 }
 @media (max-width: 830px) {
   .sky-links a:nth-child(n+3) { display: none; }
@@ -178,9 +173,8 @@ body .site-privacy .site-privacy-button { padding: 8px 11px; border-radius: 24px
   .sky-links a:nth-child(2) { top: 8%; right: 6%; }
   .sample { grid-template-columns: 38% 1fr; }
   .sample-rail { display: none; }
-  .sky-flow > div, .sky-start { grid-template-columns: 1fr; gap: 34px; }
+  .sky-start { grid-template-columns: 1fr; gap: 34px; }
   .sky-start h2 { max-width: none; }
-  .sky-flow article span { margin-bottom: 10px; }
 }
 @media (max-width: 640px) {
   .header { width: calc(100% - 22px); }
@@ -238,7 +232,7 @@ body .site-privacy .site-privacy-button { padding: 8px 11px; border-radius: 24px
 .section--lead .eyebrow { color: var(--focus); }
 .section--lead h1 { letter-spacing: -.05em; font-weight: 600; line-height: 1.07; }
 .section--lead .eyebrow + h1 { margin-top: 14px; }
-.section--lead :is(.integration-overview, .integration-map, .service-scope, .pricing-choice > article) { box-shadow: var(--shadow-md); border-radius: 22px; }
+.section--lead :is(.integration-overview, .integration-map, .pricing-choice > article) { box-shadow: var(--shadow-md); border-radius: 22px; }
 .section--lead .integration-overview__focus { background: var(--surface-overlay); }
 .section--lead .integration-overview > svg { color: var(--focus); }
 .section--lead .logo-tile__self { color: var(--text); }

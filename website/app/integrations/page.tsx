@@ -1,5 +1,6 @@
 import Link from 'next/link'
-import { ArrowDown, ArrowRight, Cable, Database, MessageSquare } from 'lucide-react'
+import { Directory } from './directory'
+import { ArrowRight, Cable, Database, MessageSquare } from 'lucide-react'
 import { Breadcrumbs, Related } from '@/components/content'
 import { JsonLd } from '@/components/json-ld'
 import { LogoTile, integrationBrand } from '@/components/brand-logo'
@@ -17,6 +18,7 @@ export const metadata = buildMetadata(
 const groups: {
   kind: IntegrationKind
   id: string
+  label: string
   heading: string
   body: string
   Icon: typeof Cable
@@ -24,25 +26,34 @@ const groups: {
   {
     kind: 'Channel',
     id: 'channels',
+    label: 'Channels',
     heading: 'Customer conversations',
-    body: 'Connect a sending identity and its reply route. Each provider has its own account and delivery requirements.',
+    body: 'Connect a mailbox or messaging account to your team inbox.',
     Icon: MessageSquare,
   },
   {
     kind: 'Lead source',
     id: 'lead-sources',
-    heading: 'Leads coming in',
-    body: 'Capture live enquiries or import an existing list. Those are different actions: an import does not start outreach.',
+    label: 'Lead sources',
+    heading: 'Lead capture',
+    body: 'Capture new enquiries or import a list. Imports alone never start outreach.',
     Icon: Cable,
   },
   {
     kind: 'Data out',
     id: 'data-and-agents',
-    heading: 'Your data, working elsewhere',
-    body: 'Export CRM events to a sheet or receiver, or let an authorised AI client call explicit CRM tools.',
+    label: 'Data & AI',
+    heading: 'Data exports and AI tools',
+    body: 'Send CRM events to a spreadsheet or webhook, or connect an AI assistant.',
     Icon: Database,
   },
 ]
+
+// Expose provider names mentioned in the guides even when the card uses a generic protocol.
+const providerNames: Record<string, string> = {
+  email: 'Gmail Zoho Amazon SES Resend',
+  'facebook-lead-ads': 'Instagram',
+}
 
 const all = [
   ...integrations.map((item) => ({
@@ -59,78 +70,52 @@ const all = [
 export default function IntegrationsPage() {
   return (
     <>
-      <section className="section section--lead hero-ground">
+      <section className="section section--lead integration-directory">
         <div className="page">
           <Breadcrumbs trail={[{ name: 'Integrations', path: '/integrations' }]} />
-          <div className="integrations-intro">
-            <div className="integrations-hero">
-              <p className="eyebrow">Outbound OS integrations</p>
-              <h1>CRM integrations for WhatsApp, email and forms</h1>
-              <p className="lede">
-                Turn a website enquiry into a lead, answer it in the shared inbox and track
-                replies in Google Sheets. Choose a connection below to see what you need and
-                how to test it.
-              </p>
-            </div>
-            <div className="integration-overview" aria-label="How the integrations fit together">
-              <div>
-                <span>01</span>
-                <strong>Capture</strong>
-                <p>Forms, lead sources and existing lists</p>
-              </div>
-              <ArrowDown size={17} aria-hidden="true" />
-              <div className="integration-overview__focus">
-                <LogoTile brand="outboundos" size={34} />
-                <strong>Outbound OS</strong>
-                <p>The lead, conversation and next action</p>
-              </div>
-              <ArrowDown size={17} aria-hidden="true" />
-              <div>
-                <span>02</span>
-                <strong>Connect</strong>
-                <p>Messaging accounts, event exports and AI clients</p>
-              </div>
-            </div>
+          <div className="directory-intro">
+            <p className="eyebrow">Integrations</p>
+            <h1>
+              Connect your tools to <span>Outbound OS.</span>
+            </h1>
+            <p>
+              Find setup instructions for WhatsApp, email, website forms and the tools your sales
+              team already uses.
+            </p>
           </div>
-          <nav className="integration-jump" aria-label="Integration categories">
-            {groups.map((group) => (
-              <a key={group.kind} href={`#${group.id}`}>
-                <group.Icon size={16} aria-hidden="true" />
-                {group.heading}
-                <span>{all.filter((item) => item.kind === group.kind).length}</span>
-              </a>
-            ))}
-          </nav>
-        </div>
-      </section>
-
-      <section className="section section--ruled integration-directory">
-        <div className="page">
-          {groups.map((group) => (
-            <section
-              className="dir-group"
-              id={group.id}
-              key={group.kind}
-              aria-labelledby={`${group.id}-heading`}
-            >
-              <div className="integration-group-heading">
-                <group.Icon size={21} aria-hidden="true" />
-                <div>
-                  <h2 id={`${group.id}-heading`}>{group.heading}</h2>
-                  <p>{group.body}</p>
+          <Directory
+            groups={groups.map((group) => ({
+              id: group.id,
+              label: group.label,
+              heading: (
+                <div className="integration-group-heading">
+                  <group.Icon size={21} aria-hidden="true" />
+                  <div>
+                    <h2 id={group.id + '-heading'}>{group.heading}</h2>
+                    <p>{group.body}</p>
+                  </div>
                 </div>
-              </div>
-              <div className="grid grid--3">
-                {all
-                  .filter((item) => item.kind === group.kind)
-                  .map((item) => (
+              ),
+              entries: all
+                .filter((item) => item.kind === group.kind)
+                .map((item) => ({
+                  slug: item.slug,
+                  keywords: [
+                    item.slug,
+                    item.name,
+                    item.summary,
+                    item.method,
+                    item.kind,
+                    providerNames[item.slug],
+                  ].join(' '),
+                  card: (
                     <Link
                       key={item.slug}
                       href={item.href}
                       className="dir-card integration-directory__card"
                     >
                       <div className="dir-card__top">
-                        <LogoTile brand={integrationBrand[item.slug] ?? 'webhooks'} size={40} />
+                        <LogoTile brand={integrationBrand[item.slug] ?? 'webhooks'} size={42} />
                         <h3>{item.name}</h3>
                       </div>
                       <p>{item.summary}</p>
@@ -139,10 +124,10 @@ export default function IntegrationsPage() {
                         <ArrowRight size={16} aria-hidden="true" />
                       </div>
                     </Link>
-                  ))}
-              </div>
-            </section>
-          ))}
+                  ),
+                })),
+            }))}
+          />
           <p className="integration-directory__note">
             Integration code is included in the open-source release. Hosting, provider accounts and
             provider charges are separate.

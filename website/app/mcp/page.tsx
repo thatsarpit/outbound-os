@@ -60,9 +60,7 @@ export default function McpPage() {
               </div>
               <p className="eyebrow">Your CRM, in your AI workflow</p>
               <h1>
-                Ask your CRM.
-                <br />
-                Work from the answer.
+                Ask your CRM which leads need a reply.
               </h1>
               <p className="lede">
                 Find a lead, read the conversation, prepare the next step. Connect your AI client to{' '}
@@ -282,7 +280,7 @@ export default function McpPage() {
 
       <section className="section section--ruled mcp-register-section" id="mcp-tools">
         <div className="page">
-          <details className="mcp-register">
+          <details className="mcp-register" open>
             <summary>
               <div>
                 <p className="eyebrow">Tool reference</p>
@@ -290,7 +288,9 @@ export default function McpPage() {
                 <p>Exact names exposed by the server. Read and write tools share this catalogue.</p>
               </div>
               <span className="mcp-register__toggle">
-                Browse tools <ArrowRight size={17} aria-hidden="true" />
+                <span className="catalogue-expand">Show tools</span>
+                <span className="catalogue-collapse">Hide tools</span>
+                <ArrowRight size={17} aria-hidden="true" />
               </span>
             </summary>
             <div className="mcp-tools">

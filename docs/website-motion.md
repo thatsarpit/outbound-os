@@ -23,3 +23,16 @@ Check keyboard navigation at phone and desktop widths. Select the email contact 
 | Phone | [Before](screenshots/website-motion/before-390.png) | [After](screenshots/website-motion/after-390.png) |
 
 This change affects only the static marketing site. Existing installations, customer data, login routes, message delivery and API behavior are unchanged. To roll back the site, restore the previous Pages deployment and revert the website change before the next export.
+
+## Second visual review
+
+Use the header search button or Control/Command + K to find a page. Search matches the local route catalogue. The integrations directory also filters by provider and category. The homepage quote walkthrough is entirely local, including the simulated reply.
+
+The pricing and service links preselect the relevant service on the setup form. Optional details expand separately. The three required fields are name, work email and company. Test submissions with a stubbed response to keep test data out of live intake.
+
+The full-page review covered every sitemap page and the 404 at desktop and phone widths. Browser checks at 320, 390 and 1440 pixels cover page width and automated accessibility. The screenshots below show the integration directory before and after the second pass.
+
+| View | First preview | Updated |
+| --- | --- | --- |
+| Desktop | [Before](screenshots/website-audit/before-1440.jpg) | [After](screenshots/website-audit/after-1440.jpg) |
+| Mobile | [Before](screenshots/website-audit/before-390.jpg) | [After](screenshots/website-audit/after-390.jpg) |

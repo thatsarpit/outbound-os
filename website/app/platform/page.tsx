@@ -1,3 +1,4 @@
+import { DemoLink } from '@/components/product-examples'
 import Link from 'next/link'
 import { Breadcrumbs, InstallBand, Screenshot } from '@/components/content'
 import { buildMetadata } from '@/lib/metadata'
@@ -22,25 +23,24 @@ export default function PlatformPage() {
           <div className="section-head">
             <Breadcrumbs trail={[{ name: 'Platform', path: '/platform' }]} />
             <p className="eyebrow">The platform</p>
-            <h1>One customer record. Every conversation and next action.</h1>
+            <h1>One record for every customer conversation.</h1>
             <p className="lede">
-              Outbound OS connects the places customers contact you with the
-              CRM work that follows: qualification, ownership, replies,
-              campaigns, pipeline and reporting.
+              See where a lead came from, who owns the conversation and what happens next. Follow the same record from first enquiry to closed deal.
             </p>
+            <DemoLink />
           </div>
 
-          <aside className="panel platform-map" aria-label="Customer conversation loop">
-            <p className="eyebrow">The working loop</p>
+          <nav className="panel platform-map" aria-label="Lead journey">
+            <p className="eyebrow">Follow a lead through the CRM</p>
             <ol>
-              <li><span>Capture</span><small>Connected sources</small></li>
-              <li><span>Unify</span><small>One customer record</small></li>
-              <li><span>Qualify</span><small>Priority and owner</small></li>
-              <li><span>Reply</span><small>Context and approval</small></li>
-              <li><span>Follow up</span><small>Until answered</small></li>
-              <li><span>Track</span><small>Pipeline and activity</small></li>
+              <li><a href="#stage-1"><span>Capture</span><small>Connected sources</small></a></li>
+              <li><a href="#stage-2"><span>Unify</span><small>One customer record</small></a></li>
+              <li><a href="#stage-3"><span>Qualify</span><small>Priority and owner</small></a></li>
+              <li><a href="#stage-4"><span>Reply</span><small>Context and approval</small></a></li>
+              <li><a href="#stage-5"><span>Follow up</span><small>Until answered</small></a></li>
+              <li><a href="#stage-6"><span>Track</span><small>Pipeline and activity</small></a></li>
             </ol>
-          </aside>
+          </nav>
         </div>
       </section>
 
@@ -65,7 +65,7 @@ export default function PlatformPage() {
         <div className="page split">
           <div className="section-head split__sticky">
             <p className="eyebrow">End to end</p>
-            <h2>The conversation becomes accountable work.</h2>
+            <h2>From first contact to a sales decision.</h2>
             <p>
               Automation advances repeatable steps. A person remains
               responsible for qualification, commercial promises and when a
@@ -75,27 +75,27 @@ export default function PlatformPage() {
 
 
           <ol className="stack platform-process">
-            <li>
+            <li id="stage-1">
               <div className="platform-process__meta"><span className="eyebrow">Capture</span><span className="badge">System</span></div>
               <div><h3>Bring in the enquiry where it already arrives.</h3><p>WhatsApp, email, marketplace, CSV and supported webhooks feed the working lead record. The original channel remains the customer&rsquo;s account and keeps its own provider rules.</p></div>
             </li>
-            <li>
+            <li id="stage-2">
               <div className="platform-process__meta"><span className="eyebrow">Unify</span><span className="badge">Shared record</span></div>
               <div><h3>Keep channel history with the same customer.</h3><p>The team works the customer record with message history, source, status and activity in view instead of reconciling a shared phone, an inbox and a spreadsheet.</p></div>
             </li>
-            <li>
+            <li id="stage-3">
               <div className="platform-process__meta"><span className="eyebrow">Qualify</span><span className="badge">Shared</span></div>
               <div><h3>Use scoring to order attention, then assign an owner.</h3><p>Recency and engagement help surface the next record to inspect. The score does not verify intent or fit; a person qualifies the enquiry and owns the next action.</p></div>
             </li>
-            <li>
+            <li id="stage-4">
               <div className="platform-process__meta"><span className="eyebrow">Reply</span><span className="badge">Human approval</span></div>
               <div><h3>Reply from the whole thread.</h3><p>Free text inside WhatsApp&rsquo;s 24-hour window, approved templates outside it, email from your own mailbox. Price, scope, timing and terms come from the person who owns the deal.</p></div>
             </li>
-            <li>
+            <li id="stage-5">
               <div className="platform-process__meta"><span className="eyebrow">Follow up</span><span className="badge">System</span></div>
               <div><h3>Run the approved sequence until the customer answers.</h3><p>Campaigns work through connected sender accounts inside configured business hours and limits. A reply removes the lead from the sequence so the live thread takes priority.</p></div>
             </li>
-            <li>
+            <li id="stage-6">
               <div className="platform-process__meta"><span className="eyebrow">Track</span><span className="badge">Shared record</span></div>
               <div><h3>Review the status with the conversation behind it.</h3><p>Pipeline, activity and reporting stay tied to the lead. Managers can inspect why a deal is stalled without asking someone to reconstruct the customer history first.</p></div>
             </li>

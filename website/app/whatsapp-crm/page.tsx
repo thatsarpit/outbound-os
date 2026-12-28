@@ -170,7 +170,7 @@ export default function WhatsAppCrmPage() {
             </p>
           </div>
           <div className="comparison-wrap">
-            <table className="comparison comparison--compact">
+            <table className="comparison comparison--compact product-comparison">
               <thead>
                 <tr>
                   <th scope="col">Situation</th>
@@ -181,16 +181,16 @@ export default function WhatsAppCrmPage() {
               <tbody>
                 <tr>
                   <th scope="row">First message to a new lead</th>
-                  <td>Only an approved template</td>
-                  <td>
+                  <td data-field="What WhatsApp allows">Only an approved template</td>
+                  <td data-field="What Outbound OS does">
                     <strong>Uses your approved template</strong> when first
                     contact is configured
                   </td>
                 </tr>
                 <tr>
                   <th scope="row">Lead replied in the last 24 hours</th>
-                  <td>Free-text messages, no template needed</td>
-                  <td>
+                  <td data-field="What WhatsApp allows">Free-text messages, no template needed</td>
+                  <td data-field="What Outbound OS does">
                     <strong>Lets your team reply freely</strong> from the inbox
                   </td>
                 </tr>
@@ -198,24 +198,24 @@ export default function WhatsAppCrmPage() {
                   <th scope="row">
                     More than 24 hours since their last message
                   </th>
-                  <td>Templates only</td>
-                  <td>
+                  <td data-field="What WhatsApp allows">Templates only</td>
+                  <td data-field="What Outbound OS does">
                     <strong>Uses a template</strong> for follow-ups and
                     campaigns
                   </td>
                 </tr>
                 <tr>
                   <th scope="row">Lead says stop</th>
-                  <td>You must stop messaging them</td>
-                  <td>
+                  <td data-field="What WhatsApp allows">You must stop messaging them</td>
+                  <td data-field="What Outbound OS does">
                     <strong>Cancels everything queued</strong> and pauses the
                     lead
                   </td>
                 </tr>
                 <tr>
                   <th scope="row">New number</th>
-                  <td>Low limits that grow with quality</td>
-                  <td>
+                  <td data-field="What WhatsApp allows">Low limits that grow with quality</td>
+                  <td data-field="What Outbound OS does">
                     <strong>Hourly and daily caps</strong> per number, plus a
                     warm-up ramp
                   </td>

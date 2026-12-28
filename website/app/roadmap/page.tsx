@@ -21,18 +21,22 @@ export default function RoadmapPage() {
           <div className="roadmap-hero section-head">
             <Breadcrumbs trail={[{ name: 'Roadmap', path: '/roadmap' }]} />
             <p className="eyebrow">Roadmap</p>
-            <h1>What ships today. What is being built. What is a plan.</h1>
+            <h1>Releases and upcoming work</h1>
             <p className="lede">
               Find the current self-hosted release on <a className="link" href={site.releasesUrl}>GitHub Releases</a>.
               The hosted dashboard can ship on its own schedule.
             </p>
             <p className="roadmap-hero__note">
-              No dates are promised. Want something moved up? Say so in{' '}
+              We publish no target dates. Suggest a priority in{' '}
               <a className="link" href={site.discussionsUrl}>
                 GitHub Discussions
-              </a>{' '}
-              — or build it.
+              </a>.
             </p>
+            <nav className="trust-jumps" aria-label="Roadmap status">
+              <a href="#available">Available now</a>
+              <a href="#development">In development</a>
+              <a href="#planned">Planned</a>
+            </nav>
           </div>
         </div>
       </section>
@@ -101,7 +105,7 @@ export default function RoadmapPage() {
       </section>
 
       <section className="section section--ruled">
-        <div className="page split roadmap-section">
+        <div className="page split roadmap-section" id="available">
           <div className="section-head split__sticky">
             <span className="badge badge--live">
               <span className="badge__dot" />
@@ -167,7 +171,15 @@ export default function RoadmapPage() {
       </section>
 
       <section className="section section--ruled section--raised">
-        <div className="page split split--reverse roadmap-section">
+        <div className="page split roadmap-section" id="development">
+          <div className="section-head">
+            <span className="badge badge--development">
+              <span className="badge__dot" />
+              In development
+            </span>
+            <h2>Work in progress</h2>
+            <p>Implementation has started, but the finished behaviour can still change.</p>
+          </div>
           <div className="status-ledger roadmap-list">
             <article>
               <h3>Richer alerts and notification routing</h3>
@@ -177,23 +189,15 @@ export default function RoadmapPage() {
               </p>
             </article>
           </div>
-          <div className="section-head">
-            <span className="badge badge--development">
-              <span className="badge__dot" />
-              In development
-            </span>
-            <h2>Active work, not yet a promise.</h2>
-            <p>Implementation has started, but the finished behaviour can still change.</p>
-          </div>
         </div>
       </section>
 
       <section className="section section--ruled">
-        <div className="page split roadmap-section">
+        <div className="page split roadmap-section" id="planned">
           <div className="section-head split__sticky">
             <span className="badge badge--planned">Planned</span>
-            <h2>Direction, not features.</h2>
-            <p>Do not choose Outbound OS today because of anything in this list.</p>
+            <h2>Future plans</h2>
+            <p>These ideas may change. Base your decision on the features available today.</p>
           </div>
           <div className="status-ledger roadmap-list">
             <article>

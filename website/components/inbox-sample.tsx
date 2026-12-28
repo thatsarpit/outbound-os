@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, type ReactNode } from 'react'
-import { LazyMotion, domAnimation, m, useReducedMotion } from 'motion/react'
+import { LazyMotion, domAnimation, m } from 'motion/react'
 import {
   ArrowUpRight,
   CalendarDays,
@@ -15,6 +15,7 @@ import {
   MessageSquareText,
 } from 'lucide-react'
 import { BrandMark } from './brand-mark'
+import { useMotionPreference } from './motion-toggle'
 import { site } from '@/lib/site-content'
 
 const threads = [
@@ -63,7 +64,7 @@ const sections = [PanelsTopLeft, Inbox, Users, Columns3, Send, CircleCheck]
 
 export function InboxSample({ icons }: { icons: ReactNode[] }) {
   const [index, select] = useState(0)
-  const reduced = useReducedMotion()
+  const reduced = useMotionPreference() !== 'on'
   const thread = threads[index]
   return (
     <LazyMotion features={domAnimation}>

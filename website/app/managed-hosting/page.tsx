@@ -15,6 +15,7 @@ export const metadata = buildMetadata(
 const services = [
   {
     label: 'One-time project',
+    key: 'setup',
     title: 'Setup & launch',
     description: 'Get from an empty server to a workspace your team can use.',
     items: [
@@ -26,6 +27,7 @@ const services = [
   },
   {
     label: 'Ongoing service',
+    key: 'hosting',
     title: 'Managed hosting',
     description: 'Use Outbound OS with the infrastructure work handled for you.',
     items: [
@@ -37,6 +39,7 @@ const services = [
   },
   {
     label: 'As you grow',
+    key: 'support',
     title: 'Ongoing assistance',
     description: 'Get practical help from the people working on the product.',
     items: [
@@ -104,7 +107,7 @@ export default function ManagedHostingPage() {
                       <li key={item}><Check size={14} aria-hidden="true" />{item}</li>
                     ))}
                   </ul>
-                  <a href="#request" className="cta-link">Discuss {service.title.toLowerCase()}<ArrowRight size={14} aria-hidden="true" /></a>
+                  <a href={'#request-' + service.key} className="cta-link">Discuss {service.title.toLowerCase()}<ArrowRight size={14} aria-hidden="true" /></a>
                 </div>
               </article>
             ))}
@@ -113,6 +116,7 @@ export default function ManagedHostingPage() {
         </div>
       </section>
       <section className="section section--ruled section--raised os-request" id="request">
+        {services.map(({key}) => <span className="request-anchor" key={key} id={'request-' + key} aria-hidden="true" />)}
         <div className="page split">
           <aside>
             <p className="eyebrow">Start with a conversation</p>
@@ -154,7 +158,7 @@ export default function ManagedHostingPage() {
           <div className="panel">
             <div className="service-request-intro">
               <h3>Request a setup plan</h3>
-              <p>Tell us where you are starting. We&rsquo;ll reply by email to discuss the scope before any work begins.</p>
+              <p>Fields marked * are required. We’ll agree on the scope and cost before work starts.</p>
             </div>
             <DemoForm toEmail={site.email} />
           </div>

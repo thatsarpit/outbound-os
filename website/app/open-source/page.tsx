@@ -1,3 +1,4 @@
+import { ProjectLinks } from '@/components/product-examples'
 import Link from 'next/link'
 import { ArrowRight } from 'lucide-react'
 import { Breadcrumbs, Code, Faq, InstallBand, Related } from '@/components/content'
@@ -34,26 +35,27 @@ export default function OpenSourcePage() {
   return (
     <>
       <section className="section section--lead hero-ground">
-        <div className="page landing-hero">
-          <Breadcrumbs trail={[{ name: 'Open source', path: '/open-source' }]} />
-          <LogoPair brands={['outboundos', 'github']} />
-          <p className="eyebrow">Open source · {site.license}</p>
-          <h1>Free to run, free to read, free to change.</h1>
-          <p className="lede">
-            Every line of Outbound OS is on GitHub under the {site.license}{' '}
-            license — the API, the dashboard, the MCP server and this website.
-            There is no closed &ldquo;enterprise&rdquo; edition waiting behind
-            a sales call.
-          </p>
-          <div className="hero__actions">
-            <a href={site.githubUrl} className="btn btn--primary btn--lg">
-              Star on GitHub
-            </a>
-            <a href={site.discussionsUrl} className="cta-link">
-              Join the discussion
-              <ArrowRight size={15} aria-hidden="true" />
-            </a>
+        <div className="page product-intro">
+          <div className="landing-hero">
+            <Breadcrumbs trail={[{ name: 'Open source', path: '/open-source' }]} />
+            <LogoPair brands={['outboundos', 'github']} />
+            <p className="eyebrow">Open source · {site.license}</p>
+            <h1>Free to run, free to read, free to change.</h1>
+            <p className="lede">
+              Every line of Outbound OS is on GitHub under the {site.license}{' '}
+              license. Explore the API, dashboard, MCP server and website in one repository.
+            </p>
+            <div className="hero__actions">
+              <a href={site.githubUrl} className="btn btn--primary btn--lg">
+                View on GitHub
+              </a>
+              <a href={site.demoUrl} className="cta-link">
+                Try the demo
+                <ArrowRight size={15} aria-hidden="true" />
+              </a>
+            </div>
           </div>
+          <ProjectLinks />
         </div>
       </section>
 

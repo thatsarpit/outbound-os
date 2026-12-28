@@ -23,7 +23,7 @@ export default function ContactPage() {
       icon: Server,
       label: 'Setup and hosting',
       heading: 'Get your team working in Outbound OS.',
-      body: 'Installation, channel connections, imports or managed hosting. Start with your workflow; we will agree the scope and quote with you.',
+      body: 'Installation, channel connections, imports or managed hosting. We’ll agree on the scope and quote with you.',
       href: '/managed-hosting#request',
       action: 'Request a setup plan',
       internal: true,
@@ -62,22 +62,22 @@ export default function ContactPage() {
           <div className="contact-hero">
             <Breadcrumbs trail={[{ name: 'Contact', path: '/contact' }]} />
             <p className="eyebrow">Contact</p>
-            <h1>A good place to start.</h1>
+            <h1>Talk to the right team.</h1>
             <p className="lede">
               Get help setting up your sales workspace, ask a product question,
-              or share something that needs fixing. Here is the right place for each.
+              or report a problem.
             </p>
           </div>
         </div>
       </section>
 
-      <section className="section section--ruled">
+      <section className="section section--ruled sky contact-options">
         <div className="page split contact-body">
           <div className="section-head split__sticky">
             <p className="eyebrow">Directory</p>
             <h2>What can we help with?</h2>
             <p>
-              Anything else — press, partnerships, private matters — goes to{' '}
+              For press, partnerships and other enquiries, email{' '}
               <a className="link" href={generalEmail}>
                 {site.email}
               </a>

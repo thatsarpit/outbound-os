@@ -19,7 +19,7 @@ const services = [
       'Installation, channels and lead sources',
       'Imports, testing and a team walkthrough',
     ],
-    href: '/managed-hosting#request',
+    href: '/managed-hosting#request-setup',
     cta: 'Get a setup quote',
   },
   {
@@ -31,7 +31,7 @@ const services = [
       'A separate instance, hosting and backups',
       'Updates and support within your scope',
     ],
-    href: '/managed-hosting#request',
+    href: '/managed-hosting#request-hosting',
     cta: 'Discuss a service plan',
   },
 ]
@@ -63,7 +63,7 @@ export default function PricingPage() {
           <h1>
             Free software.
             <br />
-            Expert help when you need it.
+            <span>Optional expert help.</span>
           </h1>
           <p className="lede">
             Every product feature is open source. Pay for the work you want us to handle: setup,
@@ -136,7 +136,7 @@ export default function PricingPage() {
           </div>
         </div>
       </section>
-      <Faq items={questions} heading="Pricing, without the guesswork." />
+      <Faq items={questions} heading="Pricing questions" />
     </>
   )
 }

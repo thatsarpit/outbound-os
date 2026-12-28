@@ -7,8 +7,12 @@ import {
   Server,
   GitFork,
   KeyRound,
+  UserCheck,
 } from 'lucide-react'
 import { Logo } from '@/components/brand-logo'
+import { LeadJourney } from '@/components/lead-journey'
+import { LeadExample } from '@/components/product-examples'
+import { QuoteExample } from '@/components/quote-example'
 import { InboxSample } from '@/components/inbox-sample'
 import { ProductTour } from '@/components/product-tour'
 import { Faq } from '@/components/content'
@@ -59,30 +63,6 @@ function Channels() {
   )
 }
 
-const workflows = [
-  [
-    '01',
-    'Capture an enquiry',
-    'Bring website forms and Meta lead ads into your CRM with the source attached to the lead.',
-    '/form-backend',
-    'Connect a form',
-  ],
-  [
-    '02',
-    'Give replies an owner',
-    'See earlier messages, assign the lead and let teammates know when a conversation is handled.',
-    '/whatsapp-crm',
-    'Explore WhatsApp CRM',
-  ],
-  [
-    '03',
-    'Plan the follow-up',
-    'Choose your first WhatsApp template and check what happens when a customer replies.',
-    '/whatsapp-automation',
-    'WhatsApp automation',
-  ],
-]
-
 export default function HomePage() {
   return (
     <>
@@ -128,25 +108,36 @@ export default function HomePage() {
             All integrations <ArrowRight size={15} />
           </Link>
         </div>
-        <section className="sky-flow page">
-          <h2>
-            From the first message
-            <br />
-            to the next step.
-          </h2>
-          <div>
-            {workflows.map(([number, title, body, href, label]) => (
-              <article key={number}>
-                <span>{number}</span>
-                <h3>{title}</h3>
-                <p>{body}</p>
-                <Link href={href}>
-                  {label} <ArrowRight size={16} />
-                </Link>
-              </article>
-            ))}
-          </div>
-        </section>
+        <LeadJourney
+          examples={[
+            <LeadExample key="form" quote />,
+            <div key="assignment" className="product-window">
+              <div className="product-window__top">
+                <UserCheck />
+                Lead assigned<span>Example only</span>
+              </div>
+              <div className="lead-example">
+                <strong>Sam Rivera</strong>
+                <p>“Could you send a quote for delivery to Canada?”</p>
+                <dl>
+                  <div>
+                    <dt>Owner</dt>
+                    <dd>Alex Morgan</dd>
+                  </div>
+                  <div>
+                    <dt>Next step</dt>
+                    <dd>Confirm quantity</dd>
+                  </div>
+                  <div>
+                    <dt>Channel</dt>
+                    <dd>WhatsApp</dd>
+                  </div>
+                </dl>
+              </div>
+            </div>,
+            <QuoteExample key="reply" />,
+          ]}
+        />
       </div>
 
       <section className="night-tour section">
