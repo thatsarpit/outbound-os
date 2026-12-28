@@ -142,6 +142,9 @@ class EmailService {
   async _reserveSendCapacity(accountId, { excludeMessageId = null, automated = false } = {}) {
     return this._withCapacityLock(async () => {
       let account = await prisma.emailAccount.findUnique({ where: { id: accountId } });
+      if (account?.provider === 'builtin-mail') {
+        return { ok: false, reason: 'sender_paused', error: 'Built-in mail is limited to setup checks.' };
+      }
       if (!account?.enabled) return { ok: false, error: 'Email account is disabled' };
       account = await this._resetAccountCounterIfNeeded(account);
       let limit = account.dailyLimit;
@@ -195,6 +198,9 @@ class EmailService {
     whatsappAccountId }) {
 
     const secondary = Boolean(process.env.OUTBOUNDOS_WORKSPACE_ID);
+    if (provider === 'builtin-mail' || (provider != null && typeof provider !== 'string')) {
+      throw new Error('Use built-in mail setup to connect a mailbox.');
+    }
     if (secondary && provider === 'brevo') throw new Error('Use verified Brevo sender discovery');
     const preset = PROVIDER_PRESETS[provider] || {};
     const waId = whatsappAccountId != null && Number.isFinite(Number(whatsappAccountId)) && Number(whatsappAccountId) > 0
@@ -253,6 +259,9 @@ class EmailService {
    */
   async updateAccount(id, updates) {
     const data = {};
+    if (updates.provider === 'builtin-mail' || (updates.provider != null && typeof updates.provider !== 'string')) {
+      throw new Error('Use built-in mail setup to connect a mailbox.');
+    }
     if (process.env.OUTBOUNDOS_WORKSPACE_ID && (updates.provider !== undefined || updates.smtpPass)) {
       const current = await prisma.emailAccount.findUnique({ where: { id } });
       if (current?.provider === 'brevo' && updates.smtpPass) throw new Error('Use Brevo setup to change credentials');
@@ -570,6 +579,7 @@ class EmailService {
   async testConnection(accountId) {
     const account = await prisma.emailAccount.findUnique({ where: { id: accountId } });
     if (!account) throw new Error('Email account not found');
+    if (account.provider === 'builtin-mail') return { success: false, error: 'Use built-in mail setup.' };
 
     try {
       if (account.provider === 'brevo') {
@@ -1700,7 +1710,8 @@ class EmailService {
 
   async _resolveSystemSenderAccount({ accountId = null, excludeAccountIds = [] } = {}) {
     if (accountId) {
-      return prisma.emailAccount.findUnique({ where: { id: accountId } });
+      const account = await prisma.emailAccount.findUnique({ where: { id: accountId } });
+      return account?.provider === 'builtin-mail' ? null : account;
     }
 
     const preference = await this._getSystemSenderPreference();
@@ -1711,7 +1722,7 @@ class EmailService {
         { sentToday: 'asc' },
         { createdAt: 'asc' },
       ],
-    })).filter((account) => !excluded.has(Number(account.id)));
+    })).filter((account) => account.provider !== 'builtin-mail' && !excluded.has(Number(account.id)));
 
     const verifiedAccounts = enabledAccounts.filter((account) => account.status === 'verified');
 

@@ -119,6 +119,7 @@ import { sheetsWebhookUrl } from './utils/sheetsWebhook.js';
 import { browserMutationGuard } from './utils/browserMutation.js';
 import whatsappCloudApi from './services/whatsappCloudApi.js';
 import { whatsappQuotaMessage } from './services/whatsappDispatch.js';
+import { registerBuiltinMail } from './routes/builtinMail.js';
 import { registerWorkspaceChannels } from './routes/workspaceChannels.js';
 import { getWorkspaceChannels, isChannelEnabled } from './services/workspaceChannels.js';
 import { WHATSAPP_PROVIDERS, credentialState, publicCredentialSummary, publicWhatsAppAccount } from './services/whatsappProviders.js';
@@ -2964,6 +2965,7 @@ app.post('/api/config/env', requireRole('admin'), async (req, res) => {
 // ======================== WORKSPACE & ONBOARDING ========================
 
 registerWorkspaceChannels(app, requireRole);
+registerBuiltinMail(app, requireRole);
 
 app.get('/api/workspace/profile', requireRole('manager'), (_req, res) => {
   res.json(getWorkspaceProfile());

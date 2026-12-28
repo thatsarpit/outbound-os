@@ -9,6 +9,13 @@ import emailService from '../services/emailService.js';
 
 const router = express.Router();
 
+router.all(['/email/accounts', '/email/accounts/:id'], (req, res, next) => {
+  if (['POST', 'PATCH'].includes(req.method) && req.body?.provider === 'builtin-mail') {
+    return res.status(400).json({ error: 'Use built-in mail setup to connect a mailbox.' });
+  }
+  next();
+});
+
 // The legacy SMTP form must respect the same rollout and key requirements.
 if (process.env.OUTBOUNDOS_WORKSPACE_ID) {
   router.post(['/email/accounts', '/email/accounts/test-config'], requireRole('admin'), (req, res, next) => {
