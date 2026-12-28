@@ -13,7 +13,7 @@ import logger from '../utils/logger.js';
 import whatsappManager from './whatsapp.js';
 import { credentialState } from './whatsappProviders.js';
 import emailService from './emailService.js';
-import emailVerification from './emailVerification.js';
+import emailVerification, { EmailVerificationService } from './emailVerification.js';
 import { emailIdentity } from '../utils/emailVerification.js';
 import imessageService from './imessage.js';
 import { randomDelay, isBusinessHours } from '../utils/delay.js';
@@ -55,7 +55,8 @@ const UNCERTAIN = new Set(['timeout', 'exception', 'no_message_id', 'confirmatio
 export class CampaignEngine {
   constructor({ db = prisma, whatsapp = whatsappManager, email = emailService,
     imessage = imessageService, delay = randomDelay, businessHours = isBusinessHours,
-    reconcileReceipts = reconcileMetaReceipts, verification = emailVerification, templateProvider = whatsappCloudApi } = {}) {
+    reconcileReceipts = reconcileMetaReceipts, verification = db === prisma ? emailVerification : new EmailVerificationService({ db }),
+    templateProvider = whatsappCloudApi } = {}) {
     Object.assign(this, { db, whatsapp, email, imessage, delay, businessHours, reconcileReceipts, verification, templateProvider });
   }
 
