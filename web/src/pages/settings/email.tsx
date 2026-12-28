@@ -5,6 +5,7 @@ import { ActionButton } from '@/components/settings/settings-action-button'
 import { MiniStat, StatCard } from '@/components/settings/settings-stats'
 import { SettingsField, SelectField, TextareaField } from '@/components/settings/settings-fields'
 import { cn } from '@/lib/utils'
+import { activationRequired as hasActivationBlock } from '@/lib/sender-readiness'
 import { useEmailAccounts } from '@/hooks/use-email-accounts'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
@@ -59,9 +60,7 @@ export default function EmailSettingsPage() {
     (issue) => issue.code === 'smtp_activation_required',
   )
   const activationRequired = (account: EmailAccount) =>
-    health?.health?.issues?.some(
-      (issue) => issue.code === 'smtp_activation_required' && issue.senderIds?.includes(account.id),
-    ) || /\bsmtp\s+account\s+(?:is\s+)?not\s+(?:yet\s+)?activated\b/i.test(account.lastError ?? '')
+    hasActivationBlock(account, health?.health?.issues)
   const connection = (account: EmailAccount) => {
     if (emailDisabled) return 'Email disabled'
     if (!account.enabled) return 'Disabled'

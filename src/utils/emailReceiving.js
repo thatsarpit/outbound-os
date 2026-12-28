@@ -1,3 +1,5 @@
+import { Prisma } from '@prisma/client';
+
 /** Routing is configured outside the app; only explicitly cut-over addresses skip IMAP. */
 export function usesCloudflareReceiving(account, env = process.env) {
   const email = String(account?.email || '').trim().toLowerCase();
@@ -27,10 +29,13 @@ export async function loadEmailReceiptEvidence(db, accountIds) {
       by: ['emailAccountId'], where: { ...where, channel: 'email', direction: 'inbound', emailInboundKind: 'human' },
       _max: { sentAt: true },
     }),
-    db.emailDeliveryEvent.groupBy({
-      by: ['emailAccountId'], where: { ...where, event: 'delivered', messageId: { not: null } },
-      _max: { receivedAt: true },
-    }),
+    // Several senders can share a delivery callback. The matched outbound
+    // message owns the evidence, even when another account received the event.
+    db.$queryRaw`SELECT m.emailAccountId, MAX(e.receivedAt) AS lastDelivery
+      FROM EmailDeliveryEvent e JOIN Message m ON m.id = e.messageId
+      WHERE m.emailAccountId IN (${Prisma.join(accountIds)})
+        AND m.channel = 'email' AND m.direction = 'outbound' AND e.event = 'delivered'
+      GROUP BY m.emailAccountId`,
   ]);
   const evidence = new Map(accountIds.map(id => [id, {
     lastCloudflareReceiptAt: null, lastImapReceiptAt: null, lastMatchedReplyAt: null, lastConfirmedDeliveryAt: null,
@@ -41,7 +46,10 @@ export async function loadEmailReceiptEvidence(db, accountIds) {
     if (row.provider === 'imap') item.lastImapReceiptAt = row._max.receivedAt;
   }
   for (const row of replies) evidence.get(row.emailAccountId).lastMatchedReplyAt = row._max.sentAt;
-  for (const row of deliveries) evidence.get(row.emailAccountId).lastConfirmedDeliveryAt = row._max.receivedAt;
+  for (const row of deliveries) {
+    const timestamp = typeof row.lastDelivery === 'bigint' ? Number(row.lastDelivery) : row.lastDelivery;
+    evidence.get(Number(row.emailAccountId)).lastConfirmedDeliveryAt = new Date(timestamp);
+  }
   return evidence;
 }
 
