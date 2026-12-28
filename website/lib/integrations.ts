@@ -67,12 +67,15 @@ export const integrations: Integration[] = [
     },
     capabilities: [
       'First contact with an approved template, filled with the lead’s first name and country',
+      'Review excluded leads by reason before sending a WhatsApp campaign',
       'Free-text replies from the inbox inside the 24-hour window',
       'Photos, PDFs, voice notes and videos both ways — kept on your server, shown in the inbox',
       'Provider acceptance, delivery, read and failed states where reported by Meta',
       'Replies stop the lead’s follow-up sequence automatically',
       'A connection test that reads your number’s verified name and quality rating',
       'Several numbers, each with its own hourly and daily limits',
+      'Separate immediate and scheduled campaign review, with the selected time shown in browser and workspace time zones when available',
+      'Search eligible WhatsApp campaign recipients and inspect personalized messages before approval',
     ],
     steps: [
       {
@@ -85,11 +88,11 @@ export const integrations: Integration[] = [
       },
       {
         title: 'Connect the sending account',
-        body: 'Integrations → WhatsApp: add the Meta phone number ID, WhatsApp Business Account ID and access token. Test the connection to read the number’s identity.',
+        body: 'Choose a sender name in workspace setup for introductions. You can override it for each number. In Integrations → WhatsApp, add the Meta phone number ID, WhatsApp Business Account ID and access token. Test the connection to read the number’s identity.',
       },
       {
         title: 'Point Meta’s webhook at your server',
-        body: 'Set META_APP_SECRET and META_WEBHOOK_VERIFY_TOKEN, then in Meta add https://your-host/webhook/meta and subscribe to messages. Every delivery is signature-checked.',
+        body: 'Set META_APP_SECRET and META_WEBHOOK_VERIFY_TOKEN, then subscribe to messages. Use https://your-host/webhook/meta for the primary installation. For a secondary workspace, enable callbacks and copy the workspace path from Integrations → WhatsApp → Delivery & credentials.',
       },
       {
         title: 'Choose a first-contact template',
@@ -157,6 +160,7 @@ export const integrations: Integration[] = [
     capabilities: [
       'Several mailboxes with per-sender daily limits and rotation',
       'Reply sync over IMAP, threaded on the lead',
+      'Integrations → Channel health shows the current email connection status and links to setup',
       'Follow-up sequences that stop on reply, opt-out or close',
       'List-Unsubscribe on every message; opt-outs are respected everywhere',
       'Credentials encrypted at rest',
@@ -164,7 +168,7 @@ export const integrations: Integration[] = [
     steps: [
       {
         title: 'Add a mailbox',
-        body: 'Integrations → Email → Add account. Enter the SMTP and IMAP server details and the credentials your provider permits. App passwords depend on the provider and account policy; they are not a universal Microsoft 365 solution.',
+        body: 'Open Integrations → Email. Check the mailbox details for Gmail or Zoho. For sending through Amazon SES, select your region and enter SMTP credentials. Resend uses its API key. Connect a reply mailbox separately for either sending service.',
       },
       {
         title: 'Set a daily limit',
@@ -199,7 +203,8 @@ export const integrations: Integration[] = [
       'Email sending and reviewed marketing batches with a saved template, selected senders and an explicit country audience.',
     intro: [
       'Outbound OS can send through Brevo instead of a plain mailbox. Administrators choose countries, a saved template and senders, preview the exact audience, then explicitly launch each marketing batch. Restarts do not select new marketing recipients.',
-      'Brevo’s webhook reports deliveries, bounces and unsubscribes back to the lead, so an unsubscribe in Brevo is an opt-out in the CRM.',
+      'In secondary workspaces, sender discovery checks MX, SPF, Brevo DKIM aliases and DMARC records. Confirm authentication in Brevo and test the reply mailbox separately.',
+      'A configured Brevo webhook reports deliveries, bounces and unsubscribes. Secondary workspaces start with outbound sending. Operators can add a dedicated Brevo webhook and check the latest event in Integrations → Email. Check opt-outs manually and set up a reply mailbox before outreach.',
     ],
     connection: {
       method: 'Brevo API + webhook',
@@ -280,6 +285,7 @@ export const integrations: Integration[] = [
       'Sign in with your own Telegram account',
       'Message leads by @username, phone number or peer ID',
       'Inbound replies threaded on the lead',
+      'Add a quick reply to a draft and edit it before sending',
       'Daily limits per account',
     ],
     steps: [
@@ -631,15 +637,18 @@ export const integrations: Integration[] = [
         { title: 'Import summary', body: 'Review created, merged and skipped rows' },
       ],
       checkpoint:
-        'Check the import summary and a sample of the resulting lead records before preparing any outreach.',
+        'Check the import summary and sample a few lead records. Managers can expand the score in lead details on desktop or mobile to see how profile information and replies affect it.',
       boundary:
         'Importing does not send messages. Outreach is a separate campaign you review and start; WhatsApp templates are required outside the customer-service window.',
     },
     capabilities: [
       'Column detection for common CRM and marketplace exports',
+      'Managers and admins can add research separately after import, including decision-makers, company links and competitor notes',
+      'Managers can review missing emails, dialable numbers and companies on each Leads page or across the leads loaded on mobile',
       'Merging by phone and email, including within the same file',
       'A source column becomes a tag, so each list can be targeted later',
       'Import history showing the batch each lead came from',
+      'Secondary workspaces can enable freshness tiers for new contacts using the lead date. Missing dates start as Warm. Matching an existing contact keeps its tier.',
       'Export back to CSV at any time — your data is never locked in',
       'Imports never trigger outreach on their own',
     ],
@@ -654,7 +663,7 @@ export const integrations: Integration[] = [
       },
       {
         title: 'Start a campaign when ready',
-        body: 'Campaigns → New, filtered to the leads you just imported.',
+        body: 'On Overview, follow the first campaign checklist or open Campaigns. Choose opted-in leads and save a draft. Review the recipients, exclusions and content before starting.',
       },
     ],
     faq: [

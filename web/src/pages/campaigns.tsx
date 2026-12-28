@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query'
 import { getCoreRowModel, useReactTable, type ColumnDef } from '@tanstack/react-table'
@@ -53,7 +53,16 @@ function sortValue(campaign: Campaign, field: string): string | number {
   }
 }
 
+const SequenceDrafts = lazy(() => import('@/pages/sequence-drafts'))
+
 export default function CampaignsPage() {
+  const [params] = useSearchParams()
+  if (params.get('view') === 'sequences')
+    return <Suspense fallback={<p role="status">Loading sequences…</p>}><SequenceDrafts /></Suspense>
+  return <CampaignList />
+}
+
+function CampaignList() {
   const queryClient = useQueryClient()
   const [params, setParams] = useSearchParams()
   const [createOpen, setCreateOpen] = useState(false)
@@ -398,6 +407,9 @@ export default function CampaignsPage() {
           <>
             <Button asChild variant="secondary">
               <Link to="/leads">Select leads for WhatsApp</Link>
+            </Button>
+            <Button asChild variant="secondary">
+              <Link to="/campaigns?view=sequences">Sequences</Link>
             </Button>
             {newCampaignButton}
           </>

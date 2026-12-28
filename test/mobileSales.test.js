@@ -1,4 +1,5 @@
 import { test, beforeEach } from 'node:test';
+import { QUICK_REPLIES, allowQuickReply, appendQuickReply } from '../web/src/lib/quick-replies.ts';
 import assert from 'node:assert/strict';
 import { saveDraft, loadDraft, clearDraft, clearSessionDrafts, clearSubmittedDraft } from '../web/src/lib/email-drafts.ts';
 import { loadedMobileRows, nextMobilePage } from '../web/src/lib/mobile-list.ts';
@@ -92,10 +93,13 @@ test('login cache discards previous account data and role permissions but surviv
   assert.equal(unsubscribed, true);
 });
 
-test('login resumes the selected conversation but rejects external redirect paths', async () => {
+test('login resumes the selected conversation and rejects external or cross-workspace redirect paths', async () => {
   const { loginReturnPath } = await import('../web/src/lib/login-return.ts');
   assert.equal(loginReturnPath({ pathname: '/m/inbox', search: '?leadId=12&channel=email' }), '/m/inbox?leadId=12&channel=email');
-  for (const pathname of ['//example.test', '/\\example.test', 'https://example.test', '/login', '/\t/example.test', '']) assert.equal(loginReturnPath({ pathname }), null);
+  assert.equal(loginReturnPath({ pathname: '/leads', search: '?tab=active' }), '/leads?tab=active');
+  for (const pathname of ['//example.test', '/\\example.test', 'https://example.test', '/login', '/w', '/w/second-shop/leads', '/session-tasks/choose-organization', '/\t/example.test', '']) {
+    assert.equal(loginReturnPath({ pathname }), null);
+  }
   assert.equal(loginReturnPath({ pathname: '/m/tasks', search: 'https://example.test' }), '/m/tasks');
 });
 
@@ -105,4 +109,40 @@ test('mobile lists append pages and keep the earliest copy of an overlapping rec
   assert.deepEqual(loadedMobileRows([[first], [{ id: 1, title: 'Old reply' }, second]], row => row.id), [first, second]);
   assert.equal(nextMobilePage({ page: 2, pages: 3 }), 3);
   assert.equal(nextMobilePage({ page: 3, pages: 3 }), undefined);
+});
+
+test('campaign launch timing keeps immediate and scheduled actions mutually exclusive', async () => {
+  const { campaignTiming, campaignClock } = await import('../web/src/lib/campaign-timing.ts');
+  const { workspaceWallTimeToUtc } = await import('../web/src/lib/mobile-workspace-time.ts');
+  assert.deepEqual(campaignTiming(true, true, true), { schedule: true, immediate: false });
+  assert.deepEqual(campaignTiming(true, true, false), { schedule: false, immediate: true });
+  assert.deepEqual(campaignTiming(false, true, false), { schedule: true, immediate: false });
+  assert.deepEqual(campaignTiming(false, false, false), { schedule: false, immediate: false });
+  const instant = new Date(workspaceWallTimeToUtc('2027-01-10T21:00', 'America/Los_Angeles'));
+  assert.equal(instant.toISOString(), '2027-01-11T05:00:00.000Z');
+  assert.notEqual(campaignClock(instant, 'Asia/Kolkata'), campaignClock(instant, 'America/Los_Angeles'));
+});
+test('quick replies are offered only to reply-capable users on available plain text channels', () => {
+  for (const channel of ['telegram', 'whatsapp', 'imessage']) {
+    for (const role of ['admin', 'manager', 'agent']) {
+      assert.equal(allowQuickReply(role, channel, true), true);
+      assert.equal(allowQuickReply(role, channel, false), false);
+    }
+    for (const role of ['viewer', undefined, 'unknown']) assert.equal(allowQuickReply(role, channel, true), false);
+  }
+  for (const channel of ['email', 'webchat', 'unknown']) assert.equal(allowQuickReply('admin', channel, true), false);
+});
+
+test('quick replies append editable text and use only the existing scoped draft', () => {
+  const reply = QUICK_REPLIES[1];
+  assert.equal(appendQuickReply('', reply), reply);
+  assert.equal(appendQuickReply('Hi 👋\n', reply), 'Hi 👋\n' + reply);
+  const plainBody = appendQuickReply('Hi 👋', reply);
+  assert.equal(plainBody, 'Hi 👋\n' + reply);
+  assert.deepEqual(Object.keys(localStorage), []);
+  saveDraft('workspace:A', 7, { ...draft('telegram', null), plainBody, htmlBody: '' });
+  assert.equal(loadDraft('workspace:A', 7, 'telegram').plainBody, plainBody);
+  assert.equal(loadDraft('workspace:A', 7, 'whatsapp'), null);
+  assert.equal(loadDraft('workspace:B', 7, 'telegram'), null);
+  assert.equal(loadDraft('workspace:A', 8, 'telegram'), null);
 });

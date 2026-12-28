@@ -6,6 +6,20 @@ include breaking changes, and they are called out here.
 
 ## [Unreleased]
 
+## [0.6.13]
+
+- Open reply, task and delivery queues from Overview. Prioritize incoming replies on mobile and desktop and filter campaigns by name or status.
+- Resume setup through a draft-only review. Manage eligible senders and preview email rotation in opted-in secondary workspaces.
+- Review campaign results, research leads, plan follow-ups and check sequence delivery and suppression. Back up the database before applying the additive migrations.
+
+## [0.6.12]
+
+- Preserve hosted workspace sign-in, return paths and team controls. Improve CSV header matching and workspace clock handling.
+
+## [0.6.11] — 11 December 2026
+
+- Connect MCP clients to secondary workspaces with read-only access.
+
 ## [0.6.10] — 6 December 2026
 
 - Open the only available workspace after sign-in and offer a different-account

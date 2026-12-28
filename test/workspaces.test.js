@@ -1,3 +1,4 @@
+import "./workspaceEmail.test.js";
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { generateKeyPairSync } from 'node:crypto';
@@ -7,7 +8,7 @@ import { clerkMiddleware, getAuth } from '@clerk/express';
 import express from 'express';
 import rateLimit from 'express-rate-limit';
 import jwt from 'jsonwebtoken';
-import { workspaceHome } from '../web/src/lib/workspace-path.ts';
+import { workspaceHome, workspaceReturnPath } from '../web/src/lib/workspace-path.ts';
 import { clerkWorkspaceIdentity } from '../src/auth/clerkIdentity.js';
 import { createWorkspaceRouter, primaryInboundAliases, workspaceChatRoutes, workspaceConfig, workspaceRuntime } from '../src/routes/workspaces.js';
 
@@ -69,6 +70,15 @@ test('mobile workspace switches keep the top-level tab and discard record-specif
     assert.equal(workspaceHome('voyd', true, path), '/w/voyd/m/inbox');
   }
   assert.equal(workspaceHome('voyd', false, '/m/tasks'), '/w/voyd/');
+});
+
+test('hosted tenant A/B selection and self-hosted return paths stay bound to their workspace', () => {
+  assert.equal(workspaceReturnPath('primary', false, '/leads?tab=open'), '/leads?tab=open');
+  assert.equal(workspaceReturnPath('second-shop', false, '/leads?tab=open'), '/w/second-shop/leads?tab=open');
+  assert.equal(workspaceReturnPath('primary', true, null), '/m/inbox');
+  assert.equal(workspaceReturnPath('second-shop', true, null), '/w/second-shop/m/inbox');
+  assert.equal(workspaceReturnPath('second-shop', false, '/w/primary/leads'), '/w/second-shop/');
+  assert.equal(workspaceReturnPath('primary', false, '/w/second-shop/leads'), '/');
 });
 
 test('public chat widgets route only to their configured workspace and preserve embed headers', async t => {
@@ -233,4 +243,79 @@ test('signed Clerk sessions and source keys isolate reads, writes and lead intak
   assert.deepEqual(await (await get(scoped + '/leads', voydToken)).json(), [
     { name: 'Studio Lead' }, { name: 'New Studio Lead' }, { name: 'Agency Enquiry' },
   ]);
+});
+
+test('WhatsApp callbacks preserve provider bytes and isolate both provider routes', async t => {
+  const { createHmac } = await import('node:crypto');
+  const { ycloudSignatureValid } = await import('../src/utils/ycloudWebhook.js');
+  const { secretsMatch } = await import('../src/utils/secretsMatch.js');
+  const server = async app => {
+    const listener = app.listen(0, '127.0.0.1');
+    await once(listener, 'listening');
+    t.after(() => listener.close());
+    return 'http://127.0.0.1:' + listener.address().port;
+  };
+  const calls = [];
+  const entries = [];
+  const mac = (secret, data) => createHmac('sha256', secret).update(data).digest('hex');
+  for (const id of ['studio', 'desk', 'off']) {
+    const child = express();
+    child.use(rateLimit({ windowMs: 60000, limit: 100, validate: { xForwardedForHeader: false } }));
+    child.use(workspaceRuntime({ ...primary, OUTBOUNDOS_WORKSPACE_ID: id }));
+    child.use(express.raw({ type: 'application/json' }));
+    child.get('/webhook/meta', (req, res) => {
+      if (req.query['hub.verify_token'] !== id) return res.sendStatus(403);
+      if (req.query['hub.challenge'] !== '12345') return res.sendStatus(400);
+      res.type('text/plain').send('12345');
+    });
+    child.post(['/webhook/meta', '/webhook/ycloud/2'], (req, res) => {
+      if (req.get('authorization') || req.get('cookie')) return res.sendStatus(400);
+      const ok = req.path.endsWith('meta')
+        ? secretsMatch(req.get('x-hub-signature-256'), 'sha256=' + mac(id, req.body))
+        : ycloudSignatureValid(req.body, req.get('ycloud-signature'), id);
+      if (!ok) return res.sendStatus(401);
+      calls.push([id, req.path, req.body.toString()]);
+      res.sendStatus(200);
+    });
+    entries.push({ id, name: id, organizationId: 'org_' + id, origin: await server(child), whatsappCallbacks: id !== 'off' });
+  }
+  const gateway = express();
+  gateway.use(rateLimit({ windowMs: 60000, limit: 100 }));
+  gateway.use('/api/workspaces', createWorkspaceRouter({ workspaces: registry(entries), getSession: () => null }));
+  const base = await server(gateway);
+  const endpoint = id => base + '/api/workspaces/' + id + '/webhooks/whatsapp/';
+  const challenge = 'meta?hub.mode=subscribe&hub.verify_token=studio&hub.challenge=12345';
+  assert.equal(await (await fetch(endpoint('studio') + challenge)).text(), '12345');
+  assert.equal((await fetch(endpoint('desk') + challenge)).status, 403);
+  assert.equal((await fetch(endpoint('off') + challenge)).status, 404);
+  const body = '{ "test": true }';
+  const stamp = Math.floor(Date.now() / 1000);
+  const headers = { 'content-type': 'application/json', 'x-hub-signature-256': 'sha256=' + mac('studio', body),
+    'ycloud-signature': 't=' + stamp + ',s=' + mac('desk', stamp + '.' + body),
+    authorization: 'Bearer fixture', cookie: 'session=fixture', 'x-outboundos-workspace': 'off' };
+  const post = async (id, path, data = body) => (await fetch(endpoint(id) + path, { method: 'POST', headers, body: data })).status;
+  assert.equal(await post('studio', 'meta'), 200);
+  assert.equal(await post('desk', 'meta'), 401);
+  assert.equal(await post('studio', 'meta', '{}'), 401);
+  assert.equal(await post('studio', 'ycloud/2'), 401);
+  assert.equal(await post('desk', 'ycloud/2'), 200);
+  assert.equal(await post('desk', 'ycloud/02'), 404);
+  assert.equal(await post('desk', 'meta?forward=true'), 404);
+  assert.deepEqual(calls, [['studio', '/webhook/meta', body], ['desk', '/webhook/ycloud/2', body]]);
+});
+
+test('Meta rejects an entire secondary batch for unknown, ambiguous or mismatched numbers', async () => {
+  const { scopedMetaAccounts } = await import('../src/utils/workspaceWhatsApp.js');
+  const account = { id: 1, cloudApiPhoneId: '123', metaWabaId: '456', provider: 'meta' };
+  const db = { whatsAppAccount: { findMany: async () => [account] } };
+  const payload = (...phones) => ({ entry: [{ id: '456', changes: phones.map(phone => ({
+    field: 'messages', value: { metadata: { phone_number_id: phone } },
+  })) }] });
+  assert.equal((await scopedMetaAccounts(payload('123'), db)).get('123').id, 1);
+  assert.equal(await scopedMetaAccounts(payload('123', '999'), db), null);
+  assert.equal(await scopedMetaAccounts(payload('123', null), db), null);
+  account.metaWabaId = '999';
+  assert.equal(await scopedMetaAccounts(payload('123'), db), null);
+  db.whatsAppAccount.findMany = async () => [account, account];
+  assert.equal(await scopedMetaAccounts(payload('123'), db), null);
 });

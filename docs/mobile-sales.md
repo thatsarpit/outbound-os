@@ -15,7 +15,10 @@ The four mobile tabs are:
   subject, CC/BCC, templates and attachments are behind Options. Lead details,
   notes, follow-ups and private chat invitations are available from the conversation header.
 - **Tasks:** pending/all follow-ups, workspace and assigned-lead filters, overdue counts, completion/reopening and links
-  to their leads. Open a lead to add another follow-up.
+  to their leads. Under **Pending**, filter by **Overdue**, **Today**, **Upcoming**
+  or **No due date**. Today uses the workspace calendar and can include overdue
+  tasks. Upcoming starts tomorrow. Switching to **All follow-ups** clears the
+  due date filter. Open a lead to add another follow-up.
 - **Leads:** searchable contacts, contact details, conversation access, phone
   calls, notes and follow-ups.
 - **Account:** a list of profile, security, device notification, appearance,

@@ -61,7 +61,9 @@ export default function CapabilitiesPage() {
               <h3>Lead records and pipeline</h3>
               <p>
                 Create and update leads, assign ownership, set sales status, add context and keep
-                the record visible through the working pipeline.
+                the record visible through the working pipeline. Filter loaded cards to find open
+                leads with no record update for seven days or more. Review individual deal values
+                and find missing amounts by stage.
               </p>
             </article>
             <article>
@@ -90,7 +92,9 @@ export default function CapabilitiesPage() {
               <h3>Activity timeline</h3>
               <p>
                 Keep messages, notes, tasks and record changes in chronological context instead of
-                reconstructing the customer history from several apps.
+                reconstructing the customer history from several apps. On desktop or mobile, filter
+                pending tasks by due date, including those without a deadline. Reschedule
+                a pending task for tomorrow or next Monday at 9 AM in your workspace time zone.
               </p>
             </article>
           </div>
@@ -205,13 +209,23 @@ export default function CapabilitiesPage() {
               <p>
                 Create campaigns against a defined lead filter, preview the matching audience and
                 keep the campaign in draft until it is ready.
+                Admins can resume setup and record a draft review without sending.
+                In Sequences, managers and admins
+                can plan up to 12 email and WhatsApp steps and preview them with sample data.
+                They can also preview eligibility and personalized text for selected leads,
+                approve a manual review queue and track each step. These reviews send no messages.
+                In opted-in secondary workspaces, managers can separately approve timed email
+                and WhatsApp template delivery and review per-step results.
               </p>
             </article>
             <article>
               <h3>WhatsApp, email or both</h3>
               <p>
-                Use supported connected channels and the sender account chosen for the campaign
-                rather than an Outbound OS-owned identity.
+                Choose a connected sender for each channel. Optional secondary workspace checks
+                flag missing consent,
+                sender capacity, email footer and verification issues, and WhatsApp window or
+                template problems before launch.
+                Opted-in teams can preview a split across 2 to 10 email senders and lock each recipient to the reviewed sender.
               </p>
             </article>
             <article>
@@ -334,7 +348,15 @@ export default function CapabilitiesPage() {
                 <h3>Campaign and email performance</h3>
                 <p>
                   Compare sent and reply activity held by the product without presenting a message
-                  as the verified cause of revenue.
+                  as the verified cause of revenue. Admins can compare recorded deliveries, bounces,
+                  complaints and unsubscribes by sender or domain for the last 7 or 30 days.
+                  Coverage depends on the events available from each provider.
+                  Campaign reports group outcomes by sender, channel, recipient domain, variant and day, with CSV export.
+                  Opted-in secondary workspaces can cap automated email by active day and hold
+                  sends when recent bounce or complaint rates cross the warmup thresholds.
+                  Admins can review suppressed contacts and record email opt-outs. Supported
+                  authenticated SMTP reports can block matching addresses.
+                  Admins in these workspaces can pause automated outreach and set email and WhatsApp sender priority.
                 </p>
               </article>
             </div>

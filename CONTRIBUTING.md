@@ -20,7 +20,7 @@ CI runs the same checks, plus the website build and a fresh Docker boot. Use foc
 ## Versioning a release
 
 `VERSION` is the public product version for the dashboard and server. When
-promoting a new revision to production, bump `VERSION` and add the matching
+promoting a new revision to production, bump `VERSION`, update the root package and lockfile versions, update the README source version and add the matching
 changelog entry. Use a patch for fixes and compatible polish, a minor for
 features, and a major for a new incompatible release. Tag the reviewed commit
 with the matching name, such as `v0.5.1` for `VERSION=0.5.1`. The Docker release
@@ -59,3 +59,14 @@ Prefer route modules under `src/routes/` over expanding `src/api.js`. Verify
 permission boundaries, failure paths and state preservation alongside the
 happy path. A successful CI result does not prove a provider connection or a
 physical device was tested; document those limits in the pull request.
+
+## Contribution licensing and branding
+
+The project is distributed under AGPL-3.0. Please identify third-party code
+and its licence in your pull request and confirm that you have permission
+to submit it. Maintainers should hold external code for owner review while
+the contributor agreement is pending. No agreement is signed by opening a PR.
+
+For use of the Outbound OS name or logo, white-label arrangements, or
+commercial licensing questions, contact hello@outboundos.space. This
+guidance grants no additional rights and does not change the project licence.

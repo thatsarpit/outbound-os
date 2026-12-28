@@ -1,5 +1,5 @@
 import { useLocation } from 'react-router-dom'
-import { workspaceBase } from '@/lib/workspace-path'
+import { workspaceId, workspaceReturnPath } from '@/lib/workspace-path'
 import { loginReturnPath } from '@/lib/login-return'
 import { SignIn } from '@clerk/react'
 
@@ -14,12 +14,13 @@ export function ClerkSignIn() {
   const from = loginReturnPath(
     (location.state as { from?: { pathname?: string; search?: string } } | null)?.from,
   )
+  const mobile = window.matchMedia('(max-width: 1023px)').matches
   return (
     <SignIn
       routing="hash"
       withSignUp={false}
       transferable={false}
-      fallbackRedirectUrl={workspaceBase + (from || '/')}
+      fallbackRedirectUrl={workspaceReturnPath(workspaceId, mobile, from)}
       appearance={{
         variables: {
           colorPrimary: 'var(--color-accent)',

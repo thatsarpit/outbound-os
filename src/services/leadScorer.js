@@ -88,20 +88,35 @@ class LeadScorer {
    * Calculate the full score for a lead
    */
   async calculateScore(leadId) {
+    const result = await this.evaluate(leadId);
+    if (!result) return 0;
+    const { score, replySpeed, engagementLevel } = result;
+    await prisma.lead.update({ where: { id: leadId }, data: { score, replySpeed, engagementLevel } });
+    return score;
+  }
+
+  async explain(leadId) {
+    return this.evaluate(leadId, { readOnly: true });
+  }
+
+  async evaluate(leadId, { readOnly = false } = {}) {
     const lead = await prisma.lead.findUnique({
       where: { id: leadId },
       include: { messages: { orderBy: { createdAt: 'asc' } } },
     });
 
-    if (!lead) return 0;
+    if (!lead) return null;
 
-    let score = 0;
+    const factors = [];
+    function add(label, points) {
+      if (points) factors.push({ label, points });
+    }
     let replySpeed = 'none';
     let engagementLevel = 'none';
 
     // Load conversion weights (cached, non-blocking on error)
     let conversionWeights = null;
-    try { conversionWeights = await this.getConversionWeights(); } catch {};
+    try { conversionWeights = await this.getConversionWeights({ readOnly }); } catch {};
 
     const inboundMessages = lead.messages.filter(isHumanReply);
     const outboundSent = lead.messages.filter(m => m.direction === 'outbound' && m.status === 'sent');
@@ -117,18 +132,18 @@ class LeadScorer {
       ).length;
 
       if (outboundCountBeforeFirstReply <= 1) {
-        score += LeadScorer.SCORING.replyOnFirstOutreach;
+        add('Reply after at most one sent message', LeadScorer.SCORING.replyOnFirstOutreach);
       } else if (outboundCountBeforeFirstReply === 2) {
-        score += LeadScorer.SCORING.replyOnSecondOutreach;
+        add('Reply after two sent messages', LeadScorer.SCORING.replyOnSecondOutreach);
       } else if (outboundCountBeforeFirstReply === 3) {
-        score += LeadScorer.SCORING.replyOnThirdOutreach;
+        add('Reply after three sent messages', LeadScorer.SCORING.replyOnThirdOutreach);
       } else {
-        score += LeadScorer.SCORING.replyOnFourthOrFifthOutreach;
+        add('Reply after four or more sent messages', LeadScorer.SCORING.replyOnFourthOrFifthOutreach);
       }
 
       if (inboundMessages.length > 1) {
         const extraReplies = Math.min(inboundMessages.length - 1, 4); // Capped at 4 replies (+20 pts max)
-        score += extraReplies * LeadScorer.SCORING.multipleReplies;
+        add('Additional replies', extraReplies * LeadScorer.SCORING.multipleReplies);
       }
     }
 
@@ -142,40 +157,40 @@ class LeadScorer {
         const diffHours = diffMs / (1000 * 60 * 60);
 
         if (diffHours < 1) {
-          score += LeadScorer.SCORING.replySpeedFast;
+          add('Reply within one hour', LeadScorer.SCORING.replySpeedFast);
           replySpeed = 'fast';
         } else if (diffHours < 4) {
-          score += LeadScorer.SCORING.replySpeedMedium;
+          add('Reply within four hours', LeadScorer.SCORING.replySpeedMedium);
           replySpeed = 'medium';
         } else if (diffHours < 24) {
-          score += LeadScorer.SCORING.replySpeedSlow;
+          add('Reply within one day', LeadScorer.SCORING.replySpeedSlow);
           replySpeed = 'slow';
         }
       }
     }
 
     // Profile completeness
-    if (lead.company) score += LeadScorer.SCORING.hasCompany;
-    if (lead.email) score += LeadScorer.SCORING.hasEmail;
-    if (lead.quantity) score += LeadScorer.SCORING.hasQuantity;
+    if (lead.company) add('Company on file', LeadScorer.SCORING.hasCompany);
+    if (lead.email) add('Email on file', LeadScorer.SCORING.hasEmail);
+    if (lead.quantity) add('Quantity on file', LeadScorer.SCORING.hasQuantity);
 
     // Engagement signals from reply content
     const allInboundText = inboundMessages.map(m => (m.content || '').toLowerCase()).join(' ');
-    if (LeadScorer.PRICING_KEYWORDS.some(k => allInboundText.includes(k))) score += LeadScorer.SCORING.asksPricing;
-    if (LeadScorer.SHIPPING_KEYWORDS.some(k => allInboundText.includes(k))) score += LeadScorer.SCORING.asksShipping;
-    if (LeadScorer.AVAILABILITY_KEYWORDS.some(k => allInboundText.includes(k))) score += LeadScorer.SCORING.asksAvailability;
+    if (LeadScorer.PRICING_KEYWORDS.some(k => allInboundText.includes(k))) add('Pricing mentioned', LeadScorer.SCORING.asksPricing);
+    if (LeadScorer.SHIPPING_KEYWORDS.some(k => allInboundText.includes(k))) add('Shipping mentioned', LeadScorer.SCORING.asksShipping);
+    if (LeadScorer.AVAILABILITY_KEYWORDS.some(k => allInboundText.includes(k))) add('Availability mentioned', LeadScorer.SCORING.asksAvailability);
 
     // Email engagement bonus
     const emailInbound = inboundMessages.filter(m => m.channel === 'email');
     const waInbound = inboundMessages.filter(m => m.channel === 'whatsapp' || !m.channel);
-    if (emailInbound.length > 0) score += LeadScorer.SCORING.emailReply;
-    if (emailInbound.length > 0 && waInbound.length > 0) score += LeadScorer.SCORING.multiChannelEngagement;
+    if (emailInbound.length > 0) add('Email reply', LeadScorer.SCORING.emailReply);
+    if (emailInbound.length > 0 && waInbound.length > 0) add('Replies on email and WhatsApp', LeadScorer.SCORING.multiChannelEngagement);
 
     // Geographic scoring
     if (lead.country) {
       const countryLower = lead.country.toLowerCase();
       if (LeadScorer.HIGH_VALUE_COUNTRIES.some(c => countryLower === c)) {
-        score += LeadScorer.SCORING.highValueCountry;
+        add('Priority country match', LeadScorer.SCORING.highValueCountry);
       }
     }
 
@@ -186,23 +201,23 @@ class LeadScorer {
     // Unanswered follow-ups penalty
     if (inboundMessages.length === 0 && outboundSent.length > 0) {
       const unanswered = Math.min(outboundSent.length, 5);
-      score += Math.max(unanswered * LeadScorer.SCORING.perUnansweredFollowup, LeadScorer.SCORING.maxUnansweredPenalty);
+      add('Unanswered messages', Math.max(unanswered * LeadScorer.SCORING.perUnansweredFollowup, LeadScorer.SCORING.maxUnansweredPenalty));
     }
 
     // Ghost lead: 5+ messages sent, 0 replies
     if (inboundMessages.length === 0 && outboundSent.length >= 5) {
-      score += LeadScorer.SCORING.ghostLead;
+      add('Five or more messages without a reply', LeadScorer.SCORING.ghostLead);
     }
 
     // WA number invalid (halved penalty if being contacted via email)
     if (lead.isOnWhatsApp === false) {
       const hasEmailContact = lead.emailStatus && lead.emailStatus !== 'none';
-      score += hasEmailContact ? Math.floor(LeadScorer.SCORING.waNumberInvalid / 2) : LeadScorer.SCORING.waNumberInvalid;
+      add('WhatsApp unavailable', hasEmailContact ? Math.floor(LeadScorer.SCORING.waNumberInvalid / 2) : LeadScorer.SCORING.waNumberInvalid);
     }
 
     // Permanently failed messages
     if (outboundFailed.length > 0) {
-      score += LeadScorer.SCORING.messagesPermanentlyFailed;
+      add('Permanent delivery failure', LeadScorer.SCORING.messagesPermanentlyFailed);
     }
 
     // ═══════════════════════════════════
@@ -213,7 +228,7 @@ class LeadScorer {
     if (lastActivity) {
       const weeksSinceActivity = Math.floor((Date.now() - new Date(lastActivity).getTime()) / (7 * 24 * 60 * 60 * 1000));
       if (weeksSinceActivity > 0) {
-        score += Math.max(weeksSinceActivity * LeadScorer.SCORING.decayPerWeek, LeadScorer.SCORING.maxDecay);
+        add('Weeks without activity', Math.max(weeksSinceActivity * LeadScorer.SCORING.decayPerWeek, LeadScorer.SCORING.maxDecay));
       }
     }
 
@@ -222,11 +237,13 @@ class LeadScorer {
     // ═══════════════════════════════════
     try {
       const convBonus = await this.getConversionBonus(lead, conversionWeights);
-      score += convBonus;
+      add('Past conversion patterns', convBonus);
     } catch {}
 
     // Clamp 0-100
-    score = Math.max(0, Math.min(score, 100));
+    const total = factors.reduce((sum, factor) => sum + factor.points, 0);
+    const score = Math.max(0, Math.min(total, 100));
+    add('Score range adjustment', score - total);
 
     // Determine engagement level
     if (score >= 70) engagementLevel = 'high';
@@ -234,13 +251,7 @@ class LeadScorer {
     else if (score >= 10) engagementLevel = 'low';
     else engagementLevel = 'none';
 
-    // Update the lead
-    await prisma.lead.update({
-      where: { id: leadId },
-      data: { score, replySpeed, engagementLevel },
-    });
-
-    return score;
+    return { score, storedScore: lead.score, replySpeed, engagementLevel, factors };
   }
 
   /**
@@ -260,7 +271,7 @@ class LeadScorer {
    * Results are cached in SystemConfig for 24h.
    * Returns { countryRates, sourceRates, avgDealValue, sampleSize }
    */
-  async getConversionWeights() {
+  async getConversionWeights({ readOnly = false } = {}) {
     const cached = await prisma.systemConfig.findUnique({ where: { key: 'scoring.conversionWeights' } });
     if (cached) {
       try {
@@ -316,6 +327,7 @@ class LeadScorer {
     const avgDealValue = dealValues.length ? dealValues.reduce((a, b) => a + b, 0) / dealValues.length : 0;
 
     const weights = { countryRates, sourceRates, avgDealValue, sampleSize: convertedLeads.length, computedAt: Date.now() };
+    if (readOnly) return weights;
     await prisma.systemConfig.upsert({
       where: { key: 'scoring.conversionWeights' },
       create: { key: 'scoring.conversionWeights', value: JSON.stringify(weights) },

@@ -12,3 +12,44 @@ test('lead dial links preserve saved prefixes and only dial usable phone numbers
     '+15555550101;ext=9', '+15555550101 dial 9', 'tel:+15555550101',
   ]) assert.equal(leadPhoneHref(value), null, String(value));
 });
+
+test('page quality counts overlapping issues once per lead without mutating rows or guessing consent', async () => {
+  const { reviewLeadPage } = await import('../web/src/lib/lead-quality.ts');
+  const missing = Object.freeze({ mobile: 'no-phone:wa:12345678', waUserId: 'fixture', email: ' ', company: null });
+  const incomplete = Object.freeze({ mobile: '000000000', email: 'owner@example.test', company: 'Studio' });
+  const complete = Object.freeze({ mobile: '+1 (555) 010-1234', email: 'other@example.test', company: 'Desk', emailOptOut: true });
+  const page = Object.freeze([missing, incomplete, complete]);
+  assert.deepEqual(reviewLeadPage(page), {
+    counts: { email: 1, phone: 2, company: 1 },
+    rows: [{ lead: missing, issues: ['email', 'phone', 'company'] }, { lead: incomplete, issues: ['phone'] }],
+  });
+  for (const nextPage of [[complete], []]) {
+    assert.deepEqual(reviewLeadPage(nextPage), { counts: { email: 0, phone: 0, company: 0 }, rows: [] });
+  }
+});
+
+test('research preview handles legacy SQLite and skips existing records without reporting contact values', async () => {
+  const { previewResearch } = await import('../scripts/preview-lead-research.mjs');
+  const { DatabaseSync } = await import('node:sqlite');
+  const { mkdtempSync, rmSync, readFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = mkdtempSync(join(tmpdir(), 'research-snapshot-'));
+  const path = join(dir, 'fixture.db');
+  try {
+    const db = new DatabaseSync(path);
+    db.exec("CREATE TABLE Lead(id INTEGER PRIMARY KEY, product TEXT); INSERT INTO Lead VALUES (1,'Boxes | Website: https://example.test; Role: Buyer; Role: Owner'), (2, NULL), (3, 'Office supplies')");
+    db.close();
+    const before = readFileSync(path);
+    assert.deepEqual(previewResearch(path), {
+      scanned: 3, blank: 1, alreadyRecorded: 0, noLabels: 1,
+      candidates: [{ id: 1, fields: ['website', 'decisionMakerRole'], duplicate: true, otherText: true }],
+    });
+    assert.deepEqual(readFileSync(path), before);
+    const upgraded = new DatabaseSync(path);
+    upgraded.exec('CREATE TABLE LeadResearch(leadId INTEGER PRIMARY KEY); INSERT INTO LeadResearch VALUES(1)');
+    upgraded.close();
+    assert.equal(previewResearch(path).alreadyRecorded, 1);
+    assert.equal(previewResearch(path).candidates.length, 0);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

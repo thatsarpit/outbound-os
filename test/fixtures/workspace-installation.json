@@ -1,0 +1,37 @@
+{
+  "directory": [
+    {
+      "workspaceId": "primary",
+      "issuer": "https://identity.example.test",
+      "organizationId": "org_PrimaryFixture",
+      "installationId": "install-primary"
+    },
+    {
+      "workspaceId": "second-shop",
+      "issuer": "https://identity.example.test",
+      "organizationId": "org_SecondFixture",
+      "installationId": "install-second"
+    }
+  ],
+  "session": {
+    "issuer": "https://identity.example.test",
+    "organizationId": "org_SecondFixture",
+    "organizationRole": "org:member"
+  },
+  "workspaceId": "second-shop",
+  "nowMs": 120000,
+  "observation": {
+    "state": "online",
+    "workspaceId": "second-shop",
+    "issuer": "https://identity.example.test",
+    "organizationId": "org_SecondFixture",
+    "installationId": "install-second",
+    "observedAtMs": 119000,
+    "bindingVersion": 1,
+    "capabilities": ["auth.clerk.v1", "orders.v1"]
+  },
+  "standalone": {
+    "installationId": "install-local",
+    "authProvider": "local"
+  }
+}

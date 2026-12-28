@@ -1,3 +1,4 @@
+import { sequenceFixtures } from './sequences'
 import type { EmailTemplate } from '@/api/endpoints/templates'
 import type { WhatsAppCampaignPreview, WhatsAppCampaignPreviewInput } from '@/api/endpoints/campaigns'
 import type { BulkLeadChange, BulkLeadSelection, WhatsAppConsentRecord, WhatsAppConsentStatus } from '@/api/endpoints/leads'
@@ -512,7 +513,7 @@ MORE_LEADS.forEach(
 )
 
 const sampleConsent = new Map<number, WhatsAppConsentRecord>()
-const sampleTags = new Map<number, string[]>()
+const sampleTags = new Map<number, string[]>([[FIXTURE_LEADS[0].id, ['distributor', 'export']]])
 const sampleAssignees = new Map<number, string | null>()
 
 function fixtureConsent(lead: (typeof FIXTURE_LEADS)[number]): WhatsAppConsentRecord {
@@ -2250,11 +2251,19 @@ const FIXTURE_RESPONSES: Array<[RegExp, FixtureValue]> = [
     ],
   ],
   [
+    /\/leads\/\d+\/score$/,
+    (url: string) => {
+      const id = Number(url.match(/\/leads\/(\d+)/)?.[1])
+      const score = FIXTURE_LEADS.find(l => l.id === id)?.score ?? 0
+      return { score, storedScore: score, factors: [{ label: 'Illustrative demo score', points: score }] }
+    },
+  ],
+  [
     /\/leads\/\d+$/,
     (url: string) => {
       const id = Number(url.match(/\/leads\/(\d+)/)?.[1] ?? 1)
       const found = FIXTURE_LEADS.find((l) => l.id === id)
-      return found ? { ...found, assignedTo: { id: 3, name: 'Priya Sharma' } } : FIXTURE_LEADS[0]
+      return found ? { ...found, tags: sampleTags.get(id)?.join(', ') || null, assignedTo: { id: 3, name: 'Priya Sharma' } } : FIXTURE_LEADS[0]
     },
   ],
   [
@@ -2559,8 +2568,15 @@ function sampleListData(url: string, value: unknown): unknown {
 }
 
 export function installFixtureFetch() {
+  const sequenceRequest = sequenceFixtures(id => {
+    const lead = FIXTURE_LEADS.find(row => row.id === id)
+    return lead && { ...lead, attested: fixtureWhatsAppOptedIn(lead) }
+  })
   const original = window.fetch.bind(window)
   let sendingPaused = false
+  let setupReview: { token: string; at: string } | undefined
+  let setupHidden = true
+  const researchById = new Map<string, { version: number }>()
   const sampleSources = new Map<string, string>()
   const pausedStages = new Map<number, (typeof FIXTURE_LEADS)[number]['status']>()
   window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -2663,6 +2679,17 @@ export function installFixtureFetch() {
 
     const method = (init?.method || 'GET').toUpperCase()
     const pathname = new URL(url, location.origin).pathname
+    if (/^\/api\/leads\/\d+\/research$/.test(pathname)) {
+      const current = researchById.get(pathname) ?? { version: 0 }
+      if (method === 'GET') return Response.json(current)
+      if (method === 'PATCH') {
+        const change = JSON.parse(String(init?.body))
+        if (current.version !== change.version) return Response.json({ error: 'Reload research' }, { status: 409 })
+        const next = { ...current, ...change, version: current.version + 1 }
+        researchById.set(pathname, next)
+        return Response.json(next)
+      }
+    }
     if (method === 'GET' && pathname === '/api/export/csv') return sampleLeadsCsv(FIXTURE_LEADS)
     if (method === 'POST' && pathname === '/api/leads/export') {
       const { selection } = JSON.parse(String(init?.body)) as { selection: BulkLeadSelection }
@@ -2726,7 +2753,16 @@ export function installFixtureFetch() {
     }
     const leadPauseId = pathname.match(/^\/api\/leads\/(\d+)$/)?.[1]
     if (leadPauseId && method === 'PATCH' && typeof init?.body === 'string') {
-      const { outreachPaused } = JSON.parse(init.body)
+      const { outreachPaused, expectedStatus, expectedTags, status, tags } = JSON.parse(init.body)
+      if (expectedStatus !== undefined) {
+        const lead = FIXTURE_LEADS.find(item => item.id === Number(leadPauseId))
+        if (!lead) return Response.json({ error: 'Sample lead not found.' }, { status: 404 })
+        if (lead.status !== expectedStatus || expectedTags !== (sampleTags.get(lead.id)?.join(', ') || null))
+          return Response.json({ error: 'This lead changed.' }, { status: 409 })
+        if (status) lead.status = status
+        if (tags !== undefined) sampleTags.set(lead.id, String(tags ?? '').split(',').map(tag => tag.trim()).filter(Boolean))
+        return Response.json(lead)
+      }
       if (typeof outreachPaused === 'boolean') {
         const lead = FIXTURE_LEADS.find(item => item.id === Number(leadPauseId))
         if (!lead) return Response.json({ error: 'Sample lead not found.' }, { status: 404 })
@@ -2770,11 +2806,40 @@ export function installFixtureFetch() {
     }
     const connector = handleConnectorRequest(url, init)
     if (connector) return connector
+    if (pathname === '/api/onboarding/status' && method === 'GET') {
+      const sample = FIXTURE_RESPONSES.find(([pattern]) => pattern.test(pathname))?.[1] as object
+      return Response.json({ ...sample, dismissed: setupHidden })
+    }
+    if (pathname === '/api/onboarding/dismiss' && method === 'POST') {
+      setupHidden = JSON.parse(String(init?.body)).dismissed !== false
+      return Response.json({ ok: true })
+    }
+    if (pathname.startsWith('/api/onboarding/progress')) {
+      const draft = fixtureCampaigns().filter(c => c.status === 'draft' && c.channel !== 'imessage')
+        .sort((a,b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))[0]
+      const token = draft && fixtureLaunchToken(draft)
+      if (method === 'POST') {
+        const body = JSON.parse(String(init?.body))
+        if (!draft || pathname !== '/api/onboarding/progress/' + draft.id + '/review' ||
+            !body.confirmed || body.reviewToken !== token || !draft.totalLeads)
+          return Response.json({ error: 'Check the sample again.' }, { status: 409 })
+        setupReview = { token, at: new Date().toISOString() }
+        return Response.json({ reviewedAt: setupReview.at })
+      }
+      return Response.json({
+        hasLaunch: false, email: 2, whatsapp: 1, leads: FIXTURE_LEADS.length, imported: { imported: 5, failed: 0, duplicates: 1 },
+        emailReply: ago(45), whatsappReply: null,
+        campaign: draft ? { id: draft.id, name: draft.name, pending: draft.totalLeads,
+          reviewedAt: setupReview?.token === token ? setupReview.at : null } : null,
+      })
+    }
     if (pathname === '/api/system/outreach' && method === 'GET') return Response.json({ sendingPaused })
     if (method === 'POST' && ['/api/system/pause', '/api/system/resume'].includes(pathname)) {
       sendingPaused = pathname.endsWith('/pause')
       return Response.json({ sendingPaused })
     }
+    const sequenceResponse = sequenceRequest(pathname, method, init?.body, sendingPaused)
+    if (sequenceResponse) return sequenceResponse
     if (pathname === '/api/campaigns' && method === 'GET') {
       const campaigns = fixtureCampaigns()
       return Response.json({ campaigns, total: campaigns.length, page: 1, pages: 1 })

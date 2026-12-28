@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto';
 import { simpleParser } from 'mailparser';
 import sanitizeHtml from 'sanitize-html';
 import prisma from '../utils/prismaClient.js';
+import { revenueEnabled } from '../utils/revenueTools.js';
+import { applySmtpFailure, readSmtpFailure } from './smtpSuppression.js';
 import logger from '../utils/logger.js';
 import activityLog, { EVENT_TYPES } from '../utils/activityLog.js';
 import leadScorer from './leadScorer.js';
@@ -123,6 +125,9 @@ export class InboundEmailIngestion {
     const unsubscribe = complete && classified === 'human' && requestsEmailUnsubscribe(subject, content);
     const kind = unsubscribe ? 'unsubscribe' : !complete && classified === 'human' ? 'pending' : classified;
 
+    const failure = ['delivery_report', 'automatic_reply'].includes(kind) && complete && !manualMatch && !retry && provider === 'imap' &&
+      accountId && recipients.length === 1 && revenueEnabled(this.env) ? await readSmtpFailure(bytes) : null;
+
     const saved = await this.db.$transaction(async (tx) => {
       // A provider retry and an operator action can race. Recheck the receipt
       // under the write transaction before accepting any manual association.
@@ -138,6 +143,10 @@ export class InboundEmailIngestion {
       if (strictRecipient && matchingAccounts.length !== 1) reason = matchingAccounts.length ? 'ambiguous_receiving_account' : 'unknown_receiving_address';
       else if (!from) reason = 'missing_sender_address';
       else if (accounts.some((account) => normalizeAddress(account.email) === from)) reason = 'own_sender_address';
+      if (failure && !reason && matchingAccounts.length === 1 && selectedAccountId === accountId) {
+        const leadId = await applySmtpFailure(tx, failure, accountId, envelopeFrom, when, receipt.id);
+        if (leadId) lead = await tx.lead.findUnique({ where: { id: leadId } });
+      }
       if (manualMatch) {
         const account = accounts.find(item => item.id === manualMatch.accountId && item.enabled);
         const selectedLead = await tx.lead.findUnique({ where: { id: manualMatch.leadId } });

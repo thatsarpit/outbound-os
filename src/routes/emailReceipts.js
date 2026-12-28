@@ -1,3 +1,7 @@
+import { senderCenterRouter } from './senderCenter.js';
+import { suppressionCenterRouter } from './suppressionCenter.js';
+import { emailWarmupRouter } from './emailWarmup.js';
+import { senderOutcomes } from '../services/senderOutcomes.js';
 import { Router } from 'express';
 import prisma from '../utils/prismaClient.js';
 import { requireRole } from '../auth/index.js';
@@ -10,6 +14,19 @@ const positive = value => ['string', 'number'].includes(typeof value) && /^[1-9]
 
 export function createEmailReceiptRouter({ db = prisma, service = inboundEmailIngestion, originals = inboundEmailAttachments, guard = requireRole } = {}) {
   const router = Router();
+  router.use('/email/sender-center', senderCenterRouter(db, guard));
+  router.use('/email/suppressions', suppressionCenterRouter(db, guard));
+  router.use('/email/warmup', emailWarmupRouter(db, guard));
+  router.get('/email/outcomes', guard('admin'), async (req, res) => {
+    res.set('Cache-Control', 'private, no-store');
+    const { days = '7' } = req.query;
+    if (!['7', '30'].includes(days)) return res.status(400).json({ error: 'Choose 7 or 30 days.' });
+    try {
+      res.json(await senderOutcomes(db, Number(days)));
+    } catch {
+      res.status(503).json({ error: 'Could not load email deliverability. Try again.' });
+    }
+  });
   router.use('/email/receipts', guard('admin'), (_req, res, next) => {
     res.set({ 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "sandbox; default-src 'none'" });
     next();

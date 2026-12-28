@@ -1,3 +1,4 @@
+import { QuickReplies } from '@/components/inbox/quick-replies'
 import { ScheduledEmails } from '@/components/inbox/scheduled-emails'
 import { VoiceRecorder } from '@/components/inbox/voice-recorder'
 import { ReplyPreview, MessageInteractions } from '@/components/inbox/message-interactions'
@@ -668,6 +669,10 @@ function MobileReplyComposer({
               channels={onBrowserChat ? [...availableChannels, 'webchat'] : availableChannels}
               disabled={send.isPending || uploading || apply.isPending}
               onChange={next => next === 'webchat' ? onBrowserChat?.() : onChannelChange(next)} />
+            <QuickReplies channel={channel} text={draft.plainBody}
+              allowed={!disabledReason && !send.isPending && !uploading && !recordingBusy && !apply.isPending &&
+                (channel !== 'whatsapp' || canSendWhatsAppFreeText(thread))}
+              onChange={plainBody => updateDraft({ plainBody })} />
             {channel === 'email' && (
               <DialogTrigger asChild>
                 <button type="button" disabled={uploading} className={`${mobileButton} min-w-0 text-text-secondary`}>

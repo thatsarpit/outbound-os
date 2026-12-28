@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pipelinePage, loadedPipelineLeads, nextPipelinePage } from '../web/src/lib/pipeline-data.ts';
-import { taskDateInput, taskDueLabel } from '../web/src/lib/task-date.ts';
+import { pipelineDealCoverage, inboxStageOptions, stalePipelineDays, pipelinePage, loadedPipelineLeads, nextPipelinePage } from '../web/src/lib/pipeline-data.ts';
+import { pendingTaskDueFilter, taskDateInput, taskDueLabel, taskDuePreset } from '../web/src/lib/task-date.ts';
 import { workspaceWallTimeToUtc } from '../web/src/lib/mobile-workspace-time.ts';
 import { resolveCapabilityForPath, ROLE_PAGE_CAPABILITIES } from '../web/src/lib/role-shell.ts';
 
@@ -47,4 +47,70 @@ test('desktop and mobile tasks share readable lead access without opening settin
   for (const role of ['viewer', 'agent', 'manager', 'admin']) assert.ok(ROLE_PAGE_CAPABILITIES[role].includes(resolveCapabilityForPath('/tasks')));
   assert.ok(!ROLE_PAGE_CAPABILITIES.viewer.includes('page.settings'));
   assert.ok(!ROLE_PAGE_CAPABILITIES.agent.includes('page.team'));
+});
+
+test('task presets start from the workspace day across midnight and year boundaries', () => {
+  const now = new Date('2026-12-30T20:15:00Z');
+  assert.equal(taskDuePreset('tomorrow', 'Asia/Kolkata', now), '2027-01-01T09:00');
+  assert.equal(taskDuePreset('tomorrow', 'America/New_York', now), '2026-12-31T09:00');
+  assert.equal(taskDuePreset('monday', 'UTC', new Date('2026-11-01T23:45Z')), '2026-11-02T09:00');
+  assert.equal(taskDuePreset('monday', 'UTC', new Date('2026-11-02T00:01Z')), '2026-11-09T09:00');
+});
+
+test('task presets respect DST transitions and keep the repeated-hour guard', () => {
+  const zone = 'America/New_York';
+  const spring = new Date('2026-03-08T06:30:00Z');
+  assert.equal(taskDuePreset('hour', zone, spring), '2026-03-08T03:30');
+  const tomorrow = taskDuePreset('tomorrow', zone, new Date('2026-03-08T04:30:00Z'));
+  assert.equal(workspaceWallTimeToUtc(tomorrow, zone), '2026-03-08T13:00:00.000Z');
+  const repeated = taskDuePreset('hour', zone, new Date('2026-11-01T04:30Z'));
+  assert.throws(() => workspaceWallTimeToUtc(repeated, zone), /daylight-saving/);
+});
+
+test('pipeline highlights open records after seven full days without an update', () => {
+  const now = Date.parse('2026-12-10T12:00:00Z');
+  const age = (updatedAt, status = 'new') => stalePipelineDays({ updatedAt, status }, now);
+  assert.equal(age('2026-12-03T12:00:00.001Z'), null);
+  for (const status of ['new', 'contacted', 'replied', 'engaged']) {
+    assert.equal(age('2026-12-03T17:30:00+05:30', status), 7);
+  }
+  assert.equal(age('2026-12-01T13:00:00Z'), 8);
+  assert.equal(age('2026-11-01T00:00:00Z', 'closed'), null);
+  for (const value of [null, undefined, '', 'bad', '2030-12-01T13:00:00Z']) {
+    assert.equal(age(value), null);
+  }
+});
+
+test('inbox can advance conversations without reopening paused, closed or unavailable leads', () => {
+  const options = status => inboxStageOptions(status).map(stage => stage.key);
+  for (const status of ['new', 'contacted']) assert.deepEqual(options(status), ['replied', 'engaged', 'closed']);
+  assert.deepEqual(options('replied'), ['engaged', 'closed']);
+  assert.deepEqual(options('engaged'), ['closed']);
+  for (const status of ['paused', 'closed', 'wa_unavailable', 'wa_undelivered', 'unknown']) assert.deepEqual(options(status), []);
+});
+
+test('pending task links accept supported dates and ignore invalid or all-status filters', () => {
+  for (const due of ['overdue', 'today', 'upcoming', 'unscheduled']) {
+    const params = new URLSearchParams({ scope: 'mine', due, page: '3' });
+    assert.equal(pendingTaskDueFilter(params), due);
+    params.set('show', 'all');
+    assert.equal(pendingTaskDueFilter(params), undefined);
+  }
+  for (const query of ['', 'due=', 'due=invalid', 'due=all']) {
+    assert.equal(pendingTaskDueFilter(new URLSearchParams(query)), undefined);
+  }
+});
+
+test('pipeline counts recorded deal values once per loaded lead without adding currencies', () => {
+  const pages = [
+    { leads: [{ id: 1, dealValue: 0 }, { id: 2, dealValue: null }], total: 600 },
+    { leads: [{ id: 2, dealValue: 14.25 }, { id: 3, dealValue: 9200 }, { id: 4 }], total: 600 },
+  ];
+  const coverage = pipelineDealCoverage(loadedPipelineLeads(pages));
+  assert.equal(coverage.recorded, 3);
+  assert.equal(coverage.missing, 1);
+  assert.deepEqual(coverage.rows.map(row => row.amount), [0, 14.25, 9200, null]);
+  const invalid = [null, undefined, NaN, Infinity, -1, '0'].map(dealValue => ({ dealValue }));
+  assert.equal(pipelineDealCoverage(invalid).missing, invalid.length);
+  assert.deepEqual(pipelineDealCoverage([]), { rows: [], recorded: 0, missing: 0 });
 });

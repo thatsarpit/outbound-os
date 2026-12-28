@@ -48,8 +48,7 @@ messages; your CRM database and backups stay under your control.
 | Standalone self-hosted install | Open the address printed by the [Docker installer](https://outboundos.space/docs/install) and use the built-in account. Operators can also configure their own Clerk instance. |
 | Self-hosted install paired with Outbound OS hosted sign-in | Operator-managed pilot. The hosted dashboard handles sign-in and workspace selection while CRM records stay on the paired installation. Contact [setup support](https://outboundos.space/managed-hosting) to discuss a pilot. |
 
-The hosted dashboard is running v0.6.12. Published self-hosted versions are
-listed in [GitHub Releases](https://github.com/thatsarpit/outbound-os/releases).
+The source version is v0.6.13. See [VERSION](VERSION) and [published tags](https://github.com/thatsarpit/outbound-os/tags). Hosted builds can run ahead of tagged source.
 
 **Why it exists.** It was built to run a real export sales desk: enquiries
 from external marketplaces and the web at all hours, buyers in dozens of time zones, and
@@ -94,6 +93,9 @@ is open source, so any team can run their own.
 - **A focused phone workspace.** Add the web app to your Home Screen for
   Inbox, Tasks, Leads and More. iPhone notifications require a supported iOS
   version, Home Screen installation and permission on that device.
+- **Reschedule pending follow-ups.** In the dashboard, open Tasks → Edit.
+  Pick one hour from now, tomorrow at 9 AM or next Monday at 9 AM in the
+  workspace time zone. Check the date and choose **Save follow-up**.
 - **Reliable manual WhatsApp replies.** Failed and uncertain attempts stay
   visible. The composer checks the sending number’s 24-hour reply window;
   outside it, choose an approved template to re-engage.
@@ -101,6 +103,8 @@ is open source, so any team can run their own.
   hours and end on a reply, an opt-out, or a closed deal.
 - **Campaigns** to any slice of your leads (by tag, status, country, score),
   with approved WhatsApp templates for anyone outside the 24-hour window.
+  During WhatsApp audience review, open **Why leads were excluded** to filter by
+  reason and page through all excluded leads. Filtering only changes the view.
 - **A pipeline, not just messages.** Status, owner, score, notes, tasks,
   orders and shipment updates live on the same record as the conversation.
 - **Dashboard layouts for each account.** Reorder, resize and hide Overview

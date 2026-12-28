@@ -165,10 +165,12 @@ model Lead {
   poolId Int?
   pool   LeadPool? @relation(fields: [poolId], references: [id])
 
+  sequenceEnrollments SequenceEnrollment[]
   messages      Message[]
   browserChats  BrowserChat[]
   campaignLeads CampaignLead[]
   leadNotes     LeadNote[]
+  research      LeadResearch?
   leadTasks     LeadTask[]
   salesOrders   SalesOrder[]
   customer      Customer?
@@ -362,6 +364,7 @@ model Campaign {
   emailTemplateId Int? // FK to EmailTemplate for HTML rendering (email campaigns)
   senderAccountId Int? // Legacy: email for email/both, WhatsApp for whatsapp campaigns
   emailSenderAccountId Int?
+  emailRotation String? // manager-reviewed email assignments for a populated campaign
   whatsappSenderAccountId Int?
   /// Approved Meta template sent by this campaign.
   /// Set it and WhatsApp sends go out as that template rather than as free
@@ -688,7 +691,14 @@ model LeadTask {
   createdAt DateTime  @default(now())
 }
 
+model BrevoCredential {
+  senderId  Int          @id
+  sealedKey Bytes
+  sender    EmailAccount @relation(fields: [senderId], references: [id], onDelete: Cascade)
+}
+
 model EmailAccount {
+  brevoCredential BrevoCredential?
   /// Reserved for a future multi-workspace mode; always null today.
   tenantId Int?
   id       Int    @id @default(autoincrement())
@@ -1523,4 +1533,56 @@ model MessageReaction {
   emoji String
   eventAt DateTime
   @@unique([channel, accountId, targetId, actorKey])
+}
+
+model LeadResearch {
+  leadId            Int      @id
+  lead              Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  version           Int      @default(1)
+  researchNotes     String?
+  decisionMaker     String?
+  decisionMakerRole String?
+  website           String?
+  instagram         String?
+  linkedIn          String?
+  googleRating      Float?
+  googleReviewCount Int?
+  angle             String?
+  competitor        String?
+  competitorGap     String?
+  updatedAt         DateTime @updatedAt
+}
+
+// Manual review and separately approved automated delivery share a versioned draft.
+model SequenceDraft {
+  enrollments SequenceEnrollment[]
+  id        Int      @id @default(autoincrement())
+  name      String
+  steps     String   // JSON array of validated steps
+  version   Int      @default(1)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// Keep only references and a snapshot fingerprint. Never copy contact details or message text.
+model SequenceEnrollment {
+  id           Int           @id @default(autoincrement())
+  draftId      Int
+  draft        SequenceDraft @relation(fields: [draftId], references: [id], onDelete: Cascade)
+  draftVersion Int
+  deliveryConfig String? // null for every manual review, including legacy rows
+  leadId       Int
+  lead         Lead          @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  fingerprint  String
+  stepIndex    Int           @default(0)
+  status       String        @default("active")
+  reason       String?
+  dueAt        DateTime
+  version      Int           @default(1)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  @@unique([draftId, draftVersion, leadId])
+  @@index([status, dueAt])
+  @@index([leadId])
 }

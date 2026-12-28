@@ -1,3 +1,9 @@
+import { senderPaused, senderOrder } from './senderCenter.js';
+import { revenueEnabled } from '../utils/revenueTools.js';
+import { oneClickHeaders } from '../utils/oneClick.js';
+import { loadWarmup, warmupCapacity } from './emailWarmup.js';
+import { encrypt, decrypt } from '../utils/mailPassword.js';
+import { openBrevo, sealBrevo } from '../utils/brevoCredential.js';
 import { isOutreachPaused, OUTREACH_PAUSED } from './outreachPause.js';
 import { recordQueueScan } from './queueHealth.js';
 import { createTransport } from 'nodemailer';
@@ -40,7 +46,7 @@ try {
  * Manages SMTP outbound email + IMAP inbound reply detection.
  * Supports multiple email accounts with AES-256-GCM credential encryption.
  *
- * Provider presets: Gmail, Outlook, Zoho, Custom
+ * Provider presets: Gmail, Outlook, Zoho, Resend, Amazon SES and Brevo
  */
 
 // ── Provider Presets ──
@@ -56,6 +62,10 @@ const PROVIDER_PRESETS = {
   zoho: {
     smtpHost: 'smtp.zoho.com', smtpPort: 587, smtpSecure: false,
     imapHost: 'imap.zoho.com', imapPort: 993, imapSecure: true,
+  },
+  ses: {
+    smtpHost: 'email-smtp.us-east-1.amazonaws.com', smtpPort: 465, smtpSecure: true,
+    imapHost: '', imapPort: 993, imapSecure: true,
   },
   resend: {
     smtpHost: 'smtp.resend.com', smtpPort: 465, smtpSecure: true,
@@ -102,36 +112,6 @@ async function emitDashboardEvent(type, data = {}) {
   }
 }
 
-// ── AES-256-GCM Encryption ──
-
-function _getEncryptionKey() {
-  const raw = process.env.LEAD_SYNC_ENCRYPTION_KEY || process.env.JWT_SECRET || '';
-  if (raw.length < 16) throw new Error('Encryption key too short — set LEAD_SYNC_ENCRYPTION_KEY (32+ chars)');
-  return crypto.createHash('sha256').update(raw).digest();
-}
-
-function encrypt(plaintext) {
-  if (!plaintext) return '';
-  const key = _getEncryptionKey();
-  const iv = crypto.randomBytes(12);
-  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
-  const encrypted = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
-  const tag = cipher.getAuthTag();
-  return `enc:v1:${iv.toString('base64url')}.${tag.toString('base64url')}.${encrypted.toString('base64url')}`;
-}
-
-function decrypt(ciphertext) {
-  if (!ciphertext) return '';
-  if (!ciphertext.startsWith('enc:v1:')) return ciphertext; // plaintext passthrough
-  const parts = ciphertext.slice('enc:v1:'.length).split('.');
-  if (parts.length !== 3) throw new Error('Malformed encrypted value');
-  const [ivB64, tagB64, dataB64] = parts;
-  const key = _getEncryptionKey();
-  const decipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(ivB64, 'base64url'));
-  decipher.setAuthTag(Buffer.from(tagB64, 'base64url'));
-  return Buffer.concat([decipher.update(Buffer.from(dataB64, 'base64url')), decipher.final()]).toString('utf8');
-}
-
 class EmailService {
   constructor() {
     this._transportCache = new Map(); // accountId → nodemailer transport
@@ -151,24 +131,38 @@ class EmailService {
     }
   }
 
-  async _reserveSendCapacity(accountId, { excludeMessageId = null } = {}) {
+  async _reserveSendCapacity(accountId, { excludeMessageId = null, automated = false } = {}) {
     return this._withCapacityLock(async () => {
       let account = await prisma.emailAccount.findUnique({ where: { id: accountId } });
       if (!account?.enabled) return { ok: false, error: 'Email account is disabled' };
       account = await this._resetAccountCounterIfNeeded(account);
+      let limit = account.dailyLimit;
+      if (automated) {
+        try {
+          if (await senderPaused(prisma, 'email', account.id)) return { ok: false, reason: 'sender_paused', error: 'Sender automation is paused.' };
+          const capacity = await warmupCapacity(prisma, account);
+          if (capacity.reason) return { ok: false, reason: 'email_warmup_hold', error: capacity.reason };
+          limit = capacity.limit;
+        } catch {
+          return { ok: false, reason: 'email_warmup_hold', error: 'Could not verify sender warmup.' };
+        }
+      }
       if (account.sentToday >= account.dailyLimit) {
         return { ok: false, error: 'Daily email limit reached' };
       }
-      if (!(await this._checkHourlyCapacity(account, { excludeMessageId }))) {
+      if (!(await this._checkHourlyCapacity(account, { excludeMessageId, automated }))) {
         return { ok: false, error: 'Hourly email limit reached' };
       }
       if (account.provider === 'brevo' && !(await this._checkBrevoSharedCapacity(account))) {
         return { ok: false, error: 'Brevo shared daily limit reached' };
       }
       const claimed = await prisma.emailAccount.updateMany({
-        where: { id: account.id, enabled: true, sentToday: { lt: account.dailyLimit } },
+        where: { id: account.id, enabled: true, sentToday: { lt: limit } },
         data: { sentToday: { increment: 1 } },
       });
+      if (claimed.count !== 1 && limit < account.dailyLimit) {
+        return { ok: false, reason: 'email_warmup_hold', error: 'Warmup capacity changed.' };
+      }
       if (claimed.count !== 1) return { ok: false, error: 'Daily email limit reached' };
       return { ok: true, account: { ...account, sentToday: account.sentToday + 1 } };
     });
@@ -192,6 +186,8 @@ class EmailService {
     imapHost, imapPort, imapSecure, imapUser, imapPass, senderName, signature, dailyLimit, hourlyLimit,
     whatsappAccountId }) {
 
+    const secondary = Boolean(process.env.OUTBOUNDOS_WORKSPACE_ID);
+    if (secondary && provider === 'brevo') throw new Error('Use verified Brevo sender discovery');
     const preset = PROVIDER_PRESETS[provider] || {};
     const waId = whatsappAccountId != null && Number.isFinite(Number(whatsappAccountId)) && Number(whatsappAccountId) > 0
       ? Number(whatsappAccountId)
@@ -205,16 +201,16 @@ class EmailService {
         smtpHost: smtpHost || preset.smtpHost || '',
         smtpPort: provider === 'brevo' ? preset.smtpPort : Number(smtpPort || preset.smtpPort || 587),
         smtpSecure: smtpSecure ?? preset.smtpSecure ?? false,
-        smtpUser: smtpUser || email,
+        smtpUser: smtpUser || (provider === 'resend' ? 'resend' : email),
         smtpPass: encrypt(smtpPass),
         imapHost: imapHost || preset.imapHost || '',
         imapPort: Number(imapPort || preset.imapPort || 993),
         imapSecure: imapSecure ?? preset.imapSecure ?? true,
         imapUser: imapUser || smtpUser || email,
-        imapPass: encrypt(imapPass || smtpPass),
+        imapPass: encrypt(imapPass || (['resend', 'ses'].includes(provider) ? '' : smtpPass)),
         senderName: senderName || '',
         signature: signature || '',
-        dailyLimit: dailyLimit || 200,
+        dailyLimit: dailyLimit || (secondary ? 25 : 200),
         hourlyLimit: hourlyLimit || 30,
         whatsappAccountId: waId,
         status: 'pending',
@@ -249,6 +245,11 @@ class EmailService {
    */
   async updateAccount(id, updates) {
     const data = {};
+    if (process.env.OUTBOUNDOS_WORKSPACE_ID && (updates.provider !== undefined || updates.smtpPass)) {
+      const current = await prisma.emailAccount.findUnique({ where: { id } });
+      if (current?.provider === 'brevo' && updates.smtpPass) throw new Error('Use Brevo setup to change credentials');
+      if (updates.provider !== undefined && current?.provider !== updates.provider) throw new Error('Connect a new sender to change providers');
+    }
     const allowed = ['name', 'email', 'provider', 'smtpHost', 'smtpPort', 'smtpSecure', 'smtpUser',
       'imapHost', 'imapPort', 'imapSecure', 'imapUser', 'senderName', 'signature',
       'dailyLimit', 'hourlyLimit', 'enabled', 'whatsappAccountId'];
@@ -358,8 +359,8 @@ class EmailService {
    */
   _sanitizeAccount(account) {
     if (!account) return null;
-    const { smtpPass, imapPass, ...safe } = account;
-    return { ...safe, ...emailReceivingStatus(account), hasSmtpPass: !!smtpPass, hasImapPass: !!imapPass };
+    const { smtpPass, imapPass, brevoCredential, ...safe } = account;
+    return { ...safe, ...emailReceivingStatus(account), hasSmtpPass: !!smtpPass || account.provider === 'brevo', hasImapPass: !!imapPass };
   }
 
   // ── SMTP Transport ──
@@ -389,8 +390,14 @@ class EmailService {
     return transport;
   }
 
+  async _brevoKey(account, db = prisma) {
+    if (account.smtpPass) return decrypt(account.smtpPass);
+    const record = await db.brevoCredential.findUnique({ where: { senderId: account.id } });
+    return openBrevo(account.id, record?.sealedKey);
+  }
+
   async _brevoRequest(account, path, { method = 'GET', body } = {}) {
-    const apiKey = decrypt(account.smtpPass);
+    const apiKey = await this._brevoKey(account);
     if (!apiKey) throw new Error('Brevo API key is missing');
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 20000);
@@ -431,6 +438,14 @@ class EmailService {
     if (!account) throw new Error('Brevo email account not found');
     if (account.provider !== 'brevo') throw new Error('Selected email account is not a Brevo sender');
     if (!account.enabled) throw new Error('Brevo email account is disabled');
+    // Marketing batches bypass per-message reservations. Block their writes
+    // while this sender has a ramp, including a previously prepared sendNow.
+    if (options.method === 'POST' && await senderPaused(prisma, 'email', account.id)) {
+      throw new Error('Sender automation is paused.');
+    }
+    if (options.method === 'POST' && await loadWarmup(prisma, account.id)) {
+      throw new Error('Brevo marketing batches are unavailable during sender warmup.');
+    }
     return this._brevoRequest(account, path, options);
   }
 
@@ -442,57 +457,63 @@ class EmailService {
     });
   }
 
-  async _checkHourlyCapacity(account, { excludeMessageId = null } = {}) {
+  async _checkHourlyCapacity(account, { excludeMessageId = null, automated = false } = {}) {
     const used = await prisma.message.count({
       where: {
         ...(excludeMessageId ? { id: { not: Number(excludeMessageId) } } : {}),
         channel: 'email', direction: 'outbound', emailAccountId: account.id,
         status: { in: ['sending', 'sent', 'delivered', 'read'] },
-        sentAt: { gte: new Date(Date.now() - 60 * 60 * 1000) },
+        OR: [
+          { sentAt: { gte: new Date(Date.now() - 60 * 60 * 1000) } },
+          ...(automated && revenueEnabled() ? [{ status: 'sending' }] : []),
+        ],
       },
     });
     return used < account.hourlyLimit;
   }
 
-  async _rememberBrevoIdentity(account) {
-    const profile = await this._brevoRequest(account, '/account');
+  async _rememberBrevoIdentity(account, verifiedProfile, db = prisma) {
+    const profile = verifiedProfile ?? await this._brevoRequest(account, '/account');
     const email = String(profile?.email || '').trim().toLowerCase();
     if (!email) throw new Error('Brevo account identity is unavailable');
     // API keys can rotate or differ between senders in the same Brevo account.
     // Bind the verified account identity to the credential that was tested.
     const value = JSON.stringify({
       identity: crypto.createHash('sha256').update(email).digest('hex'),
-      credential: crypto.createHash('sha256').update(decrypt(account.smtpPass)).digest('hex'),
+      credential: crypto.createHash('sha256').update(await this._brevoKey(account, db)).digest('hex'),
     });
     const key = `email.brevo.identity.${account.id}`;
-    await prisma.systemConfig.upsert({ where: { key }, update: { value }, create: { key, value } });
+    await db.systemConfig.upsert({ where: { key }, update: { value }, create: { key, value } });
   }
 
-  async getBrevoAccountGroups(accountIds) {
-    const accounts = await prisma.emailAccount.findMany({
+  async getBrevoAccountGroups(accountIds, db = prisma) {
+    const accounts = await db.emailAccount.findMany({
       where: { provider: 'brevo', id: { in: accountIds.map(Number) } },
     });
-    const rows = await prisma.systemConfig.findMany({
+    const rows = await db.systemConfig.findMany({
       where: { key: { in: accounts.map(account => `email.brevo.identity.${account.id}`) } },
     });
     const config = new Map(rows.map(row => [row.key, row.value]));
+    const ids = accounts.filter(a => !a.smtpPass).map(a => a.id);
+    const keys = ids.length ? await db.brevoCredential.findMany({ where: { senderId: { in: ids } } }) : [];
+    const sealed = new Map(keys.map(row => [row.senderId, row.sealedKey]));
     return new Map(accounts.map(account => {
       let identity = null;
       try {
         const saved = JSON.parse(config.get(`email.brevo.identity.${account.id}`));
-        const credential = crypto.createHash('sha256').update(decrypt(account.smtpPass)).digest('hex');
+        const credential = crypto.createHash('sha256').update(account.smtpPass ? decrypt(account.smtpPass) : openBrevo(account.id, sealed.get(account.id))).digest('hex');
         if (saved.credential === credential && /^[a-f0-9]{64}$/.test(saved.identity)) identity = saved.identity;
       } catch { /* Unverified or changed credentials share the conservative fallback. */ }
       return [account.id, identity];
     }));
   }
 
-  async getBrevoDailyCapacity({ readOnly = false } = {}) {
-    const accounts = await prisma.emailAccount.findMany({ where: { provider: 'brevo' } });
+  async getBrevoDailyCapacity({ readOnly = false, db = prisma } = {}) {
+    const accounts = await db.emailAccount.findMany({ where: { provider: 'brevo' } });
     const reset = readOnly
       ? accounts.map(account => isSameZonedDay(account.lastResetAt || new Date(0)) ? account : { ...account, sentToday: 0 })
       : await Promise.all(accounts.map(account => this._resetAccountCounterIfNeeded(account)));
-    const groups = await this.getBrevoAccountGroups(accounts.map(account => account.id));
+    const groups = await this.getBrevoAccountGroups(accounts.map(account => account.id), db);
     return new Map(reset.map(account => {
       const group = groups.get(account.id);
       const used = reset.filter(other => !group || !groups.get(other.id) || groups.get(other.id) === group)
@@ -503,6 +524,27 @@ class EmailService {
 
   async _checkBrevoSharedCapacity(account) {
     return ((await this.getBrevoDailyCapacity()).get(account.id)?.remaining || 0) > 0;
+  }
+
+  async importBrevo(rows, key, actor) {
+    const profile = await this._brevoRequest({ smtpPass: key }, '/account');
+    if (!profile?.email) throw new Error('Missing account identity');
+    await prisma.$transaction(async tx => {
+      const existing = await tx.emailAccount.findMany({ select: { email: true } });
+      const used = new Set(existing.map(row => row.email.toLowerCase()));
+      for (const { email, name, dailyLimit } of rows) {
+        if (used.has(email)) throw new Error('Sender already exists');
+        const account = await tx.emailAccount.create({ data: {
+          name: name || email, email, senderName: name, provider: 'brevo',
+          smtpUser: email, smtpPass: '', ...PROVIDER_PRESETS.brevo,
+          dailyLimit, hourlyLimit: Math.min(30, dailyLimit), status: 'verified',
+        } });
+        await tx.brevoCredential.create({ data: { senderId: account.id, sealedKey: sealBrevo(account.id, key) } });
+        await this._rememberBrevoIdentity(account, profile, tx);
+        await tx.activityLog.create({ data: { type: 'account', message: 'Brevo sender connected',
+          meta: JSON.stringify({ actor, senderId: account.id }) } });
+      }
+    });
   }
 
   async testBrevoConfig(email, apiKey) {
@@ -554,7 +596,7 @@ class EmailService {
    * @param {object} options - { leadId, accountId, subject, body, htmlBody, inReplyTo, existingMessageId }
    * @returns {{ success: boolean, messageId?: string, error?: string }}
    */
-  async sendEmail({ leadId, accountId, subject, body, htmlBody, inReplyTo, existingMessageId, attachments, cc, bcc, scheduledQueue = false, automated = false }) {
+  async sendEmail({ leadId, accountId, subject, body, htmlBody, inReplyTo, existingMessageId, attachments, cc, bcc, scheduledQueue = false, automated = false, beforeSubmit }) {
     const lead = await prisma.lead.findUnique({ where: { id: leadId } });
     if (!lead) throw new Error('Lead not found');
     if (!lead.email) throw new Error('Lead has no email address');
@@ -569,8 +611,8 @@ class EmailService {
     }
     await emailVerification.assertRecipients(recipients);
 
-    const capacity = await this._reserveSendCapacity(account.id, { excludeMessageId: existingMessageId });
-    if (!capacity.ok) return { success: false, error: capacity.error };
+    const capacity = await this._reserveSendCapacity(account.id, { excludeMessageId: existingMessageId, automated });
+    if (!capacity.ok) return { success: false, error: capacity.error, ...(capacity.reason && { reason: capacity.reason }) };
     account = capacity.account;
 
     const fromName = account.senderName || account.name || account.email;
@@ -596,7 +638,7 @@ class EmailService {
       text: body,
       html: fullHtml,
       headers: {
-        'List-Unsubscribe': listUnsubscribeHeader(account.email, lead.email),
+        ...oneClickHeaders(lead, listUnsubscribeHeader(account.email, lead.email)),
       },
     };
 
@@ -682,6 +724,23 @@ class EmailService {
       }
     }
 
+    if (automated && revenueEnabled()) {
+      let held = true;
+      try { held = await senderPaused(prisma, 'email', account.id); }
+      finally { if (held) await this._releaseSendCapacity(account.id).catch(() => {}); }
+      if (held) return { success: false, reason: 'sender_paused' };
+    }
+
+    // A sequence may have stopped while DNS and capacity checks were running.
+    if (beforeSubmit) {
+      let approved = false;
+      try { approved = await beforeSubmit(account, lead); }
+      finally {
+        if (!approved) await this._releaseSendCapacity(account.id).catch(() => {});
+      }
+      if (!approved) return { skipped: true, reason: 'dispatch_cancelled' };
+    }
+
     let messageId;
     try {
       if (account.provider === 'brevo') {
@@ -689,7 +748,7 @@ class EmailService {
         const headers = {
           'X-Mailin-custom': `lead_id:${lead.id}|outboundos_message_id:${existingMessageId || ''}`,
           'Idempotency-Key': stableBrevoIdempotencyKey(`outboundos:email:${existingMessageId || `${lead.id}:${normalizedSubject}`}`),
-          'List-Unsubscribe': listUnsubscribeHeader(account.email, lead.email),
+          ...oneClickHeaders(lead, listUnsubscribeHeader(account.email, lead.email)),
           ...(inReplyTo ? { 'In-Reply-To': inReplyTo, References: inReplyTo } : {}),
         };
         const result = await this._brevoRequest(account, '/smtp/email', {
@@ -780,8 +839,8 @@ class EmailService {
           where: { id: account.id },
           data: { lastError: null },
         }),
-        prisma.lead.update({
-          where: { id: lead.id },
+        prisma.lead.updateMany({
+          where: { id: lead.id, ...(beforeSubmit && { emailStatus: lead.emailStatus, emailOptOut: false, email: lead.email }) },
           data: {
             lastEmailAt: acceptedAt,
             emailStatus: 'sent',
@@ -882,6 +941,7 @@ class EmailService {
       }
     } catch (error) {
       await this._releaseSendCapacity(account.id).catch(() => {});
+      if (tag === 'workspace-test') throw new Error('Provider could not confirm the test');
       await prisma.emailAccount.update({
         where: { id: account.id },
         data: { lastError: error.message, status: 'error' },
@@ -902,6 +962,7 @@ class EmailService {
       logger.error(`📨 Provider accepted system email ${messageId}, but its counter needs repair: ${persistenceError.message}`);
     }
 
+    if (tag === 'workspace-test') return { success: true, accountId: account.id };
     activityLog.add(EVENT_TYPES.EMAIL_SENT, `System email sent to ${to}`, {
       channel: 'email',
       emailAccountId: account.id,
@@ -916,11 +977,14 @@ class EmailService {
   // ── IMAP Reply Polling ──
 
   _createImapClient(account) {
+    if (['resend', 'ses'].includes(account.provider) && !account.imapPass) {
+      throw new Error('Connect a separate reply mailbox for this sender.');
+    }
     const client = new ImapFlow({
       host: account.imapHost,
       port: account.imapPort,
       secure: account.imapSecure,
-      auth: { user: account.imapUser || account.smtpUser, pass: decrypt(account.imapPass || account.smtpPass) },
+      auth: { user: account.imapUser || account.smtpUser, pass: decrypt(account.imapPass || (process.env.OUTBOUNDOS_WORKSPACE_ID && account.provider === 'brevo' ? '' : account.smtpPass)) },
       logger: false,
       connectionTimeout: 15_000,
       socketTimeout: 60_000,
@@ -1395,6 +1459,13 @@ class EmailService {
           bcc: msg.emailBcc || undefined,
         });
 
+        if (['email_warmup_hold', 'sender_paused'].includes(result.reason)) {
+          await prisma.message.updateMany({
+            where: { id: msg.id, status: 'sending' },
+            data: { status: 'queued', scheduledAt: new Date(Date.now() + 15 * 60_000), providerStatusReason: result.reason },
+          });
+          continue;
+        }
         if (result.reason === OUTREACH_PAUSED) {
           await prisma.message.updateMany({
             where: { id: msg.id, status: 'sending' },
@@ -1542,6 +1613,22 @@ class EmailService {
       orderBy: { sentToday: 'asc' }, // least-used first
     });
 
+    if (revenueEnabled()) {
+      const order = await senderOrder(prisma, 'email');
+      const now = new Date();
+      const used = account => isSameZonedDay(account.lastResetAt, now) ? account.sentToday : 0;
+      const rank = account => order.includes(account.id) ? order.indexOf(account.id) : order.length;
+      accounts.sort((a, b) => used(a) - used(b) || rank(a) - rank(b) || a.id - b.id);
+      const shared = accounts.some(a => a.provider === 'brevo') ? await this.getBrevoDailyCapacity({ readOnly: true }) : null;
+      for (const account of accounts) {
+        if (await senderPaused(prisma, 'email', account.id)) continue;
+        const capacity = await warmupCapacity(prisma, account, now);
+        if (capacity.reason || used(account) >= capacity.limit || !await this._checkHourlyCapacity(account)) continue;
+        if (account.provider === 'brevo' && !shared?.get(account.id)?.remaining) continue;
+        return account.id;
+      }
+      return null;
+    }
     for (const acct of accounts) {
       if (acct.sentToday < acct.dailyLimit) return acct.id;
     }

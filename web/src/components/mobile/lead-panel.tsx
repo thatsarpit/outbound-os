@@ -1,3 +1,5 @@
+import { LeadResearch } from '@/components/leads/lead-research'
+import { ScoreDetails } from '@/components/leads/score-details'
 import { LeadCallLink } from '@/components/leads/lead-call-link'
 import { leadPhoneHref } from '../../../../shared/leadPhone.js'
 import { useState } from 'react'
@@ -12,6 +14,7 @@ import { useWorkspaceTimezone } from '@/hooks/use-workspace-timezone'
 import { useAuthStore } from '@/stores/auth-store'
 import { useOnlineStatus } from '@/hooks/use-online-status'
 import { toast } from '@/stores/toast-store'
+import { LeadPipeline } from '@/components/inbox/lead-pipeline'
 import { LeadAssignment } from '@/components/inbox/lead-assignment'
 import { MobileError, mobileButton, mobileInput, mobileDueDate } from './mobile-shared'
 
@@ -31,6 +34,7 @@ export function MobileLeadPanel({
     pending: timezonePending,
     retry: retryTimezone,
   } = useWorkspaceTimezone()
+  const canReviewScore = online && (user?.role === 'admin' || user?.role === 'manager')
   const canEdit = user?.role !== 'viewer' && online
   const [dealValue, setDealValue] = useState('')
   const [showDeal, setShowDeal] = useState(false)
@@ -122,10 +126,7 @@ export function MobileLeadPanel({
         {(data.company || data.country) && <p className="mt-1 text-sm text-text-secondary">
           {[data.company, data.country].filter(Boolean).join(' · ')}
         </p>}
-        <p className="mt-2 text-xs capitalize text-text-muted">
-          {data.status.replace(/_/g, ' ')}
-          {data.leadTier ? ` · ${data.leadTier.toLowerCase()}` : ''}
-        </p>
+        {data.leadTier && <p className="mt-2 text-xs capitalize text-text-muted">{data.leadTier.toLowerCase()}</p>}
         {data.websiteLeadLabel && <p className="mt-2 text-xs font-medium text-accent">
           {data.websiteLeadLabel}{data.websiteSourceName && ` · ${data.websiteSourceName}`}
         </p>}
@@ -153,7 +154,15 @@ export function MobileLeadPanel({
           )}
         </div>
       </section>
+      {canReviewScore && <LeadResearch key={leadId} id={leadId} />}
+      {canReviewScore && (
+        <div className="rounded-xl border border-border bg-surface [&>section]:border-b-0 [&>section>button]:min-h-11">
+          <p className="px-4 pt-4 text-sm font-semibold sm:px-6">Saved score {data.score ?? '—'}</p>
+          <ScoreDetails key={leadId} id={leadId} />
+        </div>
+      )}
       <section className="rounded-xl border border-border bg-surface p-4">
+        <div className="mb-4 border-b border-border pb-4"><LeadPipeline key={leadId} lead={data} /></div>
         <LeadAssignment
           leadId={leadId}
           member={data.assignedMember}

@@ -51,6 +51,12 @@ describe('workspace time zone helpers', () => {
     );
   });
 
+  test('moves midnight forward when a daylight-saving change skips it', () => {
+    const midnight = zonedTimeToUtc(2026, 8, 6, 0, 0, 'America/Santiago');
+    assert.equal(midnight.toISOString(), '2026-09-06T04:00:00.000Z');
+    assert.equal(zonedDateKey(midnight, 'America/Santiago'), '2026-09-06');
+  });
+
   test('compares days in the zone, not in UTC', () => {
     const a = new Date('2026-09-20T18:29:59.000Z');
     const b = new Date('2026-09-20T18:30:01.000Z');

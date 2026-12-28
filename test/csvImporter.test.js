@@ -22,6 +22,23 @@ test('blank records do not become unintended leads and blank fields retain colum
   assert.equal(rows[1].email, 'grace@example.test');
 });
 
+test('CSV preview prefers exact header aliases over partial matches', async () => {
+  const previewer = new CSVImporter({ db: { lead: { findMany: async () => [] } } });
+  const text = [
+    'Company Name,Contact Name,Mobile Number,Alternate Email,Email ID,Work Notes',
+    'Example Firm,Ada Buyer,15557770001,other@example.test,ada@example.test,Call next week',
+  ].join('\n');
+  const result = await previewer.importCSV(text, 'fixture.csv', { preview: true });
+  assert.equal(result.success, true);
+  assert.deepEqual(result.columnMapping, {
+    name: 'contact name',
+    company: 'company name',
+    mobile: 'mobile number',
+    email: 'email id',
+    notes: 'work notes',
+  });
+});
+
 test('malformed CSV is rejected before an import batch or any lead is written', async () => {
   const noWrites = new CSVImporter({ db: new Proxy({}, { get() { throw new Error('Database must not be touched'); } }) });
   for (const [text, pattern] of [

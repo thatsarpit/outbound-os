@@ -61,6 +61,7 @@ import productRoutes from './routes/products.js';
 import telegramRoutes from './routes/telegram.js';
 import emailInboxRoutes from './routes/emailInbox.js';
 import emailIngressRoutes from './routes/emailIngress.js';
+import emailOptOut from './routes/emailOptOut.js';
 import emailReceiptRoutes from './routes/emailReceipts.js';
 import emailVerificationRoutes from './routes/emailVerification.js';
 import notificationRoutes from './routes/notifications.js';
@@ -555,6 +556,7 @@ app.use('/api/config/env', bulkLimiter);
 
 // Public website intake has its own opt-in origin and rate-limit boundary.
 app.use('/api/public/request-access', websiteEnquiries);
+app.use('/api/public/email-opt-out', emailOptOut);
 app.use('/api/webhooks/connector', connectorIntake);
 app.use('/api/webhooks/whatsapp-handoff', websiteWhatsAppHandoff);
 app.use('/api/webhooks/indiamart', indiamartIntake);
@@ -1785,6 +1787,10 @@ app.patch('/api/leads/:id', requireRole('agent'), async (req, res) => {
     const id = parseInt(req.params.id);
     const { prev, lead } = await prisma.$transaction(async tx => {
       const prev = await tx.lead.findUnique({ where: { id }, select: { status: true, tags: true } });
+      if (prev && ((req.body.expectedStatus !== undefined && req.body.expectedStatus !== prev.status) ||
+          (req.body.expectedTags !== undefined && req.body.expectedTags !== prev.tags))) {
+        throw Object.assign(new Error('This lead changed. Review the latest stage and tags before saving.'), { statusCode: 409 });
+      }
       if (updates.tags !== undefined && prev) {
         const protectedTags = value => tokenizeLeadTags(value).filter(protectsWhatsAppConsent).sort().join(',');
         if (protectedTags(updates.tags) !== protectedTags(prev.tags)) {
@@ -2104,7 +2110,7 @@ app.post('/api/leads/:id/ai-outreach/draft', requireRole('agent'), async (req, r
       accountPhone: account?.phone || '',
     });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    res.status(error.code === 'SENDER_REQUIRED' ? 409 : 500).json({ error: error.message });
   }
 });
 
@@ -2440,7 +2446,7 @@ app.patch('/api/campaigns/:id', requireRole('manager'), async (req, res) => {
     const updated = await prisma.$transaction(async tx => {
       const result = await tx.campaign.updateMany({
         where: { id, status: 'draft', updatedAt: campaign.updatedAt },
-        data: { ...updates, ...(resetAudience ? { totalLeads: 0 } : {}) },
+        data: { ...updates, ...(resetAudience ? { totalLeads: 0, emailRotation: null } : {}) },
       });
       if (!result.count) return null;
       if (resetAudience) await tx.campaignLead.deleteMany({ where: { campaignId: id } });
@@ -2970,7 +2976,7 @@ app.get('/api/onboarding/status', requireRole('manager'), async (_req, res) => {
       imessage: imessageAccounts > 0,
     };
     const steps = {
-      profile: Boolean(profile.BUSINESS_NAME),
+      profile: Boolean(profile.BUSINESS_NAME.trim() && profile.AI_PERSONA_NAME.trim()),
       channel: Object.values(channels).some(Boolean),
       leadSource: leadSources > 0 || leads > 0,
       team: users > 1,
