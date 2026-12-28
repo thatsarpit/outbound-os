@@ -265,7 +265,8 @@ test('WhatsApp callbacks preserve provider bytes and isolate both provider route
     child.use(express.raw({ type: 'application/json' }));
     child.get('/webhook/meta', (req, res) => {
       if (req.query['hub.verify_token'] !== id) return res.sendStatus(403);
-      res.send(req.query['hub.challenge']);
+      if (req.query['hub.challenge'] !== '12345') return res.sendStatus(400);
+      res.type('text/plain').send('12345');
     });
     child.post(['/webhook/meta', '/webhook/ycloud/2'], (req, res) => {
       if (req.get('authorization') || req.get('cookie')) return res.sendStatus(400);

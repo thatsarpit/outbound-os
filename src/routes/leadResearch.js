@@ -36,14 +36,18 @@ research.get('/', async (req, res) => {
 
 research.patch('/', async (req, res) => {
   const leadId = Number(req.params.id);
-  const { version, ...changes } = req.body ?? {};
-  if (!Number.isSafeInteger(version) || version < 0 || version >= 2147483647 || !Object.keys(changes).length)
+  const { version, ...input } = req.body ?? {};
+  if (!Number.isSafeInteger(version) || version < 0 || version >= 2147483647 || !Object.keys(input).length)
     return res.status(400).json({ error: 'Research fields and current version required' });
-  for (const [key, value] of Object.entries(changes)) {
-    if (!Object.hasOwn(limits, key) && !['googleRating', 'googleReviewCount'].includes(key))
-      return res.status(400).json({ error: 'Unknown research field' });
+  const fields = [...Object.keys(limits), 'googleRating', 'googleReviewCount'];
+  if (Object.keys(input).some(key => !fields.includes(key)))
+    return res.status(400).json({ error: 'Unknown research field' });
+  const changes = {};
+  for (const key of fields) {
+    if (!Object.hasOwn(input, key)) continue;
+    const value = input[key];
     if (!validField(key, value)) return res.status(400).json({ error: 'Invalid research field', field: key });
-    if (typeof value === 'string') changes[key] = value.trim() || null;
+    changes[key] = typeof value === 'string' ? value.trim() || null : value;
   }
   try {
     const result = version === 0
