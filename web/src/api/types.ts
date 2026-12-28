@@ -24,6 +24,7 @@ export interface AssignedWorkspaceMember {
 }
 
 export interface Lead {
+  emailVerification?: { status: string; reasonText: string; score: number } | null
   websiteLeadLabel?: string | null
   websiteSourceName?: string | null
   customer?: {

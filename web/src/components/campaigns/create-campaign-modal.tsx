@@ -527,9 +527,15 @@ function CampaignForm({ onClose, onCreated, draft, channels }: CampaignModalProp
                     </details>
                   )}
                   {preview.emailVerificationRequired && (
-                    <p className="text-[12px] text-text-muted">
-                      Email audiences include only addresses with current checks. Verify recipients in Email integrations.
-                    </p>
+                    <div className="space-y-1 text-xs text-text-secondary">
+                      <p>Check recipients in Email integrations. Addresses on hold are excluded from email.</p>
+                      {preview.verification && <>
+                        <p className="capitalize">{Object.entries(preview.verification.counts).map(([label, count]) =>
+                          count + ' ' + label.replace(/_/g, ' ')).join(' · ')}</p>
+                        {preview.verification.warning && <p className="text-warning">{preview.verification.warning}</p>}
+                        {preview.verification.unknownPolicy === 'send' && <p>Workspace settings allow unconfirmed mailboxes on working domains.</p>}
+                      </>}
+                    </div>
                   )}
                   {previewSample.length > 0 && <ul aria-label="Sample eligible recipients" className="divide-y divide-border-subtle rounded-md border border-border bg-surface">
                     {previewSample.slice(0, 5).map((lead) => (

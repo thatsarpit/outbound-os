@@ -1,5 +1,7 @@
 import { useOutreachChannels } from '@/hooks/use-outreach-channels'
-import { useDeferredValue, useEffect } from 'react'
+import { useDeferredValue, useEffect, useState } from 'react'
+import { EmailCheckBadge, useLeadEmailCheck } from '@/components/leads/lead-email-check'
+import { verdictLabels, type EmailVerdict } from '@/lib/lead-verification'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, ChevronRight, Search, Users } from 'lucide-react'
@@ -27,22 +29,31 @@ export default function MobileLeadsPage() {
   const canManageCampaigns = user?.role === 'admin' || user?.role === 'manager'
   const [params, setParams] = useSearchParams()
   const { isEnabled } = useOutreachChannels()
+  const showEmail = isEnabled('email')
+  const canCheck = showEmail && user?.role === 'admin' && dashboardScope !== 'demo'
+  const checks = useLeadEmailCheck(dashboardScope, canCheck)
+  const verdict = params.get('emailVerdict')
+  const emailVerdict = showEmail && verdict && Object.prototype.hasOwnProperty.call(verdictLabels, verdict)
+    ? verdict as EmailVerdict : undefined
   const requested = params.get('status') || ''
   const status = requested.startsWith('wa_') && !isEnabled('whatsapp') ? '' : requested
   const search = params.get('search') || ''
   const page = mobileLeadId(params.get('page')) ?? 1
   const deferred = useDeferredValue(search.trim())
   const selected = mobileLeadId(params.get('leadId'))
+  const listKey = JSON.stringify([dashboardScope, search, page, status, emailVerdict, canCheck])
+  const [checked, setChecked] = useState<{ listKey: string; ids: number[] }>({ listKey, ids: [] })
+  if (checked.listKey !== listKey) setChecked({ listKey, ids: [] })
   const { rememberScroll, returnToList } = useMobileListScroll(selected)
   const setFilters = (values: Record<string, string | null>) => {
     setParams(mobileSearchParams(values), { replace: true, preventScrollReset: true })
   }
   const result = useInfiniteQuery({
     refetchOnWindowFocus: true,
-    queryKey: ['mobile-leads', dashboardScope, deferred, page, status],
+    queryKey: ['mobile-leads', dashboardScope, deferred, page, status, emailVerdict],
     initialPageParam: page,
     queryFn: ({ pageParam }) =>
-      leadsApi.getLeads({ search: deferred || undefined, status, page: pageParam, limit: 25 }),
+      leadsApi.getLeads({ search: deferred || undefined, status, emailVerdict, page: pageParam, limit: 25 }),
     getNextPageParam: nextMobilePage,
     enabled: !selected,
     refetchInterval: (query) => 30_000 * (query.state.data?.pages.length ?? 1),
@@ -77,6 +88,8 @@ export default function MobileLeadsPage() {
     (lead) => lead.id,
   )
   const total = firstPage?.total ?? rows.length
+  const checkIds = rows.filter((lead) => lead.email?.trim() && checked.ids.includes(lead.id)).map((lead) => lead.id)
+  const checkDisabled = !online || result.isError || checks.busy || deferred !== search.trim()
   return (
     <div className="space-y-3">
       <label className="relative block">
@@ -118,13 +131,41 @@ export default function MobileLeadsPage() {
           ))}
         </select>
       </label>
+      {showEmail && (
+        <label className="flex items-center justify-between gap-2 text-sm font-medium text-text-secondary">
+          Email check
+          <select
+            aria-label="Filter by email verification"
+            className={`${mobileInput} max-w-[70%]`}
+            value={emailVerdict ?? ''}
+            onChange={(event) => setFilters({ emailVerdict: event.target.value || null, page: null })}
+          >
+            <option value="">All email checks</option>
+            {Object.entries(verdictLabels).map(([value, label]) => (
+              <option key={value} value={value}>{label}</option>
+            ))}
+          </select>
+        </label>
+      )}
+      {checks.notice}
+      {canCheck && checkIds.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" className={mobileButton} disabled={checkDisabled || checkIds.length > 20_000}
+            onClick={() => checks.verify(checkIds)}>
+            Recheck selected emails · {checkIds.length}
+          </button>
+          <button type="button" className={mobileButton} onClick={() => setChecked({ listKey, ids: [] })}>
+            Clear
+          </button>
+        </div>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         {firstPage && (
           <p className="text-xs font-medium tabular-nums text-text-muted" role="status">
             {total.toLocaleString()} {total === 1 ? 'lead' : 'leads'}{rows.length < total && ` · ${rows.length} loaded`}
           </p>
         )}
-        {canManageCampaigns && <Link to="/leads?view=desktop" className={mobileButton}>Bulk campaigns</Link>}
+        {canManageCampaigns && !emailVerdict && <Link to="/leads?view=desktop" className={mobileButton}>Bulk campaigns</Link>}
         <MobileRefresh
           updatedAt={result.dataUpdatedAt}
           refreshing={result.isFetching}
@@ -140,7 +181,7 @@ export default function MobileLeadsPage() {
         <>
           {canManageCampaigns && online && !result.isError && rows.length > 0 && deferred === search.trim() && (
             <LeadQuality
-              key={JSON.stringify([dashboardScope, deferred, page, status])}
+              key={JSON.stringify([dashboardScope, deferred, page, status, emailVerdict])}
               loadedList
               leads={rows}
               onOpen={(lead) => {
@@ -182,6 +223,30 @@ export default function MobileLeadsPage() {
                     </span>
                     <ChevronRight className="h-4 w-4 shrink-0 text-text-muted" aria-hidden="true" />
                   </button>
+                  {showEmail && lead.email?.trim() && (
+                    <div className="flex flex-wrap items-center gap-2 px-4 pb-3 text-xs">
+                      {canCheck && (
+                        <label className="inline-flex min-h-11 items-center pr-1">
+                          <input type="checkbox" className="size-4 accent-accent" aria-label={`Select ${lead.name}`}
+                            disabled={checkDisabled}
+                            checked={checked.ids.includes(lead.id)}
+                            onChange={(event) => setChecked({ listKey, ids: event.target.checked
+                              ? [...checked.ids, lead.id] : checked.ids.filter((id) => id !== lead.id) })}
+                          />
+                        </label>
+                      )}
+                      <EmailCheckBadge lead={lead} />
+                      {canCheck && (
+                        <button type="button" className="ml-auto min-h-11 font-medium text-accent disabled:opacity-50"
+                          disabled={checkDisabled} onClick={() => checks.verify([lead.id])}>
+                          {lead.emailVerification ? 'Recheck email' : 'Verify email'}
+                        </button>
+                      )}
+                      {lead.emailVerification?.reasonText && (
+                        <span className="w-full text-text-secondary">{lead.emailVerification.reasonText}</span>
+                      )}
+                    </div>
+                  )}
                 </li>
               ))}
             </ul>
@@ -189,11 +254,11 @@ export default function MobileLeadsPage() {
             <div className="rounded-2xl border border-border bg-surface p-8 text-center">
               <Users className="mx-auto size-8 text-accent" aria-hidden="true" />
               <h2 className="mt-3 font-medium">
-                {deferred || status ? 'No matching leads' : 'No leads yet'}
+                {deferred || status || emailVerdict ? 'No matching leads' : 'No leads yet'}
               </h2>
               <p className="mt-2 text-sm text-text-muted">
-                {deferred || status
-                  ? 'Try another search or change the status filter.'
+                {deferred || status || emailVerdict
+                  ? 'Try another search or change the filters.'
                   : 'New leads will appear here when they come in.'}
               </p>
             </div>

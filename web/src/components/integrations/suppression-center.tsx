@@ -13,6 +13,7 @@ type Contact = {
   name: string
   email: string | null
   status: string | null
+  verificationReason?: string
   emailOptOut: boolean
   whatsappOptOut: boolean
 }
@@ -20,6 +21,7 @@ type Page = { available: boolean; page: number; pages: number; total: number; it
 type Review = { email: string; count: number; token: string }
 const filters = {
   blocked: 'All suppressions',
+  verification: 'Email verification holds',
   bounced: 'Bounced',
   complained: 'Complained',
   unsubscribed: 'Unsubscribed',
@@ -124,7 +126,7 @@ export function SuppressionCenter() {
             <Input
               type="text"
               aria-label="Search by name"
-              placeholder="Search by name"
+              placeholder="Search name or email"
               maxLength={100}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -188,6 +190,7 @@ export function SuppressionCenter() {
                       </p>
                       <p className="mt-1 text-xs">
                         {[
+                          row.verificationReason && 'Verification hold · ' + row.verificationReason.replace(/_/g, ' '),
                           row.status && 'Email ' + row.status,
                           row.emailOptOut && 'Email opt-out',
                           row.whatsappOptOut && (showWhatsApp ? 'WhatsApp opt-out' : 'Opted out of another channel'),

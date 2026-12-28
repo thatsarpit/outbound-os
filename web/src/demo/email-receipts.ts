@@ -40,6 +40,8 @@ const json = (body: unknown, status = 200) =>
   })
 
 const suppressions = [
+  { id: 7, name: 'Demo contact', email: 'demo@invalid.example.test', emailOptOut: false, whatsappOptOut: false,
+    status: null, verificationReason: 'null_mx' },
   {
     id: 1,
     name: 'Rohan Mehta',
@@ -108,12 +110,13 @@ export function handleEmailReceiptRequest(url: string, init?: RequestInit): Resp
     const q = (path.searchParams.get('q') || '').trim().toLowerCase()
     const items = suppressions.filter(
       (row) =>
-        row.name.toLowerCase().includes(q) &&
+        (row.name.toLowerCase().includes(q) || row.email?.toLowerCase().includes(q)) &&
         (filter === 'all' ||
           filter === row.status ||
+          (filter === 'verification' && row.verificationReason) ||
           (filter === 'opt-out' && row.emailOptOut) ||
           (filter === 'whatsapp' && row.whatsappOptOut) ||
-          (filter === 'blocked' && (row.status || row.emailOptOut || row.whatsappOptOut))),
+          (filter === 'blocked' && (row.verificationReason || row.status || row.emailOptOut || row.whatsappOptOut))),
     )
     return json({ available: true, page: 1, pages: 1, total: items.length, items })
   }
