@@ -13,7 +13,7 @@ import logger from '../utils/logger.js';
 import whatsappManager from './whatsapp.js';
 import { credentialState } from './whatsappProviders.js';
 import emailService from './emailService.js';
-import emailVerification from './emailVerification.js';
+import emailVerification, { EmailVerificationService } from './emailVerification.js';
 import { emailIdentity } from '../utils/emailVerification.js';
 import imessageService from './imessage.js';
 import { randomDelay, isBusinessHours } from '../utils/delay.js';
@@ -55,7 +55,8 @@ const UNCERTAIN = new Set(['timeout', 'exception', 'no_message_id', 'confirmatio
 export class CampaignEngine {
   constructor({ db = prisma, whatsapp = whatsappManager, email = emailService,
     imessage = imessageService, delay = randomDelay, businessHours = isBusinessHours,
-    reconcileReceipts = reconcileMetaReceipts, verification = emailVerification, templateProvider = whatsappCloudApi } = {}) {
+    reconcileReceipts = reconcileMetaReceipts, verification = db === prisma ? emailVerification : new EmailVerificationService({ db }),
+    templateProvider = whatsappCloudApi } = {}) {
     Object.assign(this, { db, whatsapp, email, imessage, delay, businessHours, reconcileReceipts, verification, templateProvider });
   }
 
@@ -96,7 +97,15 @@ export class CampaignEngine {
     const leads = await this.db.lead.findMany({ where, orderBy: [{ score: 'desc' }, { id: 'asc' }] });
     // A DB substring predicate is not a tag match: "uk" must not select "bulk".
     const matching = leads.filter(lead => hasAllLeadTags(lead.tags, filter.tags));
-    const ready = channels.includes('email') ? await this.verification.readyEmails(matching.map(lead => lead.email)) : null;
+    let ready = null, verification;
+    if (channels.includes('email')) {
+      const addresses = matching.map(lead => lead.email);
+      if (this.verification.audience) {
+        const review = await this.verification.audience(addresses, { refreshStale: true });
+        ready = review?.ready;
+        verification = review?.summary;
+      } else ready = await this.verification.readyEmails(addresses);
+    }
     const suppressed = new Set();
     if (channels.includes('whatsapp')) {
       const groups = new Map();
@@ -134,7 +143,7 @@ export class CampaignEngine {
         if (excludedSample.length < 10) excludedSample.push({ id: lead.id, reasons });
       }
     }
-    return { leads: filter.limit ? eligible.slice(0, filter.limit) : eligible, matchedCount: matching.length, excludedCount, exclusionCounts, excludedSample,
+    return { ...(verification && { verification }), leads: filter.limit ? eligible.slice(0, filter.limit) : eligible, matchedCount: matching.length, excludedCount, exclusionCounts, excludedSample,
       ...(filter.limit ? { limitExcludedCount: Math.max(0, eligible.length - filter.limit) } : {}) };
   }
 

@@ -92,7 +92,8 @@ import { leadsToCsv } from './utils/leadCsv.js';
 import campaignEngine from './services/campaignEngine.js';
 import { campaignChannel, campaignInput } from './services/campaignInput.js';
 import { leadListCountries, leadListOrder, leadListScope, leadListWhere, leadSourceOptions } from './services/leadListFilters.js';
-import { verificationEnabled } from './utils/emailVerification.js';
+import emailVerifier from './services/emailVerification.js';
+import { emailIdentity } from './utils/emailVerification.js';
 import { inboxEmailHealth, loadEmailReceiptEvidence, usesCloudflareReceiving } from './utils/emailReceiving.js';
 import replyDetector from './services/replyDetector.js';
 import leadStateService, { LEAD_STATUS } from './domain/leadStateService.js';
@@ -1670,8 +1671,13 @@ app.get('/api/leads', async (req, res) => {
       prisma.lead.count({ where }),
     ]);
 
+    const checks = await emailVerifier.inspect(leads.map(lead => lead.email));
     res.json({
-      leads: leads.map(lead => ({ ...lead, assignedMember: leadAssignedMember(lead) })),
+      leads: leads.map(lead => {
+        const check = checks.get(emailIdentity(lead.email));
+        return { ...lead, assignedMember: leadAssignedMember(lead),
+          emailVerification: check ? { status: check.status, score: check.score, reasonText: check.reasonText } : null };
+      }),
       total,
       page: pageNumber,
       pages: Math.ceil(total / pageLimit),
@@ -2193,6 +2199,7 @@ app.post('/api/import/csv', requireRole('manager'), upload.single('file'), async
     const result = await csvImporter.importCSV(csvText, req.file.originalname, { poolId, preview, reviewToken });
 
     if (result.success && !preview) {
+      result.verification = await emailVerifier.afterImport(result.batchId);
       activityLog.add(EVENT_TYPES.IMPORT_COMPLETED,
         `CSV import: ${result.imported} leads from ${req.file.originalname}`,
         result
@@ -2231,6 +2238,7 @@ app.post('/api/leads/import-json', requireRole('manager'), async (req, res) => {
 
     const result = await csvImporter.importRows(rows, label, { tags });
     if (result.success) {
+      result.verification = await emailVerifier.afterImport(result.batchId);
       activityLog.add(EVENT_TYPES.IMPORT_COMPLETED,
         `API import: ${result.imported} leads (${label})`, result);
     }
@@ -2566,7 +2574,7 @@ app.post('/api/campaigns/preview-leads', requireRole('manager'), async (req, res
     const sender = req.body.whatsappSenderAccountId;
     if (sender != null && (!Number.isSafeInteger(sender) || sender < 1)) return res.status(400).json({ error: 'Invalid WhatsApp sender.' });
     const { leads, ...diagnostics } = await campaignEngine.getAudience(req.body.filter || {}, previewPoolId, channel, sender || null);
-    res.json({ count: leads.length, sample: leads.slice(0, 10), ...diagnostics, poolId: previewPoolId, emailVerificationRequired: verificationEnabled() && ['email', 'both'].includes(channel) });
+    res.json({ count: leads.length, sample: leads.slice(0, 10), ...diagnostics, poolId: previewPoolId, emailVerificationRequired: Boolean(diagnostics.verification) });
   } catch (error) {
     res.status(error.statusCode || 500).json({ error: error.message });
   }

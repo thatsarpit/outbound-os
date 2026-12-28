@@ -5325,13 +5325,24 @@ describe('YCloud WhatsApp provider', () => {
   });
 });
 
+async function deliveredEmailFixture(db, lead, saveCheck = true) {
+  const now = new Date(), email = lead.email;
+  await db.message.create({ data: { leadId: lead.id, channel: 'email', direction: 'outbound', content:'Delivery fixture',
+    emailRecipient:email, providerDeliveryStatus:'delivered', providerDeliveryAt:now, status:'delivered', sentAt:now } });
+  if (saveCheck) await db.emailVerification.create({data:{email,status:'ready',reason:'recent_delivery',
+    result:JSON.stringify({email,status:'ready',version:2,mailboxVerified:true,canSend:true,evidenceAt:+now}),
+    checkedAt:now,expiresAt:new Date(+now+3600000)}});
+}
+
 describe('Free bulk email verification and send protection', () => {
-  let prisma, verifier, previousLookup, previousEnabled;
+  let prisma, verifier, previousLookup, previousEnabled, previousTxt;
   const headers = () => ({ ...authHeader(), 'X-Forwarded-For': '192.0.2.217' });
   before(async () => {
     ({ default: prisma } = await import('../src/utils/prismaClient.js'));
     ({ default: verifier } = await import('../src/services/emailVerification.js'));
     previousLookup = verifier.lookupMx;
+    previousTxt = verifier.lookupTxt;
+    verifier.lookupTxt = async () => [];
     previousEnabled = process.env.EMAIL_VERIFICATION_ENABLED;
     verifier.lookupMx = async domain => {
       if (domain.startsWith('blocked.')) return [{ exchange: '.', priority: 0 }];
@@ -5342,7 +5353,7 @@ describe('Free bulk email verification and send protection', () => {
     process.env.EMAIL_VERIFICATION_ENABLED = 'true';
   });
   after(() => {
-    verifier.lookupMx = previousLookup; verifier.domains.clear();
+    verifier.lookupMx = previousLookup; verifier.lookupTxt = previousTxt; verifier.domains.clear();
     if (previousEnabled === undefined) delete process.env.EMAIL_VERIFICATION_ENABLED;
     else process.env.EMAIL_VERIFICATION_ENABLED = previousEnabled;
   });
@@ -5353,6 +5364,10 @@ describe('Free bulk email verification and send protection', () => {
     }
   });
   test('runs durable deduplicated batches, keeps unknown separate and retains historical batch results', async () => {
+    for (const [index,email] of ['ready@verification.example.test','bad@blocked.example.test','no@unknown.example.test','not-an-address'].entries()) {
+      const lead = await prisma.lead.create({data:{email, mobile:'no-phone:verify-batch-'+index,name:'Verify '+index}});
+      if (!index) await deliveredEmailFixture(prisma, lead, false);
+    }
     const beforeMessages = await prisma.message.count();
     const created = await request('POST', '/api/email/verification/jobs', { headers: headers(), body: {
       emails: ['ready@verification.example.test', 'READY@verification.example.test', 'bad@blocked.example.test', 'no@unknown.example.test', 'not-an-address'],
@@ -5367,14 +5382,108 @@ describe('Free bulk email verification and send protection', () => {
       await new Promise(resolve => setTimeout(resolve, 10));
     }
     assert.equal(job.status, 'completed');
-    assert.deepEqual(JSON.parse(job.counts), { ready: 1, invalid: 2, unknown: 1 });
+    assert.deepEqual(verifier.publicJob(job).counts, { ready: 1, invalid: 2, unknown: 1 });
     const detail = await request('GET', `/api/email/verification/jobs/${job.id}`, { headers: headers() });
     assert.equal(detail.body.results.length, 4);
-    assert.equal(detail.body.results.every(result => result.mailboxVerified === false), true);
+    assert.deepEqual(detail.body.results.map(result => result.mailboxVerified), [true,false,false,false]);
     await prisma.emailVerification.update({ where: { email: 'ready@verification.example.test' }, data: { result: JSON.stringify({ status: 'invalid', reason: 'fixture-new-check' }) } });
     const historical = await request('GET', `/api/email/verification/jobs/${job.id}`, { headers: headers() });
     assert.equal(historical.body.results.find(result => result.email === 'ready@verification.example.test').status, 'ready');
     assert.equal(await prisma.message.count(), beforeMessages, 'verification does not queue or send mail');
+  });
+  test('100 existing addresses exercise scoring, holds, campaign exclusions, lead filters, snapshots and cache without sending', async t => {
+    const { default: campaigns } = await import('../src/services/campaignEngine.js');
+    const tag = 'verification-mixed-set';
+    const addresses = Array.from({length:100}, (_,i) => [
+      'case'+i+'@delivered.example.test', 'bad'+i+'@blocked.mix.example.test',
+      'case'+i+'@shared.example.test', 'sales+case'+i+'@role.example.test',
+      'case'+i+'@unknown.mix.example.test', 'case'+i+'@mailinator.com',
+      'case'+i+'@gmial.com','case'+i+'@unconfirmed.example.test',
+      'case'+i+'@bounced.example.test','case'+i+'@optout.example.test',
+    ][i%10]);
+    const key = 'workspace.email_verification_v2';
+    const prefs = {enabled:true,autoImport:true,unknownPolicy:'hold',catchAllDomains:['shared.example.test']};
+    const settings = body => request('PUT','/api/email/verification/settings',{headers:headers(),body});
+    const base = '/api/email/verification/jobs';
+    const check = body => request('POST',base,{headers:headers(),body});
+    const wait = async id => {
+      for (let i = 0; i < 300; i++) {
+        const job = await prisma.emailVerificationJob.findUniqueOrThrow({where:{id}});
+        assert.notEqual(job.status,'failed');
+        if (job.status === 'completed') return verifier.publicJob(job).counts;
+        await new Promise(resolve=>setTimeout(resolve,10));
+      }
+      assert.fail('The verification job did not settle');
+    };
+    const events = [];
+    t.mock.method(verifier.dispatcher,'dispatch',async (event, summary) => events.push({event,summary}));
+    const mx = t.mock.method(verifier,'lookupMx',verifier.lookupMx);
+    assert.equal((await check({emails:['absent@delivered.example.test']})).status,400);
+    assert.equal((await settings({...prefs,unknownPolicy:'send'})).status,400);
+    assert.equal((await settings(prefs)).status,200);
+    try {
+      await prisma.lead.createMany({data:addresses.map((email,i)=>({
+        email,name:'Review '+i,mobile:'no-phone:mixed-'+i,tags:tag,emailMarketingConsent:true,
+        emailStatus:i%10===8?'bounced':'none',emailOptOut:i%10===9,
+      }))});
+      const rows = await prisma.lead.findMany({where:{tags:tag},orderBy:{id:'asc'}});
+      for (const lead of rows.filter((_,i)=>i%10===0)) await deliveredEmailFixture(prisma,lead,false);
+      const queued = await prisma.message.create({data:{leadId:rows[1].id,channel:'email',direction:'outbound',content:'held'}});
+      const before = await prisma.message.count();
+      const created = await check({leadIds:rows.map(r=>r.id)});
+      assert.equal(created.status,202);
+      assert.deepEqual(await wait(created.body.id),{ready:10,invalid:30,unknown:20,risky:10,disposable:10,role:10,catch_all:10});
+      assert.equal(events[0].event,'email_verification.completed');
+      assert.equal(JSON.stringify(events[0]).includes('@'),false);
+      assert.equal((await prisma.message.findUnique({where:{id:queued.id}})).status,'cancelled');
+      const pages = await Promise.all([1,2].map(page=>request('GET',base+'/'+created.body.id+'?page='+page,{headers:headers()})));
+      const checks = pages.flatMap(page=>page.body.results);
+      assert.equal(checks.length,100);
+      assert.ok(checks.every(r=>r.reasonText && r.reason && r.checkedAt && r.score>=0 && r.score<=100 &&
+        r.breakdown.reduce((sum,p)=>sum+p.points,0)===r.score));
+      const originalEnv = process.env;
+      try {
+        process.env = { ...originalEnv, OUTBOUNDOS_REVENUE_TOOLS:'true', OUTBOUNDOS_WORKSPACE_ID:'review' };
+        const held = await request('GET','/api/email/suppressions?filter=verification&q=blocked.mix',{headers:headers()});
+        assert.equal(held.status,200);
+        assert.equal(held.body.total,10);
+        assert.ok(held.body.items.every(item=>item.verificationReason==='null_mx' && !item.emailOptOut));
+      } finally { process.env = originalEnv; }
+      const filtered = await request('GET','/api/leads?emailVerdict=catch_all&tags='+tag,{headers:headers()});
+      assert.equal(filtered.status,200);
+      assert.equal(filtered.body.total,10);
+      assert.ok(filtered.body.leads.every(l=>l.emailVerification.status==='catch_all'));
+      const audience = await campaigns.getAudience({tags:[tag]},null,'email');
+      assert.equal(audience.leads.length,10);
+      assert.equal(audience.verification.unknownPercent,30);
+      assert.ok(audience.verification.warning);
+      const firstDelivery = await prisma.message.findFirstOrThrow({where:{leadId:rows[0].id}});
+      await prisma.emailDeliveryEvent.create({data:{eventKey:'verification-test-delivery',event:'delivered',outcome:'applied',
+        recipient:addresses[0],messageId:firstDelivery.id,occurredAt:firstDelivery.providerDeliveryAt}});
+      await prisma.message.update({where:{id:firstDelivery.id},data:{providerDeliveryStatus:'opened'}});
+      assert.equal((await verifier.verify(addresses[0])).status,'ready');
+      const calls = mx.mock.callCount();
+      verifier.domains.clear();
+      await wait((await check({emails:addresses})).body.id);
+      assert.equal(mx.mock.callCount(),calls);
+      await prisma.lead.update({where:{id:rows[0].id},data:{emailOptOut:true}});
+      assert.equal((await verifier.verify(addresses[0])).reason,'suppressed');
+      assert.equal((await verifier.readyEmails([addresses[0]])).size,0);
+      assert.equal(await prisma.message.count(),before);
+      assert.equal(await prisma.message.count({where:{leadId:{in:rows.map(r=>r.id)},status:'sent'}}),0);
+      process.env.EMAIL_VERIFICATION_ENABLED='false';
+      assert.equal((await settings({...prefs,unknownPolicy:'send'})).status,200);
+      assert.deepEqual([...(await verifier.readyEmails(addresses.slice(0,10)))],[addresses[7]]);
+      const imported = await prisma.importBatch.create({data:{filename:'synthetic.csv',totalRows:1}});
+      await prisma.lead.update({where:{id:rows[3].id},data:{importBatchId:imported.id}});
+      const auto = await verifier.afterImport(imported.id);
+      assert.equal(auto.total,1);
+      assert.equal((await wait(auto.id)).role,1);
+    } finally {
+      process.env.EMAIL_VERIFICATION_ENABLED='true';
+      await prisma.systemConfig.deleteMany({where:{key}});
+      await prisma.lead.deleteMany({where:{tags:tag}});
+    }
   });
   test('cache and DNS concurrency stay bounded across unique addresses', async () => {
     let active = 0, peak = 0, calls = 0;
@@ -5418,6 +5527,7 @@ describe('Free bulk email verification and send protection', () => {
     for (const [n, email] of ['ready@audience.example.test', 'bad@blocked.audience.example.test', 'unchecked@audience.example.test', 'expired@audience.example.test'].entries()) {
       leads.push(await prisma.lead.create({ data: { name: `Audience fixture ${n}`, mobile: `1555020000${n}`, email, tags: tag, emailMarketingConsent: true } }));
     }
+    await deliveredEmailFixture(prisma, leads[0], false);
     await verifier.verify(leads[0].email); await verifier.verify(leads[1].email); await verifier.verify(leads[3].email);
     await prisma.emailVerification.update({ where: { email: leads[3].email }, data: { expiresAt: new Date(0) } });
     const emailAudience = await campaigns.getMatchingLeads({ tags: [tag] }, null, 'email');
@@ -6883,9 +6993,10 @@ test('sender warmup is admin-only and campaign preflight observes consent, verif
       await db.lead.update({ where: { id: lead.id }, data: {
         emailMarketingConsent: true, emailMarketingConsentAt: new Date(), emailMarketingConsentSource: 'fixture',
       } });
-      await db.emailVerification.create({ data: { email: lead.email, status: 'ready', reason: 'fixture',
-        result: '{}', checkedAt: new Date(), expiresAt: new Date(Date.now() + 3600000) } });
-      assert.deepEqual((await preflight()).body, { enabled: true, issues: [] });
+      await deliveredEmailFixture(db, lead);
+      const reviewed = (await preflight()).body;
+      assert.deepEqual(reviewed.issues, []);
+      assert.deepEqual(reviewed.verification.counts, {ready:1});
       await createMessage({ sentAt: new Date(Date.now() - 60000), status: 'bounced' });
       const held = (await report()).body.senders.find(row => row.id === sender.id);
       assert.match(held.reason, /bounce/i);
@@ -6895,7 +7006,7 @@ test('sender warmup is admin-only and campaign preflight observes consent, verif
       assert.equal(capacity.reason, 'email_warmup_hold');
       assert.equal((await db.emailAccount.findUnique({ where: { id: sender.id } })).sentToday, 0);
       assert.equal((await db.campaign.findUnique({ where: { id: campaign.id } })).status, 'draft');
-      assert.equal(await db.message.count({ where: { leadId: lead.id } }), 1, 'only the synthetic bounce exists');
+      assert.equal(await db.message.count({ where: { leadId: lead.id } }), 2, 'only the synthetic delivery receipt and bounce exist');
     } finally {
       process.env = original;
       await db.systemConfig.deleteMany({ where: { key: 'email.warmup.' + sender.id } });
@@ -7421,7 +7532,7 @@ test('campaign rotation binds an explicit sender split to the manager, reserves 
       const email='rotate-contact-'+i+'@example.test';
       leads.push(await db.lead.create({data:{email,name:'Buyer '+i,mobile:'no-phone:rotate'+i,status:'new',
         emailMarketingConsent:true,emailMarketingConsentAt:new Date(),emailMarketingConsentSource:'test'}}));
-      await db.emailVerification.create({data:{email,status:'ready',reason:'synthetic',result:'{}',checkedAt:new Date(),expiresAt:new Date(Date.now()+3600000)}});
+      await deliveredEmailFixture(db, leads[i]);
     }
     campaign=await db.campaign.create({data:{name:'Rotation demo',channel:'email',messageTemplate:'Sample\n10 Road\nhttps://example.test/leave',
       emailSenderAccountId:accounts[0].id,totalLeads:3,campaignLeads:{create:leads.map(l=>({leadId:l.id}))}}});

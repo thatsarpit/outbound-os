@@ -10,14 +10,72 @@ interface Job {
   status: string
   total: number
   checked: number
-  counts: { ready?: number; invalid?: number; unknown?: number }
+  counts: Record<string, number>
   createdAt: string
   error: string | null
 }
 interface Results extends Job {
   page: number
   pages: number
-  results: { email: string; status: string; reason?: string }[]
+  results: {
+    email: string; status: string; reason?: string; reasonText?: string; score?: number
+    provider?: string; suggestion?: string; mx?: string[]; freeProvider?: boolean; checkedAt?: string
+    spfPresent?: boolean | null; dmarcPresent?: boolean | null; breakdown?: {label: string; points: number}[]
+  }[]
+}
+
+interface Settings {
+  enabled: boolean
+  required: boolean
+  autoImport: boolean
+  unknownPolicy: 'hold' | 'send'
+  catchAllDomains?: string[]
+}
+
+function Protection({ current }: { current: Settings }) {
+  const client = useQueryClient()
+  const [enabled, setEnabled] = useState(current.enabled)
+  const [autoImport, setAuto] = useState(current.autoImport)
+  const [allow, setAllow] = useState(current.unknownPolicy === 'send')
+  const [domains, setDomains] = useState(current.catchAllDomains?.join(', ') || '')
+  const save = useMutation({
+    mutationFn: () => api.put('/email/verification/settings', {
+      enabled, autoImport, unknownPolicy: allow ? 'send' : 'hold',
+      catchAllDomains: domains.trim().toLowerCase().split(/[,\s]+/).filter(Boolean),
+    }),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ['email-verification-jobs'] })
+      toast.success('Email verification settings saved.')
+    },
+    onError: (error: Error) => toast.error(error.message),
+  })
+  return (
+    <details className="rounded-lg border border-border px-3 py-2 text-xs">
+      <summary className="cursor-pointer font-medium">Send protection {current.enabled ? 'on' : 'off'} · Check imports {current.autoImport ? 'on' : 'off'}</summary>
+      <div className="mt-3 grid gap-3 leading-5">
+        <label><input type="checkbox" checked={enabled} disabled={current.required} onChange={e => { setEnabled(e.target.checked); if (!e.target.checked) setAllow(false) }} /> Protect sales email and cancel queued email to invalid or disposable addresses</label>
+        <label><input type="checkbox" checked={autoImport} onChange={e => setAuto(e.target.checked)} /> Check new contacts after CSV or API imports</label>
+        <label><input type="checkbox" checked={allow} disabled={current.required || !enabled} onChange={e => setAllow(e.target.checked)} /> Allow unconfirmed personal mailboxes on working domains</label>
+        <p className="text-text-secondary">Leave this off to hold all unknown addresses. Consent and suppression rules always apply. Catch-all, shared and risky addresses stay on hold with protection enabled.</p>
+        {current.required && <p>Strict protection is required by your installation.</p>}
+        <label>Known catch-all domains
+          <input value={domains} onChange={e => setDomains(e.target.value)} placeholder="example.test, company.test" className="mt-1 w-full rounded-md border border-border bg-background px-2 py-1.5" />
+        </label>
+        <p className="text-text-secondary">Only add exact domains you have confirmed accept mail for any recipient.</p>
+        <div><Button size="sm" onClick={() => save.mutate()} disabled={save.isPending}>Save settings</Button></div>
+      </div>
+    </details>
+  )
+}
+
+function Counts({ job }: { job: Job }) {
+  const unknown = job.counts.unknown || 0
+  const percentage = job.checked ? Math.round(100 * unknown / job.checked) : 0
+  return <span className="flex flex-wrap gap-x-3 gap-y-1 text-text-secondary">
+    <span className="font-medium text-text-primary">{unknown} unknown ({percentage}%)</span>
+    {Object.entries(job.counts).filter(([key, n]) => key !== 'unknown' && n > 0).map(([label, value]) =>
+      <span key={label}>{value} {label.replace(/_/g, ' ')}</span>)}
+  </span>
 }
 
 export function EmailVerificationPanel() {
@@ -30,7 +88,7 @@ export function EmailVerificationPanel() {
   const batches = useQuery({
     queryKey: ['email-verification-jobs', dashboardScope],
     queryFn: async () => {
-      const result = await api.get<{ enabled: boolean; jobs: Job[] }>('/email/verification/jobs')
+      const result = await api.get<Settings & { jobs: Job[] }>('/email/verification/jobs')
       if (!Array.isArray(result?.jobs) || typeof result?.enabled !== 'boolean') throw new Error('The verification response was incomplete.')
       return result
     },
@@ -51,7 +109,7 @@ export function EmailVerificationPanel() {
   })
   const create = useMutation({
     mutationFn: async (allLeads: boolean) => {
-      const result = await api.post<Job>('/email/verification/jobs', allLeads ? { allLeads: true } : { emails: emails.split(/[\s,;]+/).filter(Boolean) })
+      const result = await api.post<Job>('/email/verification/jobs', allLeads ? { allLeads: true } : { emails: emails.split(/[\n,;]+/).map(item => item.trim()).filter(Boolean) })
       if (!result) throw new Error('The verification batch could not be confirmed.')
       return result
     },
@@ -68,17 +126,16 @@ export function EmailVerificationPanel() {
       <div>
         <h2 id="email-verification-title" className="text-sm font-semibold">Email verification</h2>
         <p className="mt-1 max-w-3xl text-xs leading-5 text-text-secondary">
-          Free checks for syntax, disposable domains and DNS mail servers. Mail domain ready means
-          the domain can receive mail; individual mailbox existence is unconfirmed. Unknown results
-          block sending when send protection is enabled. Checks are cached for up to 24 hours.
+          Check lead addresses without sending email. Ready requires a working domain and confirmed
+          delivery to that address in the past 30 days. A score describes evidence, not a delivery probability.
         </p>
-        {batches.data && <p className="mt-2 text-xs text-text-muted">Send protection: {batches.data.enabled ? 'enabled for sales email' : 'not enabled on this server'}</p>}
       </div>
+      {batches.data && <Protection current={batches.data} key={dashboardScope} />}
       <div className="flex flex-wrap gap-2">
         <Button onClick={() => create.mutate(true)} disabled={create.isPending}>Verify lead email list</Button>
       </div>
       <label className="block space-y-2 text-xs text-text-secondary">
-        <span>Or paste email addresses, separated by lines or commas</span>
+        <span>Or paste addresses from existing leads, separated by lines or commas</span>
         <textarea value={emails} onChange={event => setEmails(event.target.value)} rows={3}
           className="w-full rounded-md border border-border bg-background p-3 text-sm" />
       </label>
@@ -88,19 +145,33 @@ export function EmailVerificationPanel() {
         {batches.data?.jobs.map(job => <button key={job.id} onClick={() => { setSelected(job.id); setPage(1) }}
           className="flex w-full flex-wrap justify-between gap-2 rounded-md border border-border p-3 text-left text-xs">
           <span>{job.status} · {job.checked}/{job.total} checked</span>
-          <span>{job.counts.ready || 0} mail domains ready · {job.counts.invalid || 0} invalid · {job.counts.unknown || 0} unknown</span>
+          <Counts job={job} />
           {job.error && <span className="w-full text-warning">{job.error}</span>}
         </button>)}
       </div>
       {selected && results.isError && <p role="status" className="text-sm text-warning">Could not load the selected batch.</p>}
       {results.data && <div className="space-y-3">
-        <div className="overflow-x-auto"><table className="w-full text-left text-xs">
-          <thead><tr><th className="p-2">Email</th><th className="p-2">Result</th><th className="p-2">Check</th></tr></thead>
-          <tbody>{results.data.results.map(row => <tr key={row.email} className="border-t border-border">
-            <td className="break-all p-2">{row.email}</td><td className="p-2">{row.status === 'ready' ? 'Mail domain ready' : row.status}</td><td className="p-2">{row.reason?.replace(/_/g, ' ')}</td>
-          </tr>)}</tbody>
-        </table></div>
-        <div className="flex items-center gap-3">
+        <p className="text-xs text-text-secondary">Results at the time of this check. Expand an address to see the evidence.</p>
+        <div className="divide-y divide-border rounded-lg border border-border px-3 text-xs">
+          {results.data.results.map(row => <details key={row.email} className="py-3">
+            <summary className="cursor-pointer">
+              <span className="break-all font-medium">{row.email}</span>
+              <span className="ml-2 inline-block capitalize">{row.reason === 'mail_domain_ready' ? 'Legacy domain check' : row.status.replace(/_/g, ' ')}</span>
+              {row.score != null && <span className="ml-2 inline-block tabular-nums text-text-secondary">{row.score}/100</span>}
+            </summary>
+            <div className="mt-2 space-y-1 break-words leading-5 text-text-secondary">
+              <p>{row.reasonText || row.reason?.replace(/_/g, ' ')}</p>
+              {row.suggestion && <p>Possible correction — {row.suggestion}</p>}
+              {row.provider && <p>{row.provider}{row.freeProvider && ' · Free email service'}</p>}
+              {!!row.mx?.length && <p>Mail servers · {row.mx.join(', ')}</p>}
+              {row.spfPresent != null && <p>SPF {row.spfPresent ? 'found' : 'absent'}</p>}
+              {row.dmarcPresent != null && <p>DMARC {row.dmarcPresent ? 'found' : 'absent'}</p>}
+              {row.breakdown?.map(item => <p key={item.label}>{item.label} · {item.points > 0 ? '+' : ''}{item.points}</p>)}
+              {row.checkedAt && <p>Checked {new Date(row.checkedAt).toLocaleString()}</p>}
+            </div>
+          </details>)}
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
           <Button variant="secondary" disabled={page <= 1} onClick={() => setPage(value => value - 1)}>Previous results</Button>
           <span className="text-xs">{page}/{results.data.pages}</span>
           <Button variant="secondary" disabled={page >= results.data.pages} onClick={() => setPage(value => value + 1)}>Next results</Button>

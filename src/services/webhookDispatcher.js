@@ -9,7 +9,7 @@ import { OutboundWebhookTargetError, postOutboundWebhook } from '../utils/outbou
  *
  * Supported events:
  *   lead.created | lead.replied | lead.engaged | lead.status_changed |
- *   lead.scored  | campaign.completed
+ *   lead.scored  | campaign.completed | email_verification.completed
  *
  * Payload format:
  *   { event, timestamp, data: { ...event-specific fields } }
@@ -40,6 +40,7 @@ class WebhookDispatcher {
 
       const matching = subs.filter(s => {
         const events = JSON.parse(s.events || '[]');
+        if (event === 'email_verification.completed' && !s.secret?.trim()) return false;
         return events.length === 0 || events.includes(event) || events.includes('*');
       });
 

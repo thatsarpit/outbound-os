@@ -70,6 +70,19 @@ async function fixture(run, hooks = {}) {
   finally { await db.$disconnect(); sql.close(); rmSync(directory, { recursive: true, force: true }); }
 }
 
+test('campaign verification follows the injected workspace database and its local policy', async () =>
+  fixture(async ({ db, engine, createLead }) => {
+    const buyer = await createLead(1, { emailMarketingConsent: true });
+    assert.equal(engine.verification.db, db);
+    await db.systemConfig.create({ data: { key: 'workspace.email_verification_v2',
+      value: JSON.stringify({ enabled: true, unknownPolicy: 'hold' }) } });
+    const result = await engine.getAudience({}, null, 'email');
+    assert.equal(result.matchedCount, 1);
+    assert.equal(result.leads.length, 0);
+    assert.deepEqual(result.verification.counts, { unchecked: 1 });
+    assert.equal(result.excludedSample[0].id, buyer.id);
+  }));
+
 const approvedGuidedTemplate = {
   name: 'fixture_check_in', language: 'en_GB', category: 'MARKETING', manualSupported: true,
   body: 'Hi {{1}}, checking in from {{2}}.', footer: 'Reply STOP to opt out.', bodyVariables: ['1', '2'],
