@@ -1,0 +1,140 @@
+/* Persistent navigation, site search and section links. */
+html { scroll-padding-top: 88px; }
+.not-found .checks li::before { top: calc(14px + .45em); }
+.install-band .terminal .terminal__line { white-space: pre-wrap; overflow-wrap: anywhere; }
+.header .wordmark__name { white-space: nowrap; }
+.header--sky .header__link { font-weight: 500; }
+.header--sky .header__nav { margin-left: auto; }
+.header--sky .header__actions { margin-left: 8px; }
+.header--sky .header__actions .btn { background: var(--text); }
+.header--sky .header__actions .btn:hover { background: var(--focus); }
+.header--sky .mega-menu { top: calc(100% + 16px); }
+.find-trigger, .find-input, .find-input button, .find-results a { display: flex; align-items: center; gap: 10px; }
+.find-trigger, .find-input button { justify-content: center; cursor: pointer; border-radius: 20px; min-height: 42px; min-width: 42px; color: var(--text-secondary); }
+.find-trigger { padding: 0 10px; }
+.find-trigger:hover, .find-input button:hover, .find-results a:hover { background: var(--surface-raised); color: var(--text); }
+.find-trigger span { font-size: 14px; }
+html:has(.find[open]) { overflow: hidden; }
+.find { top: 12dvh; margin: 0 auto; width: min(600px, 94vw); border-radius: 20px; background: var(--surface); color: var(--text); border: var(--rule); box-shadow: var(--shadow-lg); padding: 0; }
+.find::backdrop { background: rgb(14 25 50 / 52%); backdrop-filter: blur(5px); }
+.find-input { padding: 12px 14px 12px 22px; border-bottom: var(--rule); }
+.find-input input { flex: 1; min-width: 0; font-size: 17px; padding: 8px; }
+.find-input:focus-within { border-color: var(--focus); }
+.find-input input:focus { outline: 0; }
+.find p { padding: 20px 24px 8px; color: var(--text-muted); font-size: 13px; }
+.find-results { padding: 4px 12px 16px; max-height: 51dvh; overflow: auto; }
+.find-results a, .find-results > div { justify-content: space-between; padding: 13px; border-radius: 12px; font-size: 15px; }
+.find-results svg { flex: none; color: var(--focus); }
+.find-results small { display: block; color: var(--text-muted); font-size: 13px; }
+.find-results button { display: block; cursor: pointer; color: var(--focus); padding-block: 12px; }
+.footer .wordmark__name { font-weight: 600; font-size: 18px; letter-spacing: -.04em; }
+.footer .wordmark__mark { width: 25px; height: 25px; }
+.footer__col a { display: inline-block; min-height: 28px; }
+.footer__col ul { gap: 6px; }
+.footer__inner { padding-bottom: 84px; }
+.related:has(.related__item:only-child) { grid-template-columns: 1fr; }
+@media(min-width: 760px) {
+  .related:has(.related__item:last-child:nth-child(2)) { grid-template-columns: 1fr 1fr; }
+}
+@media(max-width: 1099px) {
+  .find-trigger { margin-left: auto; padding: 0; }
+  .find-trigger span { display: none; }
+  .header--sky .header__actions { margin-left: 0; }
+}
+@media(max-width: 520px) {
+  .header--sky .header__inner { gap: 1px; }
+  .header--sky .header__actions .btn { margin-inline: 3px; }
+  .header--sky .header__toggle { flex-shrink: 0; }
+  .find { top: 5dvh; }
+}
+@media(max-width: 370px) {
+  .header--sky .header__actions { display:none; }
+}
+
+/* Interactive lead example. */
+.lead-journey h2 span, .os-service-hero h1 span, .company-hero h1 span { color: var(--sky-blue); }
+.journey-grid { display: grid; grid-template-columns: 4fr 5fr; align-items: center; gap: 7%; margin-top: 48px; }
+.journey-grid article { border-top: var(--rule); }
+.journey-grid h3 button { display: flex; gap: 14px; align-items: center; width: 100%; text-align: left; letter-spacing: -.035em; cursor: pointer; padding: 24px 0; }
+.journey-grid button span { margin-left: auto; font: 13px var(--font-mono); }
+.journey-grid h3 button:is([aria-pressed=true], :hover) { color: var(--focus); }
+.journey-grid article > div { margin: 0 0 26px 35px; }
+.journey-grid article p { margin-top: 0; }
+.journey-example {
+  background: url('/channel-lines.svg') center / cover, radial-gradient(ellipse at 40% 90%, rgb(181 226 255), transparent 65%), linear-gradient(145deg,var(--bg),rgb(205 216 255));
+  border-radius: 28px; padding: clamp(20px, 4vw, 66px); display: grid; align-items: center; min-height: 476px;
+}
+.journey-example > div { width: 100%; max-width: 440px; margin: auto; }
+.journey-example .product-window { box-shadow: 0 16px 42px rgb(17 55 122 / 15%); }
+.journey-example .product-window__link { display: flex; }
+.sky-start { align-items: start; }
+.sky-start h2 { margin-bottom: 20px; }
+.sky h2#faq-heading { font-size: clamp(34px, 3.4vw, 48px); }
+.sky .faq { margin-top: 0; }
+.sky .sample-list button:focus-visible { outline-offset: -2px; }
+@media (max-width: 900px) {
+  .journey-grid { grid-template-columns: 1fr; gap: 22px; margin-top: 30px; }
+  .journey-example { min-height: 380px; }
+  .journey-grid h3 button { font-size: 19px; padding: 17px 0; gap: 9px; }
+  .journey-grid article > div { margin-left: 0; }
+  .journey-example .lead-example { padding: 18px; }
+}
+@media (max-width: 640px) {
+  .sample-list button { display: flex; justify-content: center; margin: 5px; }
+  .sample-list button > span:first-child { width: 34px; height: 34px; }
+  .journey-example { padding: 16px; min-height: 355px; }
+}
+@media (max-width: 370px) {
+  .journey-example { padding: 8px; }
+  .journey-example .product-window__top { gap: 6px; font-size: 13px; }
+}
+
+/* Keep help, pricing and the actual setup form visually connected. */
+.os-service-hero h1 { max-width: 21ch; }
+.pricing-help { padding: 8px 3% 0; }
+.pricing-license .btn, .pricing-help svg, .pricing-choice__icon { color: var(--focus); }
+.pricing-license .btn { background: var(--focus); color: white; }
+.pricing-license .btn:hover { background: var(--text); }
+.pricing-choice__icon { border-radius: 14px; }
+.service-scopes { display: grid; gap: 14px; border: none; overflow: visible; }
+.service-scopes .service-scope { border: var(--rule); border-radius: 20px; box-shadow: var(--shadow-sm); }
+.service-scope__number { color: var(--focus); }
+.service-scope .cta-link, .pricing-help .cta-link { color: var(--focus); }
+.os-request { position: relative; scroll-margin-top: 0; }
+.request-anchor { position: absolute; top: 0; }
+.os-request .panel { border-radius: 22px; }
+.request-options { border-block: var(--rule); }
+.request-options summary { font-weight: 500; font-size: 14px; cursor: pointer; padding-block: 14px; }
+.request-options summary span { font-size: 12px; font-weight: 400; color: var(--text-secondary); margin-left: 4px; }
+.request-options .form__row:first-of-type { grid-template-columns: 1fr; }
+.request-options .form__row, .request-options fieldset { margin-bottom: 16px; }
+.os-request .form__row { grid-template-columns: repeat(2, minmax(0,1fr)); }
+.os-request .form__footer .btn { border-radius: 28px; }
+.contact-options .contact-route__icon { color: var(--focus); }
+.contact-options .contact-route__label { color: var(--focus); font-weight: 550; font-size: 14px; }
+.contact-options .contact-directory { margin-top: 0; }
+.contact-options .contact-route--featured { border-radius: 22px; background: var(--bg); }
+.contact-options .btn { border-radius: 26px; }
+.contact-options h2 { font-size: clamp(31px,3.25vw,49px); }
+.company-hero .company-coordinates { border-radius: 24px; background: var(--surface); box-shadow: var(--shadow-md); }
+.company-coordinates dd { font-size: 17px; font-weight: 550; letter-spacing: -.025em; }
+.company-coordinates dt { color: var(--focus); font-weight: 500; }
+.not-found h1 { margin: 16px 0; }
+.not-found .checks li { padding: 14px 0 14px 26px; border-bottom: var(--rule); }
+@media(max-width: 720px) {
+  .os-request .form__row { grid-template-columns: 1fr; }
+  .os-request .panel { padding: 20px; }
+  .os-request .split { gap: 24px; }
+  .os-request aside { display: contents; }
+  .os-request .panel { order: 1; }
+  .os-request aside :is(h3,ol), .os-request aside p:not(.lede) { order: 2; }
+  .os-request aside :is(ol,h3,p) { margin-top: 0; }
+}
+
+@media(min-width: 1100px) {
+  .header--sky .header__demo { display: inline-flex; font-size: 14px; gap: 4px; padding-inline: 6px; }
+  .header--sky .header__demo:hover, .header--sky .header__signin:hover { color: var(--focus); }
+}
+@media(max-width: 560px) {
+  .os-service-hero:has(.pricing-choice) h1 { font-size: clamp(28px, 8.2vw, 39px); }
+}

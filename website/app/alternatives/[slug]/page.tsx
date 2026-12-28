@@ -57,9 +57,9 @@ export default async function AlternativePage({ params }: { params: Promise<Para
           <h1>{alt.h1}</h1>
           <p className="lede">{alt.intro}</p>
           <div className="hero__actions">
-            <Link href="/docs/install" className="btn btn--primary btn--lg">
-              Install Outbound OS free
-            </Link>
+            <a href="#features" className="btn btn--primary btn--lg">
+              Compare features <ArrowRight size={15} aria-hidden="true" />
+            </a>
             <Link href="/whatsapp-crm" className="cta-link">
               How the WhatsApp CRM works
               <ArrowRight size={15} aria-hidden="true" />
@@ -68,17 +68,17 @@ export default async function AlternativePage({ params }: { params: Promise<Para
         </div>
       </section>
 
-      <section className="section section--ruled">
+      <section id="features" className="section section--ruled alternatives-table sky">
         <div className="page">
           <div className="section-head">
             <p className="eyebrow">Side by side</p>
-            <h2>Outbound OS and {alt.name}, compared.</h2>
+            <h2>Outbound OS vs {alt.name}</h2>
           </div>
           <div className="comparison-wrap">
-            <table className="comparison comparison--compact versus">
+            <table className="comparison comparison--compact versus" aria-label={'Outbound OS and '+ alt.name +' features'}>
               <thead>
                 <tr>
-                  <th scope="col"></th>
+                  <th scope="col">Feature</th>
                   <th scope="col">Outbound OS</th>
                   <th scope="col">{alt.name}</th>
                 </tr>
@@ -87,8 +87,8 @@ export default async function AlternativePage({ params }: { params: Promise<Para
                 {rows.map(([aspect, ours, theirs]) => (
                   <tr key={aspect}>
                     <th scope="row">{aspect}</th>
-                    <td>{ours}</td>
-                    <td>{theirs}</td>
+                    <td><span className="comparison-label" aria-hidden="true">Outbound OS</span>{ours}</td>
+                    <td><span className="comparison-label" aria-hidden="true">{alt.name}</span>{theirs}</td>
                   </tr>
                 ))}
               </tbody>

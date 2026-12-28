@@ -192,7 +192,7 @@
     align-self: start;
   }
 }
-.docs-nav h2 {
+.docs-nav__label {
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.08em;
@@ -213,8 +213,8 @@
 
 .prose { max-width: var(--measure); }
 .prose > * + * { margin-top: 18px; }
-.prose h2 { margin-top: 48px; font-size: 1.5rem; scroll-margin-top: 96px; }
-.prose h3 { margin-top: 32px; font-size: 1.125rem; scroll-margin-top: 96px; }
+.prose h2 { margin-top: 48px; font-size: 1.5rem; scroll-margin-top: 10px; }
+.prose h3 { margin-top: 32px; font-size: 1.125rem; scroll-margin-top: 10px; }
 .prose p, .prose li { color: var(--text-secondary); }
 .prose ul, .prose ol { padding-left: 1.25rem; display: grid; gap: 8px; }
 .prose strong { color: var(--text); font-weight: 560; }

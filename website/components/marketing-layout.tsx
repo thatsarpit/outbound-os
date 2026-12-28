@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { routes } from '@/lib/routes'
 import { SiteHeader } from './site-header'
 import { SiteFooter } from './site-footer'
 
@@ -17,7 +18,9 @@ export function MarketingLayout({ children }: { children: ReactNode }) {
       <a className="skip-link" href="#main">
         Skip to content
       </a>
-      <SiteHeader />
+      <SiteHeader
+        pages={routes.map(({ path, eyebrow, headline }) => ({ path, eyebrow, headline }))}
+      />
       <main id="main">{children}</main>
       <SiteFooter />
     </>

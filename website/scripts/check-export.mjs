@@ -41,10 +41,19 @@ for (const file of pages) {
   const route = relative === 'index.html' ? '/' : `/${relative.replace(/\.html$/, '')}`;
   const title = html.match(/<title>(.*?)<\/title>/s)?.[1];
   assert(title && !titles.has(title), `${route}: missing or duplicate title`);
+  // Count visible characters, including the brand suffix, after HTML escaping.
+  const lengthOf = (content) => Array.from(content.replace(/&(?:amp|quot|apos|lt|gt|#\d+|#x[a-f0-9]+);/gi, '_')).length;
+  assert(lengthOf(title) <= 60, `${route}: title exceeds the 60-character editorial target`);
   titles.add(title);
+  let previousLevel = 0;
+  for (const [, level] of html.matchAll(/<h([1-6])(?:\s|>)/g)) {
+    assert(Number(level) <= previousLevel + 1, `${route}: heading skips from h${previousLevel} to h${level}`);
+    previousLevel = Number(level);
+  }
   assert.equal((html.match(/<h1(?:\s|>)/g) || []).length, 1, `${route}: expected one primary heading`);
   const description = html.match(/<meta name="description" content="([^"]+)"/)?.[1];
   assert(description && !descriptions.has(description), `${route}: missing or duplicate description`);
+  assert(lengthOf(description) <= 160, route + ': description exceeds the 160-character editorial target');
   descriptions.add(description);
   const canonical = html.match(/<link rel="canonical" href="([^"]+)"/)?.[1];
   assert.equal(canonical, `https://outboundos.space${route === '/' ? '' : route}`, `${route}: incorrect canonical`);

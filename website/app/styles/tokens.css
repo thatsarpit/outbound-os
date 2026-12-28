@@ -120,3 +120,38 @@
     --space-section-tight: 40px;
   }
 }
+
+/* The marketing introduction and setup panels use ink on paper. */
+.sky, .header--sky, .section--lead, body:has(.section--lead) .header, body:has(.sky) .site-privacy, body:has(.sky) .site-privacy__settings {
+  color-scheme: light;
+  --bg: #f6f9ff;
+  --surface: #fff;
+  --surface-raised: #edf2fc;
+  --surface-overlay: #dee9ff;
+  --border: #dfe5f0;
+  --border-strong: #cbd5e5;
+  --text: #0b1221;
+  --text-secondary: #425169;
+  --text-muted: #59677e;
+  --accent: var(--text);
+  --accent-fg: var(--surface);
+  --accent-hover: #233352;
+  --accent-muted: var(--surface-overlay);
+  --brand: var(--text);
+  --brand-bright: var(--focus);
+  --brand-soft: var(--surface-raised);
+  --success: #086342;
+  --warning: #924400;
+  --shadow-md: 0 18px 48px rgb(30 62 136 / 10%);
+  --shadow-lg: 0 20px 80px rgb(30 62 136 / 14%);
+  --focus: #1457dc;
+  --sky-blue: #145df5;
+  --focus-muted: #e3edff;
+  --warning-muted: #fff4df;
+  --success-muted: #defff1;
+  --border-subtle: var(--border);
+  --rule-subtle: 1px solid var(--border-subtle);
+  --rule: 1px solid var(--border);
+  --shadow-sm: 0 6px 22px rgb(30 62 136 / 8%), 0 1px 3px rgb(30 62 136 / 6%);
+  color: var(--text);
+}

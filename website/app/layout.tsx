@@ -18,7 +18,7 @@ const inter = localFont({
   variable: '--font-inter',
 })
 
-const HOME_TITLE = 'Outbound OS — Open-source WhatsApp CRM & expert setup'
+const HOME_TITLE = 'Outbound OS — Open-source WhatsApp CRM & Shared Inbox'
 
 export const metadata: Metadata = {
   ...buildMetadata(HOME_TITLE, site.description, '/', { absoluteTitle: true }),

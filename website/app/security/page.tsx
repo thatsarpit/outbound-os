@@ -4,8 +4,8 @@ import { ControlsMatrix } from '@/components/visuals/controls-matrix'
 import { site } from '@/lib/site-content'
 
 export const metadata = buildMetadata(
-  'Security — controls, disclosure and self-hosting duties',
-  'How Outbound OS protects a self-hosted CRM: roles, encrypted credentials, generated keys, signed webhooks. What is not certified, and how to report a vulnerability.',
+  'CRM security and vulnerability reporting',
+  'Review access roles, credential encryption and signed webhooks in Outbound OS. Learn how to secure your deployment and report a vulnerability.',
   '/security',
 )
 
@@ -26,12 +26,16 @@ export default function SecurityPage() {
           <div className="security-hero">
             <Breadcrumbs trail={[{ name: 'Security', path: '/security' }]} />
             <p className="eyebrow">Security</p>
-            <h1>What the code protects. What you protect. What is not certified.</h1>
+            <h1>Security and reporting</h1>
             <p className="lede">
-              Outbound OS handles contact data and the ability to message people in your name, so
-              its defaults are strict. Because the code is open, every control on this page can be
-              read and checked.
+              Review how Outbound OS protects customer records, which safeguards you manage on your server and where formal certifications are still missing.
             </p>
+            <nav className="trust-jumps" aria-label="Security topics">
+              <a href="#controls">Product controls</a>
+              <a href="#hosting">Self-hosting</a>
+              <a href="#assurance">Certifications</a>
+              <a href="#report">Report a vulnerability</a>
+            </nav>
           </div>
         </div>
       </section>
@@ -40,18 +44,18 @@ export default function SecurityPage() {
         <div className="page">
           <div className="section-head">
             <p className="eyebrow">At a glance</p>
-            <h2>What is in place, and what is not.</h2>
+            <h2>Security overview</h2>
           </div>
           <ControlsMatrix />
         </div>
       </section>
 
       <section className="section section--ruled">
-        <div className="page split">
+        <div className="page split" id="controls">
           <div className="section-head split__sticky">
             <p className="eyebrow">In the code</p>
-            <h2>Controls every install gets.</h2>
-            <p>Product behaviour, not a compliance framework or a substitute for one.</p>
+            <h2>Built-in controls</h2>
+            <p>These controls cover product behaviour. Formal compliance requires a separate review.</p>
           </div>
           <dl className="security-ledger stack">
             <div>
@@ -104,10 +108,10 @@ export default function SecurityPage() {
 
       <section className="section section--tight section--ruled">
         <div className="page">
-          <div className="panel security-credentials">
+          <div className="panel security-credentials" id="hosting">
             <div>
               <p className="eyebrow">Self-hosting</p>
-              <h2>What falls to you.</h2>
+              <h2>Your responsibilities</h2>
             </div>
             <p>
               Running your own install means the server is yours to protect: put it behind HTTPS,
@@ -121,10 +125,10 @@ export default function SecurityPage() {
 
       <section className="section section--ruled">
         <div className="page">
-          <div className="section-head">
+          <div className="section-head" id="assurance">
             <p className="eyebrow">Formal assurance</p>
-            <h2>What does not exist yet.</h2>
-            <p>Stated directly, so a review does not have to ask.</p>
+            <h2>Certifications and agreements</h2>
+            <p>Check what evidence is available before a compliance review.</p>
           </div>
           <div className="security-assurance stack">
             <div>
@@ -157,7 +161,7 @@ export default function SecurityPage() {
 
       <section className="section">
         <div className="page">
-          <div className="band security-disclosure">
+          <div className="band security-disclosure" id="report">
             <div>
               <h2>Report a vulnerability privately.</h2>
               <p>

@@ -52,11 +52,11 @@ export default async function IntegrationPage({ params }: { params: Promise<Para
             <div className="integration-hero">
               <div className="integration-identity">
                 <LogoTile brand={integrationBrand[item.slug] ?? 'webhooks'} size={44} />
-                <span>{item.connection.method}</span>
+                <div>
+                  <p className="eyebrow">{item.name}</p>
+                  <span>{item.connection.method}</span>
+                </div>
               </div>
-              <p className="eyebrow">
-                {item.kind} · {item.name}
-              </p>
               <h1>{item.h1}</h1>
               <p className="lede">{item.intro[0]}</p>
               <div className="hero__actions">
@@ -92,22 +92,22 @@ export default async function IntegrationPage({ params }: { params: Promise<Para
                   </li>
                 ))}
               </ol>
-              <div className="integration-map__footer">
+              <a href="#requirements" className="integration-map__footer">
                 <KeyRound size={15} aria-hidden="true" />
-                Your accounts. Your installation.
-              </div>
+                Check requirements <ArrowDown size={15} aria-hidden="true" />
+              </a>
             </figure>
           </div>
         </div>
       </section>
 
-      <section className="section section--ruled integration-readiness">
+      <section id="requirements" className="section section--ruled integration-readiness sky">
         <div className="page">
           <div className="integration-readiness__head">
             <ListChecks size={20} aria-hidden="true" />
             <div>
               <p className="eyebrow">Before you connect</p>
-              <h2>What you need ready.</h2>
+              <h2>What you’ll need</h2>
             </div>
           </div>
           <ul>
@@ -121,11 +121,11 @@ export default async function IntegrationPage({ params }: { params: Promise<Para
         </div>
       </section>
 
-      <section className="section section--ruled" id="setup">
+      <section className="section section--ruled integration-workspace">
         <div className="page split integration-body">
           <div className="section-head">
             <p className="eyebrow">In your workspace</p>
-            <h2>What this connection makes possible.</h2>
+            <h2>What you can do</h2>
             {item.intro.slice(1).map((paragraph) => (
               <p key={paragraph}>{paragraph}</p>
             ))}
@@ -142,13 +142,13 @@ export default async function IntegrationPage({ params }: { params: Promise<Para
               <p>{item.connection.boundary}</p>
             </aside>
           </div>
-          <div className="integration-setup">
+          <div className="integration-setup" id="setup">
             <p className="eyebrow">Connect & verify</p>
-            <h2 className="integration-steps__heading">Set it up, one step at a time.</h2>
+            <h2 className="integration-steps__heading">Setup instructions</h2>
             <ol className="integration-steps">
               {item.steps.map((step, index) => (
                 <li key={step.title}>
-                  <span className="integration-steps__number">
+                  <span aria-hidden="true" className="integration-steps__number">
                     {String(index + 1).padStart(2, '0')}
                   </span>
                   <div>
@@ -161,14 +161,14 @@ export default async function IntegrationPage({ params }: { params: Promise<Para
             <div className="integration-checkpoint">
               <CircleCheck size={20} aria-hidden="true" />
               <div>
-                <h3>Check the whole connection</h3>
+                <h3>Test the connection</h3>
                 <p>{item.connection.checkpoint}</p>
               </div>
             </div>
             {item.code && (
               <details className="integration-code">
                 <summary>
-                  Configuration example<span>View code</span>
+                  Configuration example<span>Show code</span>
                 </summary>
                 <Code label={item.code.label}>{item.code.body}</Code>
               </details>

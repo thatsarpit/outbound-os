@@ -1,11 +1,12 @@
+import { DemoLink } from '@/components/product-examples'
 import Link from 'next/link'
 import { Breadcrumbs, InstallBand } from '@/components/content'
 import { buildMetadata } from '@/lib/metadata'
 import { PipelineBoard } from '@/components/visuals/pipeline-board'
 
 export const metadata = buildMetadata(
-  'Features — WhatsApp CRM, campaigns, follow-ups, orders',
-  'Every Outbound OS feature: lead capture, WhatsApp and email inbox, lead scoring, campaigns, follow-ups that stop on reply, orders and invoices, MCP, reporting and roles.',
+  'WhatsApp CRM features, campaigns and orders',
+  'Explore lead capture, a shared WhatsApp and email inbox, lead scoring, campaigns, follow-ups that stop on reply, orders, invoices and reports.',
   '/capabilities',
 )
 
@@ -15,24 +16,15 @@ export default function CapabilitiesPage() {
   return (
     <>
       <section className="section section--lead hero-ground">
-        <div className="page">
+        <div className="page product-intro">
           <div className="section-head capabilities-lead">
             <Breadcrumbs trail={[{ name: 'Capabilities', path: '/capabilities' }]} />
             <p className="eyebrow">Capabilities</p>
-            <h1>The working surface, grouped by responsibility.</h1>
+            <h1>Explore the CRM by task.</h1>
             <p className="lede">
-              Outbound OS covers the path from a new enquiry to an owned conversation, controlled
-              follow-up and a pipeline a manager or an approved AI client can inspect.
+              Capture leads, assign conversations and track follow-ups, orders and invoices. Jump to the tools your team uses every day.
             </p>
-          </div>
-        </div>
-      </section>
-
-      <section className="section section--tight section--ruled">
-        <div className="page split capabilities-index-wrap">
-          <div className="section-head">
-            <p className="eyebrow">On this page</p>
-            <h2>Browse by operating responsibility.</h2>
+            <DemoLink />
           </div>
           <nav className="panel capabilities-index" aria-label="Capability groups">
             <a href="#crm">CRM &amp; intake</a>
@@ -102,7 +94,16 @@ export default function CapabilitiesPage() {
       </section>
 
       <section id="messaging" className="section section--ruled section--raised capability-anchor">
-        <div className="page split split--reverse">
+        <div className="page split split--reverse product-reverse">
+          <div className="section-head">
+            <p className="eyebrow">Inbox &amp; messaging</p>
+            <h2>Work the conversation without losing the CRM state.</h2>
+            <p>
+              The inbox is not a second record. It is the customer history attached to the same lead
+              the pipeline uses.
+              Filter loaded conversations by wait time, unread status or assignment and open the oldest request.
+            </p>
+          </div>
           <div className="stack capability-list">
             <article>
               <h3>WhatsApp Business conversations</h3>
@@ -139,15 +140,6 @@ export default function CapabilitiesPage() {
                 people responsible for the customer.
               </p>
             </article>
-          </div>
-          <div className="section-head">
-            <p className="eyebrow">Inbox &amp; messaging</p>
-            <h2>Work the conversation without losing the CRM state.</h2>
-            <p>
-              The inbox is not a second record. It is the customer history attached to the same lead
-              the pipeline uses.
-              Filter loaded conversations by wait time, unread status or assignment and open the oldest request.
-            </p>
           </div>
         </div>
       </section>
@@ -203,7 +195,16 @@ export default function CapabilitiesPage() {
       </section>
 
       <section id="campaigns" className="section section--ruled capability-anchor">
-        <div className="page split split--reverse">
+        <div className="page split split--reverse product-reverse">
+          <div className="section-head">
+            <p className="eyebrow">Campaigns &amp; follow-up</p>
+            <h2>Follow up until a customer replies.</h2>
+            <p>
+              The system can execute an approved plan. The team decides who should be contacted and
+              what the message is allowed to promise.
+              Search campaigns by name or status and review audience, accepted contacts, replies and failures.
+            </p>
+          </div>
           <div className="stack capability-list">
             <article>
               <h3>Draft and targeted campaigns</h3>
@@ -211,6 +212,11 @@ export default function CapabilitiesPage() {
                 Create campaigns against a defined lead filter, preview the matching audience and
                 keep the campaign in draft until it is ready.
                 Admins can resume setup and record a draft review without sending.
+              </p>
+            </article>
+            <article>
+              <h3>Sequence planning and review</h3>
+              <p>
                 In Sequences, managers and admins
                 can plan up to 12 email and WhatsApp steps and preview them with sample data.
                 They can also preview eligibility and personalized text for selected leads,
@@ -243,15 +249,6 @@ export default function CapabilitiesPage() {
                 already completed.
               </p>
             </article>
-          </div>
-          <div className="section-head">
-            <p className="eyebrow">Campaigns &amp; follow-up</p>
-            <h2>Consistency with a real stop condition.</h2>
-            <p>
-              The system can execute an approved plan. The team decides who should be contacted and
-              what the message is allowed to promise.
-              Search campaigns by name or status and review audience, accepted contacts, replies and failures.
-            </p>
           </div>
         </div>
       </section>
@@ -354,6 +351,11 @@ export default function CapabilitiesPage() {
                   as the verified cause of revenue. Admins can compare recorded deliveries, bounces,
                   complaints and unsubscribes by sender or domain for the last 7 or 30 days.
                   Coverage depends on the events available from each provider.
+                </p>
+              </article>
+              <article>
+                <h3>Campaign reports and sender controls</h3>
+                <p>
                   Campaign reports group outcomes by sender, channel, recipient domain, variant and day, with CSV export.
                   Opted-in secondary workspaces can cap automated email by active day and hold
                   sends when recent bounce or complaint rates cross the warmup thresholds.

@@ -18,15 +18,15 @@ export default function CompanyPage() {
           <div>
             <Breadcrumbs trail={[{ name: 'About', path: '/company' }]} />
             <p className="eyebrow">About</p>
-            <h1>Built to run a real sales desk. Now open source.</h1>
+            <h1>From our sales desk <span>to yours.</span></h1>
             <p className="lede">
               Outbound OS started as the system behind a pharmaceutical export
-              business answering buyers from marketplace, WhatsApp and email
+              business answering buyers on marketplaces, WhatsApp and email
               across markets. The work behind that sales desk became a shared
               inbox, lead records and follow-up workflows, released under {site.license}.
             </p>
             <div className="company-hero__actions">
-              <a className="cta-link" href={site.githubUrl}>Meet the project on GitHub<ArrowUpRight size={14} aria-hidden="true" /></a>
+              <a className="cta-link" href={site.githubUrl}>Explore the code<ArrowUpRight size={14} aria-hidden="true" /></a>
               <Link className="cta-link" href="/contact">Talk to the team<ArrowRight size={14} aria-hidden="true" /></Link>
             </div>
           </div>
@@ -41,7 +41,7 @@ export default function CompanyPage() {
 
       <section className="section section--tight section--ruled">
         <div className="page company-accountability">
-          <div><p className="eyebrow">Built in the open</p><h2>The work is visible.</h2></div>
+          <div><p className="eyebrow">Built in the open</p><h2>Follow the project.</h2></div>
           <p>Read the source, follow releases and see how issues are handled. Setup and hosting are optional services from the people working on the project.</p>
           <a className="cta-link" href={site.releasesUrl}>See the releases<ArrowUpRight size={14} aria-hidden="true" /></a>
         </div>
@@ -51,7 +51,7 @@ export default function CompanyPage() {
         <div className="page split">
           <div className="section-head split__sticky">
             <p className="eyebrow">The product</p>
-            <h2>One operating record across the channels already in use.</h2>
+            <h2>One record for every conversation.</h2>
             <p>Outbound OS does not ask a business to abandon the identities its customers already know. It connects those accounts to consistent CRM work.</p>
           </div>
           <div className="company-product stack">
@@ -66,7 +66,7 @@ export default function CompanyPage() {
       <section className="section section--tight section--raised section--ruled">
         <div className="page company-audience">
           <p className="eyebrow">Who it is for</p>
-          <h2>Businesses where customer conversation is operating work.</h2>
+          <h2>Built for teams that sell through conversations.</h2>
           <p>
             Built for teams whose sales day happens across WhatsApp, email and
             other customer channels. The common need is practical: see the
@@ -83,7 +83,7 @@ export default function CompanyPage() {
             <article><h3>AI access should expose real tools and real consequences.</h3><p>MCP makes the CRM available to approved clients, while sending and destructive actions remain explicit.</p></article>
             <article><h3>Direction should not be confused with availability.</h3><p>The roadmap separates what ships today from what is being built and what is only a plan.</p></article>
           </div>
-          <div className="section-head"><p className="eyebrow">The thesis</p><h2>Make the routine work consistent. Keep judgement accountable.</h2></div>
+          <div className="section-head"><p className="eyebrow">Our principles</p><h2>How we build Outbound OS.</h2></div>
         </div>
 
       </section>

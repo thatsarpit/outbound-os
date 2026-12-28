@@ -17,7 +17,7 @@
 .integration-jump a { min-height: 44px; display: inline-flex; align-items: center; gap: 9px; border: var(--rule); border-radius: var(--r-md); padding: 11px 14px; color: var(--text-secondary); font-size: 13px; background: var(--surface); }
 .integration-jump a:hover { border-color: var(--border-strong); color: var(--text); }
 .integration-jump a > span { margin-left: 9px; font-variant-numeric: tabular-nums; color: var(--text-muted); }
-.integration-directory .dir-group { scroll-margin-top: 96px; }
+.integration-directory .dir-group { scroll-margin-top: 10px; }
 .integration-group-heading { display: flex; align-items: flex-start; gap: 14px; margin-bottom: 23px; }
 .integration-group-heading > svg { margin-top: 3px; flex-shrink: 0; color: var(--text-muted); }
 .integration-group-heading h2 { font-size: 1.375rem; }
@@ -53,7 +53,7 @@
 .integration-readiness ul { display: grid; gap: 15px; list-style: none; }
 .integration-readiness li { display: flex; align-items: flex-start; gap: 9px; color: var(--text-secondary); font-size: 13px; line-height: 1.6; }
 .integration-readiness li > svg { flex-shrink: 0; margin-top: 3px; color: var(--text-muted); }
-#setup { scroll-margin-top: 72px; }
+#setup { scroll-margin-top: 10px; }
 .integration-body { align-items: start; }
 .integration-capabilities { display: grid; gap: 16px; margin-top: 30px; list-style: none; }
 .integration-capabilities li { display: flex; align-items: flex-start; gap: 11px; font-size: 14px; color: var(--text-secondary); line-height: 1.65; }

@@ -1,3 +1,4 @@
+import { HostDiagram } from '@/components/product-examples'
 import Link from 'next/link'
 import { ArrowRight } from 'lucide-react'
 import {
@@ -14,7 +15,7 @@ import { installCommands, site } from '@/lib/site-content'
 
 export const metadata = buildMetadata(
   'Self-hosted CRM with Docker — open source',
-  'Run Outbound OS on your own infrastructure with Docker Compose. An open-source CRM with a shared inbox, SQLite database, backups and optional MCP server. AGPL-3.0.',
+  'Run an open-source CRM on your own server with Docker Compose. Outbound OS includes a shared inbox, a SQLite database, backups and an optional MCP server.',
   '/self-hosted-crm',
 )
 
@@ -53,28 +54,31 @@ export default function SelfHostedCrmPage() {
   return (
     <>
       <section className="section section--lead hero-ground">
-        <div className="page landing-hero">
-          <Breadcrumbs
-            trail={[{ name: 'Self-hosted CRM', path: '/self-hosted-crm' }]}
-          />
-          <LogoPair brands={['outboundos', 'docker']} />
-          <p className="eyebrow">Self-hosted CRM</p>
-          <h1>A CRM that runs on your server, not someone else&rsquo;s.</h1>
-          <p className="lede">
-            Outbound OS is an open-source CRM and outreach platform you run
-            with Docker Compose. Leads, conversations and channel
-            credentials live in your own database, on a machine you control,
-            with no per-seat software bill.
-          </p>
-          <div className="hero__actions">
-            <Link href="/docs/install" className="btn btn--primary btn--lg">
-              Install and sign in
-            </Link>
-            <a href={site.githubUrl} className="cta-link">
-              View on GitHub
-              <ArrowRight size={15} aria-hidden="true" />
-            </a>
+        <div className="page product-intro">
+          <div className="landing-hero">
+            <Breadcrumbs
+              trail={[{ name: 'Self-hosted CRM', path: '/self-hosted-crm' }]}
+            />
+            <LogoPair brands={['outboundos', 'docker']} />
+            <p className="eyebrow">Self-hosted CRM</p>
+            <h1>Run your CRM on your own server.</h1>
+            <p className="lede">
+              Outbound OS is an open-source CRM and outreach platform you run
+              with Docker Compose. Leads, conversations and channel
+              credentials live in your own database, on a machine you control,
+              with no per-seat software bill.
+            </p>
+            <div className="hero__actions">
+              <Link href="/docs/install" className="btn btn--primary btn--lg">
+                Install and sign in
+              </Link>
+              <a href={site.githubUrl} className="cta-link">
+                View on GitHub
+                <ArrowRight size={15} aria-hidden="true" />
+              </a>
+            </div>
           </div>
+          <HostDiagram />
         </div>
       </section>
 
@@ -89,7 +93,7 @@ export default function SelfHostedCrmPage() {
               business details and first channel.
             </p>
           </div>
-          <div>
+          <div className="hosting-notes">
             <Code label="Terminal">
               {installCommands.map((line) => `$ ${line}`).join('\n')}
             </Code>
@@ -163,13 +167,13 @@ export default function SelfHostedCrmPage() {
         <div className="page">
           <div className="section-head">
             <p className="eyebrow">Trade-offs</p>
-            <h2>Self-hosted or hosted: an honest comparison.</h2>
+            <h2>Who manages what?</h2>
           </div>
           <div className="comparison-wrap">
-            <table className="comparison comparison--compact">
+            <table className="comparison comparison--compact product-comparison">
               <thead>
                 <tr>
-                  <th scope="col"></th>
+                  <th scope="col">Feature</th>
                   <th scope="col">Self-hosted Outbound OS</th>
                   <th scope="col">A typical hosted CRM</th>
                 </tr>
@@ -177,37 +181,37 @@ export default function SelfHostedCrmPage() {
               <tbody>
                 <tr>
                   <th scope="row">Where the data lives</th>
-                  <td>
+                  <td data-field="Self-hosted Outbound OS">
                     <strong>Your server</strong>, your database file
                   </td>
-                  <td>The vendor&rsquo;s infrastructure</td>
+                  <td data-field="A typical hosted CRM">The vendor&rsquo;s infrastructure</td>
                 </tr>
                 <tr>
                   <th scope="row">Pricing</th>
-                  <td>
+                  <td data-field="Self-hosted Outbound OS">
                     <strong>Free software</strong>; you pay for the server
                   </td>
-                  <td>Usually per seat or per contact, per month</td>
+                  <td data-field="A typical hosted CRM">Usually per seat or per contact, per month</td>
                 </tr>
                 <tr>
                   <th scope="row">Changing the product</th>
-                  <td>
+                  <td data-field="Self-hosted Outbound OS">
                     <strong>Edit the code</strong>, or add a webhook source in
                     settings
                   </td>
-                  <td>Limited to what the vendor exposes</td>
+                  <td data-field="A typical hosted CRM">Limited to what the vendor exposes</td>
                 </tr>
                 <tr>
                   <th scope="row">Updates and uptime</th>
-                  <td>Your job: two commands to update</td>
-                  <td>
+                  <td data-field="Self-hosted Outbound OS">Your job: two commands to update</td>
+                  <td data-field="A typical hosted CRM">
                     <strong>The vendor&rsquo;s job</strong>
                   </td>
                 </tr>
                 <tr>
                   <th scope="row">Support</th>
-                  <td>GitHub issues and Discussions, or managed hosting</td>
-                  <td>
+                  <td data-field="Self-hosted Outbound OS">GitHub issues and Discussions, or managed hosting</td>
+                  <td data-field="A typical hosted CRM">
                     <strong>Vendor support</strong>, by plan
                   </td>
                 </tr>
@@ -223,7 +227,7 @@ export default function SelfHostedCrmPage() {
       </section>
 
       <section className="section section--ruled">
-        <div className="page landing-cols">
+        <div className="page landing-cols hosting-notes">
           <div>
             <h3>Backups</h3>
             <p>

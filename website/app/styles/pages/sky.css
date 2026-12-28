@@ -1,0 +1,240 @@
+/* A floating navigation bar keeps the same keyboard and mobile menus. */
+body:has(.header--sky) { background: linear-gradient(rgb(246 249 255), rgb(246 249 255)) top / 100% 100px no-repeat var(--bg); }
+.header { width: min(1110px, calc(100% - 32px)); margin: 18px auto 0; top: 14px; border-radius: 32px; border: var(--rule); }
+.header__inner { padding: 0 10px 0 21px; height: 58px; }
+.header .btn, .header__link { border-radius: 40px; }
+.header__actions .btn { height: 39px; padding-inline: 18px; }
+.header .wordmark__mark { width: 27px; height: 27px; }
+.header .wordmark__name { font-size: 17px; letter-spacing: -.045em; font-weight: 600; }
+.header__menu { border-radius: 0 0 26px 26px; max-height: calc(100dvh - 96px); }
+.header--sky { background: rgb(255 255 255 / 94%); box-shadow: var(--shadow-sm); }
+.header--sky .header__nav { margin-inline: auto; }
+.header--sky .header__github, .header--sky .header__demo { display: none; }
+.header--sky .header__signin { display: block; color: var(--text); margin-right: 10px; font-size: 14px; }
+.header--sky .header__link { color: var(--text); }
+.header--sky .header__inner { gap: 8px; }
+.header--sky .mega-menu { border-radius: 20px; box-shadow: var(--shadow-sm); }
+
+/* Keep the analytics choice compact and equally accessible. */
+body .site-privacy { padding: 16px; border-radius: 18px; width: min(348px, 100vw - 32px); box-shadow: var(--shadow-sm); }
+body .site-privacy__title { font-size: 14px; margin: 0 0 4px; }
+body .site-privacy__message { font-size: 12px; margin: 0 0 12px; }
+body .site-privacy__actions { display: inline-flex; }
+body .site-privacy__link { margin: 0 0 0 12px; vertical-align: middle; }
+body .site-privacy .site-privacy-button { padding: 8px 11px; border-radius: 24px; font-size: 12px; }
+
+.sky { background: var(--surface); }
+.sky-hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  text-align: center;
+  padding: clamp(78px, 7vw, 120px) 20px 28px;
+  background:
+    url('/channel-lines.svg') center 0 / max(100%, 1180px) 780px no-repeat,
+    radial-gradient(ellipse 48% 40% at 88% 60%, rgb(170 198 255 / 68%), transparent),
+    radial-gradient(ellipse 48% 40% at 16% 61%, rgb(159 216 255 / 60%), transparent),
+    linear-gradient(var(--bg), white 45%, var(--surface-raised) 72%, white 97%);
+}
+.sky-links { position: absolute; inset: 0; width: min(100%, 1500px); margin: auto; pointer-events: none; }
+.sky-links a {
+  --size: clamp(56px, 5.5vw, 82px);
+  position: absolute;
+  width: var(--size);
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  border: 1px solid white;
+  border-radius: 27%;
+  background: linear-gradient(155deg, white 55%, var(--bg));
+  box-shadow: inset 0 -3px 3px rgb(78 117 194 / 9%), 0 0 0 1px rgb(33 100 211 / 8%), 0 13px 26px -7px rgb(38 75 150 / 22%), 0 3px 6px rgb(38 75 150 / 6%);
+  pointer-events: auto;
+  transition: translate .32s, rotate .32s;
+}
+.sky-links svg { max-width: 58%; height: auto; }
+.sky-links a:nth-child(1) { left: 13%; top: 14%; rotate: -13deg; }
+.sky-links a:nth-child(2) { right: 13%; top: 13%; rotate: 12deg; }
+.sky-links a:nth-child(3) { left: 5%; top: 31%; rotate: 10deg; scale: .84; }
+.sky-links a:nth-child(4) { right: 18%; top: 42%; rotate: 12deg; scale: .75; }
+.sky-links a:nth-child(5) { right: 5%; top: 29%; rotate: -10deg; }
+.sky-links a:nth-child(6) { left: 19%; top: 41%; rotate: -10deg; scale: .75; }
+.sky-links a:hover { translate: 0 -8px; rotate: 0deg; }
+.sky-tag, .sky-button, .sky-actions, .sky-integrations, .sky a:has(>svg) { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.sky-tag { border-radius: 24px; padding: 6px 12px; font-size: 13px; font-weight: 500; background: var(--surface); border: var(--rule); box-shadow: var(--shadow-sm); }
+.sky-tag svg:first-child, .sky a.sky-tag:hover { color: var(--focus); }
+.sky h1 { font-size: clamp(42px, 6.18vw, 100px); letter-spacing: -.06em; font-weight: 600; line-height: 1.025; margin-block: 25px 22px; }
+.sky h1 span { color: var(--sky-blue); }
+.sky-copy > p { font-size: clamp(17px, 1.38vw, 21px); letter-spacing: -.025em; line-height: 1.52; color: var(--text-secondary); margin: auto; max-width: 46ch; text-wrap: balance; }
+.sky-actions { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 30px; }
+.sky-button {
+  height: 52px;
+  padding-inline: 23px;
+  border-radius: 40px;
+  background: var(--text);
+  color: var(--surface);
+  border: 1px solid transparent;
+  box-shadow: var(--shadow-sm);
+  font-weight: 500;
+  font-size: 15px;
+  letter-spacing: -.02em;
+  transition: translate .18s, box-shadow .18s;
+}
+.sky .paper { background: var(--surface); color: var(--text); border: var(--rule); }
+.sky-button:hover { translate: 0 -2px; box-shadow: 0 9px 26px rgb(51 83 160 / 21%); }
+
+/* Sample conversations stay local. The product tour below shows real UI. */
+.sample {
+  display: grid;
+  grid-template-columns: 62px 27% 1fr 21%;
+  width: min(100%, 1050px);
+  margin: 70px auto 0;
+  background: white;
+  border-radius: 22px;
+  text-align: left;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 1.45;
+  letter-spacing: -.015em;
+  box-shadow: 0 0 0 1px rgb(40 74 152 / 13%), 0 0 0 9px rgb(255 255 255 / 56%), 0 0 0 10px rgb(69 107 197 / 9%), 0 22px 70px -24px rgb(42 80 167 / 38%);
+}
+.sample > div + div { border-left: var(--rule); }
+.sample strong, .sample-chat a, .sample-record div, .sample-chat strong span { display: flex; align-items: center; gap: 8px; }
+.sample strong { height: 61px; font-size: 15px; padding: 0 20px; border-bottom: var(--rule); font-weight: 600; letter-spacing: -.035em; }
+.sample small, .sample time, .sample-note { color: var(--text-secondary); font-size: 12px; font-weight: 400; }
+.sample-rail { display: flex; flex-direction: column; align-items: center; gap: 25px; padding: 16px 0; background: var(--bg); color: var(--text-muted); }
+.sample-rail svg:first-child { width: 29px; margin-bottom: 12px; color: var(--text); }
+.sample-rail svg:nth-child(3) { color: var(--sky-blue); background: var(--surface-overlay); box-shadow: 0 0 0 9px var(--surface-overlay); border-radius: 3px; }
+.sample-list strong small, .sample-record span { background: var(--surface-raised); color: var(--focus); border-radius: 12px; padding: 2px 7px; font-size: 11px; }
+.sample-name { display: none; }
+.sample-list button { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 11px; text-align: left; padding: 17px 11px; margin: 6px; width: calc(100% - 12px); cursor: pointer; border-radius: 12px; font-weight: 550; }
+.sample-list button:hover { background: var(--bg); }
+.sample-list button[aria-pressed=true] { background: var(--surface-raised); }
+.portrait { display: grid; place-items: center; width: 38px; height: 38px; position: relative; border-radius: 50%; font-size: 12px; color: var(--text); background: rgb(255 218 190); }
+.tint-1 { background: rgb(202 229 255); }
+.tint-2 { background: rgb(223 213 255); }
+.portrait span { position: absolute; right: -4px; bottom: -3px; background: white; padding: 2px; border-radius: 50%; }
+.sample-list button > span:nth-child(2) { min-width: 0; }
+.sample-list button small { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; margin-top: 4px; }
+.sample time { align-self: start; font-size: 11px; }
+.sample-chat { display: flex; flex-direction: column; }
+.sample-chat strong span { margin-left: auto; font-size: 12px; font-weight: 500; letter-spacing: 0; gap: 5px; }
+.sample-chat > div { padding: 18px 22px; min-height: 232px; }
+.sample-chat small { display: block; text-align: center; font-size: 11px; }
+.sample-chat p { width: fit-content; max-width: 80%; margin-top: 13px; padding: 10px 14px; border-radius: 15px 15px 15px 3px; background: var(--surface-raised); font-size: 13px; color: var(--text); }
+.sample-chat p:nth-of-type(2) { margin-left: auto; background: var(--focus); color: white; border-radius: 15px 15px 3px; }
+.sample-chat p svg { display: inline; vertical-align: middle; }
+.sample-chat a { margin: auto 20px 20px; border: var(--rule); border-radius: 12px; padding: 11px; color: var(--text-secondary); }
+.sample-chat a:hover { background: var(--bg); }
+.sample-chat a svg:last-child { margin-left: auto; }
+.sample-record { padding: 0 20px; font-weight: 500; }
+.sample-record strong { margin: 0 -20px; }
+.sample-record small { display: block; margin: 21px 0 6px; }
+.sample-record div { margin-top: 6px; font-size: 12px; color: var(--focus); }
+.sky .sample-note { margin: 28px auto 0; }
+
+.sky .sky-integrations { display: flex; flex-wrap: wrap; gap: 20px 34px; font-weight: 550; font-size: 15px; letter-spacing: -.035em; padding-block: 42px 64px; }
+.sky-integrations a:last-child, .lead-journey a, .sky-start a { color: var(--focus); font-size: 14px; font-weight: 500; }
+.sky :is(.lead-journey, .sky-start, .sky-integrations) a:hover { text-decoration: underline; text-underline-offset: 4px; }
+.sky h2, .night-tour h2 { font-size: clamp(36px,4.2vw,62px); letter-spacing: -.052em; line-height: 1.065; }
+.lead-journey, .sky-start { padding-block: var(--space-section); border-top: var(--rule); }
+.sky article h3 { font-size: 23px; letter-spacing: -.045em; }
+.sky article p, .sky-start p { margin-block: 10px 22px; }
+.night-tour {
+  background:
+    radial-gradient(ellipse 65% 32% at 50% 33%, rgb(37 84 199 / 54%), transparent),
+    linear-gradient(transparent, var(--bg) 72%),
+    linear-gradient(rgb(255 255 255 / 4%) 1px, transparent 1px) center top / 54px 54px,
+    linear-gradient(90deg, rgb(255 255 255 / 4%) 1px, transparent 1px) center top / 54px 54px, var(--bg);
+}
+.night-tour .page > :is(h2,p) { text-align: center; margin: 0 auto 20px; }
+.night-tour .tour { margin-block: 42px var(--space-section); }
+.night-tour .tour__tabs { margin-inline: auto; justify-content: center; }
+.night-tour .os-agent { align-items: center; }
+.sky-start { display: grid; grid-template-columns: 1fr 1fr; gap: 8%; }
+.sky-start h2 { max-width: 12ch; }
+.sky-start article { display: flex; gap: 22px; }
+.sky-start article svg { flex-shrink: 0; margin-top: 3px; color: var(--focus); }
+.sky-start article + article { border-top: var(--rule); margin-top: 30px; padding-top: 30px; }
+.sky-end { text-align: center; padding: var(--space-section) 20px; background: linear-gradient(white, var(--surface-overlay)); }
+.sky-end p { margin: 28px auto 0; font-size: 14px; }
+.sky-end p a { text-decoration: underline; text-underline-offset: 4px; }
+@media (max-width: 1099px) {
+  .header { margin-top: 12px; top: 10px; }
+  .header__inner { height: 52px; }
+  .header--sky .header__actions { display: flex; margin-left: auto; }
+  .sky-links a:nth-child(1) { left: 10%; }
+  .sky-links a:nth-child(2) { right: 10%; }
+  .sample { grid-template-columns: 56px 35% 1fr; }
+  .sample-record { display: none; }
+}
+@media (max-width: 830px) {
+  .sky-links a:nth-child(n+3) { display: none; }
+  .sky-links a:nth-child(1) { top: 8%; left: 6%; }
+  .sky-links a:nth-child(2) { top: 8%; right: 6%; }
+  .sample { grid-template-columns: 38% 1fr; }
+  .sample-rail { display: none; }
+  .sky-start { grid-template-columns: 1fr; gap: 34px; }
+  .sky-start h2 { max-width: none; }
+}
+@media (max-width: 640px) {
+  .header { width: calc(100% - 22px); }
+  .header .wordmark { gap: 5px; }
+  .header .wordmark__name { font-size: 15px; }
+  .header .wordmark__mark { width: 22px; height: 22px; }
+  .header__inner { padding: 0 5px 0 13px; }
+  .header--sky .header__actions .btn { height: 36px; padding-inline: 12px; font-size: 12px; }
+  .header--sky .header__signin { display: none; }
+  .sky-hero { padding: 68px 14px 18px; background-size: 820px 590px, auto, auto, auto; }
+  .sky h1 { font-size: 9.24vw; margin: 26px 0 18px; line-height: 1.07; }
+  .sky-tag { font-size: 11px; }
+  .sky-links a { --size: 40px; }
+  .sky-links a:nth-child(1) { left: 4%; top: 6%; }
+  .sky-links a:nth-child(2) { right: 4%; top: 6%; }
+  .sky-copy > p { font-size: 16px; max-width: 35ch; }
+  .sky-actions { gap: 8px; margin-top: 24px; }
+  .sky-button { font-size: 13px; padding-inline: 13px; height: 46px; }
+  .sample { grid-template-columns: 100%; margin-top: 46px; max-width: 440px; }
+  .sample-list { display: flex; align-items: center; border-bottom: var(--rule); }
+  .sample-list strong { border: 0; margin-right: auto; padding: 0 12px; }
+  .sample-list button { width: auto; padding: 5px; margin: 4px; }
+  .sample-list button[aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--sky-blue); }
+  .sample-list button > span:nth-child(2), .sample-list time { display: none; }
+  .sample-list .sample-name { display: block; width: 1px; height: 1px; overflow: hidden; position: absolute; clip-path: inset(50%); }
+  .sample-chat strong { border: 0; height: 51px; }
+  .sample-chat > div { padding: 0 16px 16px; }
+  .sky .sample-note { font-size: 11px; }
+  .sky .sky-integrations { gap: 22px; font-size: 13px; padding-block: 18px 45px; }
+  .sky article h3 { font-size: 21px; }
+}
+@media (max-width: 370px) {
+  .sky-button { font-size: 12px; padding-inline: 9px; }
+  .sky-links a { --size: 30px; }
+  .header--sky .header__actions .btn { font-size: 11px; padding-inline: 8px; }
+  .sample-list strong small { display: none; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .sky-links a { animation: connect .72s cubic-bezier(.22, .72, .24, 1) backwards; }
+  .sky-links a:nth-child(n+3) { animation-delay: .09s; }
+  .sky-links a:nth-child(n+5) { animation-delay: .18s; }
+  .night-tour .tour__panel:not([hidden]) { animation: connect .26s ease-out; }
+  @keyframes connect { from { transform: translateY(14px); opacity: .3; } }
+}
+
+/* Landing pages share the home palette above the product evidence. */
+.section--lead {
+  background: radial-gradient(ellipse at 92% 40%, var(--surface-overlay), transparent 57%), linear-gradient(var(--bg), var(--surface));
+  padding-top: clamp(52px, 6vw, 92px);
+}
+.section--lead.hero-ground::before { background: none; }
+.section--lead.hero-ground::after { opacity: .23; }
+.section--lead .btn { border-radius: 30px; }
+.section--lead .eyebrow { color: var(--focus); }
+.section--lead h1 { letter-spacing: -.05em; font-weight: 600; line-height: 1.07; }
+.section--lead .eyebrow + h1 { margin-top: 14px; }
+.section--lead :is(.integration-overview, .integration-map, .pricing-choice > article) { box-shadow: var(--shadow-md); border-radius: 22px; }
+.section--lead .integration-overview__focus { background: var(--surface-overlay); }
+.section--lead .integration-overview > svg { color: var(--focus); }
+.section--lead .logo-tile__self { color: var(--text); }
+.section--lead .prose { --measure: 70ch; }
+.section--lead:has(.docs-nav) { background: linear-gradient(var(--bg), var(--surface) 660px); }

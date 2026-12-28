@@ -1,3 +1,4 @@
+import { LeadExample } from '@/components/product-examples'
 import Link from 'next/link'
 import { ArrowRight } from 'lucide-react'
 import { Breadcrumbs, Code, Faq, InstallBand, Related } from '@/components/content'
@@ -5,8 +6,8 @@ import { buildMetadata } from '@/lib/metadata'
 import { LogoPair } from '@/components/logo-pair'
 
 export const metadata = buildMetadata(
-  'Open-source form backend that replies on WhatsApp',
-  'Connect website forms to your self-hosted CRM. Capture leads and consent, merge repeat submissions, and queue eligible first-contact messages on configured channels.',
+  'Form backend with WhatsApp follow-ups',
+  'Connect website forms to your self-hosted CRM. Capture consent, merge repeat submissions and queue first messages for eligible leads.',
   '/form-backend',
 )
 
@@ -52,26 +53,29 @@ export default function FormBackendPage() {
   return (
     <>
       <section className="section section--lead hero-ground">
-        <div className="page landing-hero">
-          <Breadcrumbs trail={[{ name: 'Form backend', path: '/form-backend' }]} />
-          <LogoPair brands={['forms', 'outboundos', 'whatsapp']} />
-          <p className="eyebrow">Form backend</p>
-          <h1>From your website form to a working customer record.</h1>
-          <p className="lede">
-            Point any HTML form at Outbound OS. Each submission becomes a lead,
-            with the source and consent you collect. Configure eligible first
-            contact and follow-ups on your connected channels. Open source,
-            on your own server, with no software submission quota.
-          </p>
-          <div className="hero__actions">
-            <Link href="/docs/website-forms" className="btn btn--primary btn--lg">
-              Set up a form
-            </Link>
-            <Link href="/docs/install" className="cta-link">
-              Install first
-              <ArrowRight size={15} aria-hidden="true" />
-            </Link>
+        <div className="page product-intro">
+          <div className="landing-hero">
+            <Breadcrumbs trail={[{ name: 'Form backend', path: '/form-backend' }]} />
+            <LogoPair brands={['forms', 'outboundos', 'whatsapp']} />
+            <p className="eyebrow">Form backend</p>
+            <h1>Turn website forms into CRM leads.</h1>
+            <p className="lede">
+              Point any HTML form at Outbound OS. Each submission becomes a lead,
+              with the source and consent you collect. Configure eligible first
+              contact and follow-ups on your connected channels. Open source,
+              on your own server, with no software submission quota.
+            </p>
+            <div className="hero__actions">
+              <Link href="/docs/website-forms" className="btn btn--primary btn--lg">
+                Set up a form
+              </Link>
+              <Link href="/docs/install" className="cta-link">
+                Install first
+                <ArrowRight size={15} aria-hidden="true" />
+              </Link>
+            </div>
           </div>
+          <LeadExample />
         </div>
       </section>
 
@@ -79,14 +83,12 @@ export default function FormBackendPage() {
         <div className="page split">
           <div className="section-head">
             <p className="eyebrow">The whole setup</p>
-            <h2>One form tag. No server code.</h2>
+            <h2>Connect your form with HTML.</h2>
             <p>
-              The setup wizard gives you this form with your address and key
-              filled in. Keep the fields you need; the names are recognised
-              automatically.
+              The setup wizard fills in the form address and source key. Keep the fields you need. Outbound OS recognises their names automatically.
             </p>
           </div>
-          <Code label="contact.html">{snippet}</Code>
+          <div className="form-snippet"><Code label="contact.html">{snippet}</Code></div>
         </div>
       </section>
 

@@ -34,7 +34,8 @@ if (fs.existsSync(path.join(outDir, 'sitemap.xml'))) {
   test('built export validates sitemap, robots, 404 canonical, and install page', () => {
     const sitemap = fs.readFileSync(path.join(outDir, 'sitemap.xml'), 'utf8');
     const urls = [...sitemap.matchAll(/<loc>(.*?)<\/loc>/g)].map((m) => m[1]);
-    assert.equal(urls.length, 38);
+    assert.equal(urls.length, 39);
+    assert.ok(urls.includes('https://outboundos.space/whatsapp-automation'));
     for (const url of urls) {
       assert.doesNotMatch(url, /^https:\/\/outboundos\.space\/.+\/$/);
     }

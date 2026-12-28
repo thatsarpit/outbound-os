@@ -174,6 +174,11 @@ export default function WhatsAppCloudApiDoc() {
         or set <code>WA_FIRST_TOUCH_TEMPLATE</code> as a default. Imported, paused, opted-out or
         otherwise ineligible records should not receive automatic first contact.
       </p>
+      <p>
+        Once your number is connected, follow the{' '}
+        <Link href="/whatsapp-automation">WhatsApp automation guide</Link> to test a quote
+        request from your website and check that a reply cancels queued follow-ups.
+      </p>
     </DocsShell>
   )
 }

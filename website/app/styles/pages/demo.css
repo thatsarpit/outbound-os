@@ -3,7 +3,7 @@
    it is read once, while the form is worked through. */
 
 .demo__body { margin-top: 44px; }
-#request { scroll-margin-top: 80px; }
+#request { scroll-margin-top: 10px; }
 
 .demo__aside h2 { margin-bottom: 12px; font-size: 1.125rem; }
 

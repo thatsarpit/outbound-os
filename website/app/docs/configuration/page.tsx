@@ -149,7 +149,7 @@ export default function ConfigurationDoc() {
           <h2 id={group.id}>{group.heading}</h2>
           {group.intro && <p>{group.intro}</p>}
           <div className="table-wrap">
-            <table>
+            <table className="settings-table">
               <thead>
                 <tr>
                   <th scope="col">Setting</th>
@@ -160,10 +160,10 @@ export default function ConfigurationDoc() {
               <tbody>
                 {group.rows.map(([name, def, what]) => (
                   <tr key={name}>
-                    <td>
+                    <th scope="row">
                       <code>{name}</code>
-                    </td>
-                    <td>{def}</td>
+                    </th>
+                    <td><span className="settings-default" aria-hidden="true">Default </span>{def}</td>
                     <td>{what}</td>
                   </tr>
                 ))}

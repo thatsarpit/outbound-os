@@ -19,8 +19,8 @@ export default function InstallDoc() {
       <ul>
         <li>
           <strong>Docker Engine with Compose v2</strong> — on a Linux server,
-          macOS or Windows with WSL2 and Docker Desktop integration.
-          <code> docker compose version</code> should print a version.
+          macOS or Windows with WSL2 and Docker Desktop integration.{' '}
+          <code>docker compose version</code> should print a version.
         </li>
         <li>
           <strong>1–2 GB of memory</strong> and a few gigabytes of disk. A
