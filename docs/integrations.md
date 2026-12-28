@@ -80,25 +80,12 @@ References: [YCloud API](https://nndocs.ycloud.com/reference/whatsapp_message-se
 
 ## Free email checks
 
-Email integrations can queue a background batch for all lead emails, selected
-lead IDs or a pasted list of up to 20,000 addresses. The built-in verifier uses
-[validator.js](https://github.com/validatorjs/validator.js) for syntax,
-[Mailchecker](https://github.com/FGRibreau/mailchecker) for disposable domains,
-and DNS MX records. These MIT libraries run locally without a paid API. Domain
-checks do not establish that an individual mailbox exists or accepts delivery;
-SMTP probes, catch-all detection and deliverability guarantees are not provided.
+In **Integrations → Email**, an administrator can verify up to 20,000 existing lead addresses per job. A pasted list must match workspace leads. The job checks syntax, known disposable domains, mail routing and recent delivery records. No mail is sent. The [verification guide](verification-signals.md) explains verdicts, data sources, limitations and MCP tools.
 
-Set `EMAIL_VERIFICATION_ENABLED=true` to protect sales sends. Invalid and unknown
-results stop delivery before sender quota or provider calls, including CC/BCC.
-Email campaign previews and daily batches include only current ready results;
-run verification before selecting an audience. WhatsApp eligibility is unchanged.
-Manual sends and fresh-lead email perform checks at send time. Internal account
-and password emails are unaffected. Verification does not grant marketing
-consent, override opt-outs or send messages.
+Enable protection to check sales email, including copied recipients. The default policy holds unconfirmed mailboxes. An administrator can permit personal addresses with a working domain and no recent delivery evidence, unless the installation requires strict protection with `EMAIL_VERIFICATION_ENABLED=true`. Invalid, disposable, shared, risky, known catch-all and unresolved DNS results stay on hold under protection. Consent and opt-outs are independent. Password and sign-in emails are unaffected.
 
-DNS lookups have a shared eight-request concurrency limit. Results are retained
-in SQLite, reusable for 24 hours (15 minutes for unknown), and background jobs
-resume after restart. Each batch retains its own results for review. The admin
-API is `/api/email/verification/jobs`; the MCP tools are
-`verify_email_addresses` and `email_verification_status`. Old read-only MCP
-connections may read results but cannot create batches.
+The optional import setting queues new contacts after a successful CSV or API row import. Check progress in Email verification. If the queue is full the import is preserved and the response includes `verification.status = not_queued`. Start another batch for those contacts.
+
+The admin API uses `POST /api/email/verification/jobs`, `GET /api/email/verification/jobs`, `GET /api/email/verification/jobs/:id?page=1` and `PUT /api/email/verification/settings`. Settings accept `enabled`, `autoImport`, `unknownPolicy` (hold or send) and `catchAllDomains`. To receive `email_verification.completed`, configure an HTTPS webhook subscription with a signing secret. The payload includes the job ID, total and counts only. Poll the job for authoritative status if a notification is missed.
+
+The local resolver allows eight concurrent lookups. Successful DNS answers can be reused for an hour. Address results can be reused for a day, or 15 minutes for unknown. Current suppression and delivery evidence override cached decisions. Historical batch results remain available. Protected campaign audiences refresh checks older than 30 days and exclude unchecked or expired entries until rechecked. Run a batch before selecting the audience. Invalid or disposable addresses trigger an address-specific hold and cancel queued email under protection. A verification hold does not change consent or another channel.

@@ -269,6 +269,30 @@ test('email verification tools create a bounded background job and read paginate
 });
 
 
+test('single and bulk aliases use the existing verification job response and reject ambiguous batches', async t => {
+  const requests = [];
+  const job = { id: 'f954d7fb-b384-46b0-b767-9f944de14ec8', status: 'queued', mailboxVerified: false };
+  t.mock.method(globalThis, 'fetch', async (url, opts) => {
+    assert.equal(new URL(url).pathname, '/api/email/verification/jobs');
+    assert.equal(opts.method, 'POST');
+    requests.push(JSON.parse(opts.body));
+    return Response.json(job);
+  });
+  const email = 'contact@example.test';
+  assert.deepEqual(payload(await invoke('verify_email', { email, force: true })), job);
+  for (const tool of ['verify_emails', 'verify_email_addresses']) {
+    assert.deepEqual(payload(await invoke(tool, { emails: [email], force: true })), job);
+    assert.equal((await invoke(tool, { all_leads: true, lead_ids: [1] })).isError, true);
+    assert.equal((await invoke(tool, {})).isError, true);
+    assert.throws(() => tools.get(tool).schema.parse({ emails: Array(20001).fill(email) }));
+  }
+  assert.throws(() => tools.get('verify_email').schema.parse({ email: '  ' }));
+  assert.throws(() => tools.get('verify_email').schema.parse({ email, force: 'false' }));
+  assert.deepEqual(requests, Array(3).fill({ emails: [email], force: true }));
+  await invoke('verify_emails', { all_leads: true });
+  assert.deepEqual(requests.at(-1), { allLeads: true });
+});
+
 test('manual WhatsApp template uses the existing send route with explicit sender and stable identity', async t => {
   const calls = [];
   t.mock.method(globalThis, 'fetch', async (url, options) => {
