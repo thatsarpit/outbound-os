@@ -115,7 +115,7 @@ export function salesAgentLeadScope(req) {
 }
 
 const workspaceReads = new Set([
-  '/auth/me', '/system/version', '/config/brand', '/inbox/channel-health', '/inbox/threads',
+  '/auth/me', '/system/version', '/config/brand', '/workspace/channels', '/inbox/channel-health', '/inbox/threads',
   '/inbox/claimable', '/leads', '/leads/sources', '/leads/tags', '/tasks',
 ]);
 

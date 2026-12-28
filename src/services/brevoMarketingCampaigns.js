@@ -1,3 +1,4 @@
+import { isChannelEnabled } from './workspaceChannels.js';
 import { isOutreachPaused } from './outreachPause.js';
 import businessProfile from '../businessProfile.js';
 import crypto from 'crypto';
@@ -334,7 +335,7 @@ class BrevoMarketingCampaigns {
       || !capacity || capacity.remaining < leads.length || !await this.isEnabled()
       || !await validateRecipients(leads)) return { state, blocked: true, reason: 'audience_or_settings_changed' };
     await emailVerification.assertRecipients(leads.map(lead => lead.email));
-    if (await isOutreachPaused()) return { state, paused: true };
+    if (await isOutreachPaused() || !(await isChannelEnabled('email'))) return { state, paused: true };
     state.sendRequestedAt = new Date().toISOString();
     await this._writeBatchState(date, account.id, state);
     await emailService.brevoRequestForAccount(account.id, `/emailCampaigns/${encodeURIComponent(state.campaignId)}/sendNow`, { method: 'POST' });
@@ -407,6 +408,7 @@ class BrevoMarketingCampaigns {
   }
 
   async dispatchDailyBatch({ date, allocations = [], template, countries = [], validateRecipients, dryRun = false } = {}) {
+    if (!(await isChannelEnabled('email'))) return { handled: true, skipped: true, reason: 'channel_disabled' };
     if (!template || !countries.length || typeof validateRecipients !== 'function') {
       return { handled: true, skipped: true, reason: 'batch_policy_required' };
     }

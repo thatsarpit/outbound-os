@@ -1,3 +1,4 @@
+import { isChannelEnabled } from './workspaceChannels.js';
 import { isOutreachPaused } from './outreachPause.js';
 import crypto from 'crypto';
 import { Api, TelegramClient } from 'teleproto';
@@ -10,6 +11,12 @@ import { isSameZonedDay } from '../utils/workspaceTime.js';
 
 const ENCRYPTION_PREFIX = 'enc:v1:';
 const MAX_MESSAGE_LENGTH = 4096;
+
+async function requireTelegram() {
+  if (!(await isChannelEnabled('telegram'))) {
+    throw Object.assign(new Error('Telegram is disabled in Workspace settings.'), { statusCode: 409, reason: 'channel_disabled' });
+  }
+}
 
 function getEncryptionKey() {
   const raw = process.env.LEAD_SYNC_ENCRYPTION_KEY || process.env.JWT_SECRET || '';
@@ -433,17 +440,21 @@ class TelegramService {
   }
 
   async react({ accountId, peer, messageId, emoji }) {
+    await requireTelegram();
     const account = await prisma.telegramAccount.findUnique({ where: { id: accountId } });
     if (!account?.enabled || account.status !== 'connected') throw new Error('Telegram is not connected');
     const client = this.createClient(account);
     try {
       await client.connect();
       const recipient = await client.getInputEntity(normalizePeer(peer));
+      await requireTelegram();
       await client.invoke(new Api.messages.SendReaction({ peer: recipient, msgId: Number(messageId), reaction: emoji ? [new Api.ReactionEmoji({ emoticon: emoji })] : [] }));
     } finally { await disconnectQuietly(client); }
   }
 
   async sendMessage({ accountId, peer, message, replyTo, automated = false }) {
+    if (automated && !(await isChannelEnabled('telegram'))) return { paused: true };
+    if (!automated) await requireTelegram();
     let account = accountId
       ? await prisma.telegramAccount.findUnique({ where: { id: Number(accountId) } })
       : await prisma.telegramAccount.findFirst({
@@ -475,6 +486,8 @@ class TelegramService {
       await client.connect();
       if (!(await client.checkAuthorization())) throw new Error('Telegram session is no longer authorized');
       if (automated && await isOutreachPaused()) return { paused: true };
+      if (automated && !(await isChannelEnabled('telegram'))) return { paused: true };
+      if (!automated) await requireTelegram();
       const sent = await client.sendMessage(recipient, { message: text, ...(replyTo ? { replyTo: Number(replyTo) } : {}) });
       await prisma.telegramAccount.update({
         where: { id: account.id },
@@ -487,6 +500,7 @@ class TelegramService {
         sentAt: now,
       };
     } catch (error) {
+      if (error.reason === 'channel_disabled') throw error;
       const messageText = publicError(error);
       logger.warn(`[Telegram] Manual send failed for account ${account.id}: ${messageText}`);
       await prisma.telegramAccount.update({

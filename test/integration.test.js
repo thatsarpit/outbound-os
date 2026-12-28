@@ -214,6 +214,9 @@ test('delivery review is manager-only and separates queue state from delivery', 
       headersByRole[role] = { Authorization: 'Bearer ' + auth.body.token, 'X-Forwarded-For': ip };
     }
 
+    assert.equal((await request('PUT', '/api/workspace/channels', {
+      headers: headersByRole.manager, body: { enabled: ['email'] },
+    })).status, 403);
     await emailWorker.processEmailQueue({ messageIds: [] });
     assert.equal(await db.systemConfig.count({ where: { key: scanKey('email') } }), 0);
     await followup.processQueue();
@@ -1673,6 +1676,36 @@ describe('Workspace profile and onboarding', () => {
       await new Promise(resolve => receiver.close(resolve));
     }
   });
+  test('channel preferences reject invalid changes, persist and scope onboarding status', async () => {
+    const { default: db } = await import('../src/utils/prismaClient.js');
+    const { CHANNEL_KEY: key } = await import('../src/services/workspaceChannels.js');
+    const path = '/api/workspace/channels';
+    const source = { 'X-Forwarded-For': '192.0.2.182' };
+    const headers = { ...authHeader(), ...source };
+    const put = enabled => request('PUT', path, { headers, body: { enabled } });
+    const previous = await db.systemConfig.findUnique({ where: { key } });
+    try {
+      assert.equal((await request('GET', path, { headers: source })).status, 401);
+      assert.equal((await put(['unknown'])).status, 400);
+      const invalid = await request('PUT', '/api/workspace/profile', {
+        headers, body: { BUSINESS_CURRENCY: 'ZZZ', DEFAULT_COUNTRY_CODE: '1abc' },
+      });
+      assert.equal(invalid.status, 400);
+      assert.ok(invalid.body.fields.DEFAULT_COUNTRY_CODE && invalid.body.fields.BUSINESS_CURRENCY);
+      const saved = await put(['email','sms']);
+      assert.equal(saved.status, 200);
+      assert.deepEqual(saved.body.enabled, ['email','sms']);
+      assert.equal(saved.body.configured, true);
+      assert.deepEqual((await request('GET', path, { headers })).body, saved.body);
+      const status = await request('GET', '/api/onboarding/status', { headers });
+      assert.equal(status.body.channels.whatsapp, false);
+      assert.equal(status.body.steps.channel, saved.body.connected.includes('email'));
+    } finally {
+      if (previous) await db.systemConfig.update({ where: { key }, data: { value: previous.value } });
+      else await db.systemConfig.deleteMany({ where: { key } });
+    }
+  });
+
   test('a new workspace reports what is left to set up', async () => {
     const res = await request('GET', '/api/onboarding/status', { headers: authHeader() });
     assert.equal(res.status, 200);
@@ -1729,7 +1762,7 @@ describe('Workspace profile and onboarding', () => {
     const { composeInitialMessage, composeInitialEmail } = await import('../src/services/messageComposer.js');
     assert.match(composeInitialMessage({ leadTier: 'HOT' })[0], /Taylor from Harbor Supply Co/);
     assert.match(composeInitialMessage({ leadTier: 'HOT' }, { personaName: 'Morgan' })[0], /Morgan from Harbor Supply Co/);
-    assert.throws(() => composeInitialEmail({}, { companyName: 'Different company' }), /linked WhatsApp account/);
+    assert.throws(() => composeInitialEmail({}, { companyName: 'Different company' }), /sender name and company/);
 
     const status = await request('GET', '/api/onboarding/status', { headers: authHeader() });
     assert.equal(status.body.steps.profile, true);
@@ -5802,6 +5835,24 @@ test('website WhatsApp handoff attributes signed replies once and preserves earl
     assert.equal(config.status, 200);
     const rejected = await request('POST', endpoint, { headers: header, body: {} });
     assert.equal(rejected.status, 401);
+    const { CHANNEL_KEY, saveWorkspaceChannels } = await import('../src/services/workspaceChannels.js');
+    const previous = await db.systemConfig.findUnique({ where: { key: CHANNEL_KEY } });
+    try {
+      await saveWorkspaceChannels(['email', 'sms'], db);
+      assert.equal((await mint()).status, 404, 'A disabled channel cannot mint new handoff links');
+      const blocked = await request('PATCH', `/api/webhooks/sources/${source.id}`, {
+        headers: { ...header, ...authHeader() }, body: { whatsappHandoffAccountId: otherAccount.id },
+      });
+      assert.equal(blocked.status, 409);
+      const health = await request('GET', '/api/system/health', { headers: { ...header, ...authHeader() } });
+      assert.equal(health.status, 200);
+      assert.equal(health.body.health.channels.whatsapp, 'not_used');
+      assert.deepEqual(health.body.whatsapp, []);
+      assert.ok(!health.body.health.issues.some(i => i.area === 'whatsapp'));
+    } finally {
+      if (previous) await db.systemConfig.update({ where: { key: CHANNEL_KEY }, data: { value: previous.value } });
+      else await db.systemConfig.deleteMany({ where: { key: CHANNEL_KEY } });
+    }
     const issued = await mint();
     assert.equal(issued.status, 200);
     assert.equal(issued.headers['cache-control'], 'no-store');

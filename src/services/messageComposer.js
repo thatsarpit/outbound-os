@@ -39,7 +39,16 @@ export function resolveProfile(accountProfile, { strict = false } = {}) {
   }
 
   if (strict && (!accountProfile.personaName?.trim() || !accountProfile.companyName?.trim())) {
-    throw new Error('Set the sender name and company on the linked WhatsApp account before drafting email.');
+    throw new Error('Set the sender name and company before drafting email.');
+  }
+
+  if (strict && accountProfile._emailIdentity) {
+    return {
+      personaName: accountProfile.personaName,
+      businessName: accountProfile.companyName,
+      _emailIdentity: true,
+      _hasSignature: accountProfile._hasSignature,
+    };
   }
 
   return {
@@ -80,6 +89,22 @@ function buildEmail(lead, tier, step, profile) {
   const product = lead.product || 'your requirement';
   const business = profile?.businessName || globalProfile.businessName;
   const persona = profile?.personaName || globalProfile.personaName;
+
+  if (profile._emailIdentity) {
+    const topic = lead.product?.trim() ? ` about ${lead.product.trim()}` : '';
+    const intro = step === 1 ? 'Thank you for your enquiry' : 'Following up on your enquiry';
+    const text = `Hi ${name},\n\n${intro}${topic}. What would you like to discuss first?`;
+    const body = `${text}\n\nBest regards,\n${persona}\n${business}`;
+    // The transport appends the sender's custom signature to HTML only.
+    const html = (profile._hasSignature ? text : body)
+      .replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+      .replaceAll('\n\n', '</p><p>').replaceAll('\n', '<br>');
+    return {
+      subject: normalizeEmailSubject(`Your enquiry${topic}`, { lead, isFollowup: step > 1 }),
+      body, htmlBody: `<p>${html}</p>`,
+      templateVariant: buildTemplateVariant({ tier, step: `email-${step}` }),
+    };
+  }
 
   const opener = step === 1
     ? `Thank you for your enquiry about ${product}.`

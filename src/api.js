@@ -1,3 +1,4 @@
+import { channelHealth } from './services/channelHealth.js';
 import websiteWhatsAppHandoff from './routes/whatsappWebsiteHandoff.js';
 import { handoffDestination } from './services/whatsappWebsiteHandoff.js';
 import { createWorkspaceRouter, primaryInboundAliases, workspaceChatRoutes, workspaceConfig, workspaceRuntime } from './routes/workspaces.js';
@@ -117,6 +118,8 @@ import { sheetsWebhookUrl } from './utils/sheetsWebhook.js';
 import { browserMutationGuard } from './utils/browserMutation.js';
 import whatsappCloudApi from './services/whatsappCloudApi.js';
 import { whatsappQuotaMessage } from './services/whatsappDispatch.js';
+import { registerWorkspaceChannels } from './routes/workspaceChannels.js';
+import { getWorkspaceChannels, isChannelEnabled } from './services/workspaceChannels.js';
 import { WHATSAPP_PROVIDERS, credentialState, publicCredentialSummary, publicWhatsAppAccount } from './services/whatsappProviders.js';
 import {
   getWorkspaceProfile, saveWorkspaceProfile, isOnboardingDismissed, setOnboardingDismissed,
@@ -1099,28 +1102,33 @@ app.get('/api/system/health', requireRole('manager'), async (req, res) => {
   let dbOk = true;
   try { await prisma.$queryRawUnsafe('SELECT 1'); } catch { dbOk = false; }
 
-  // WhatsApp accounts: ready Map
+  let channels;
+  let checksFailed = false;
+  try { channels = await getWorkspaceChannels(); } catch { checksFailed = true; }
+  // Preserve legacy account snapshots, omitting disabled channels.
+
   let waAccounts = [];
   try {
-    waAccounts = (await whatsappManager.getStatus()).map((a) => ({
+    if (channels?.enabled.includes('whatsapp')) waAccounts = (await whatsappManager.getStatus()).map((a) => ({
       id: a.id,
       name: a.name,
       enabled: a.enabled,
       isReady: a.isReady,
       messagesSentToday: a.messagesSentToday,
     }));
-  } catch (_) {}
+  } catch { checksFailed = true; }
 
   // Email accounts: lastSyncAt from DB
   let emailAccounts = [];
   try {
-    const accounts = await prisma.emailAccount.findMany({
+    const accounts = channels?.enabled.includes('email') ? await prisma.emailAccount.findMany({
       where: { enabled: true },
-      select: { id: true, email: true, lastSyncAt: true, lastError: true, lastReceivingError: true },
-    });
+      select: { id: true, email: true, status: true, lastSyncAt: true, lastError: true, lastReceivingError: true },
+    }) : [];
     emailAccounts = accounts.map((a) => ({
       id: a.id,
       email: a.email,
+      status: a.status,
       lastSyncAt: a.lastSyncAt,
       minutesSinceSync: a.lastSyncAt
         ? Math.round((Date.now() - a.lastSyncAt.getTime()) / 60000)
@@ -1128,7 +1136,7 @@ app.get('/api/system/health', requireRole('manager'), async (req, res) => {
       lastError: a.lastError || null,
       lastReceivingError: usesCloudflareReceiving(a) ? null : a.lastReceivingError,
     }));
-  } catch (_) {}
+  } catch { checksFailed = true; }
 
   let recoveryHealth = null;
   try { recoveryHealth = await recoveryCoordinator.getStatus(); } catch (_) {}
@@ -1142,31 +1150,33 @@ app.get('/api/system/health', requireRole('manager'), async (req, res) => {
   if (!dbOk) issues.push({ severity: 'down', area: 'database', message: 'Database is unreachable' });
   if (!base.disk.available) issues.push({ severity: 'warn', area: 'storage', message: 'Could not check space on the database volume' });
   else if (base.disk.percent >= 90) issues.push({ severity: 'warn', area: 'storage', message: `Database volume is ${base.disk.percent}% full` });
-  // WhatsApp accounts reconnect on a staggered ~4-min boot after every restart.
-  // During that window they're legitimately not-ready, which previously made the
-  // banner shout "N accounts disconnected" right after every deploy — alarming
-  // operators into thinking accounts got banned. Suppress WA-not-ready alarms
-  // during a startup grace period; only flag genuine drops once we're past it.
-  const WA_BOOT_GRACE_SEC = 300; // 5 min — covers staggered reconnect of ~9 accounts
-  const booting = (base.uptimeSec ?? Infinity) < WA_BOOT_GRACE_SEC;
-  const enabledWa = waAccounts.filter((a) => a.enabled);
-  const deadWa = enabledWa.filter((a) => !a.isReady);
-  if (!booting && enabledWa.length > 0 && deadWa.length === enabledWa.length) {
-    issues.push({ severity: 'down', area: 'whatsapp', message: 'All enabled WhatsApp accounts are disconnected' });
-  } else if (!booting && deadWa.length > 0) {
-    issues.push({ severity: 'warn', area: 'whatsapp', message: `${deadWa.length} WhatsApp account(s) disconnected: ${deadWa.map((a) => a.name).join(', ')}` });
-  }
-  const brokenEmail = emailAccounts.filter((a) => a.lastError || a.lastReceivingError);
-  if (brokenEmail.length > 0) {
-    issues.push({ severity: 'warn', area: 'email', message: `${brokenEmail.length} email account(s) with errors: ${brokenEmail.map((a) => a.email).join(', ')}` });
+  let delivery = null;
+  try {
+    if (channels) {
+      const zone = workspaceTimezone();
+      const day = zonedParts(new Date(), zone);
+      delivery = await channelHealth(prisma, {
+        channels, waAccounts, emailAccounts,
+        todayStart: zonedTimeToUtc(day.year, day.month, day.day, 0, 0, zone),
+        booting: base.uptimeSec < 300,
+        poolIds: await getAccessiblePoolIds(req),
+        paused: await isOutreachPaused(),
+      });
+      issues.push(...delivery.issues);
+    }
+  } catch { checksFailed = true; }
+  if (checksFailed && dbOk) {
+    issues.push({ severity: 'warn', area: 'delivery', message: 'Channel status could not be checked.' });
   }
   if (recoveryHealth?.lastRecoveryStatus === 'failed') {
     issues.push({
       severity: 'down',
       area: 'recovery',
-      message: `Last restart/wake recovery failed${recoveryHealth.summary?.error ? `: ${recoveryHealth.summary.error}` : ''}`,
+      message: 'The last recovery after a restart failed.',
     });
-  } else if (recoveryHealth?.lastRecoveryStatus === 'degraded') {
+  } else if (recoveryHealth?.lastRecoveryStatus === 'degraded' &&
+      (recoveryHealth.summary?.reconciliation?.errors > 0 ||
+       (channels?.connected.includes('email') && recoveryHealth.summary?.emailReplySync?.ok === false))) {
     issues.push({
       severity: 'warn',
       area: 'recovery',
@@ -1184,9 +1194,13 @@ app.get('/api/system/health', requireRole('manager'), async (req, res) => {
     db: dbOk ? 'ok' : 'down',
     instance: process.env.INSTANCE_NAME || 'default',
     whatsapp: waAccounts,
-    email: emailAccounts,
+    email: emailAccounts.map(a => ({
+      ...a,
+      lastError: a.lastError ? 'Sending connection failed' : null,
+      lastReceivingError: a.lastReceivingError ? 'Reply sync failed' : null,
+    })),
     recovery: recoveryHealth,
-    health: { overall, issues },
+    health: { overall, issues, channels: delivery?.states, failedCount: delivery?.failedCount },
   });
 });
 
@@ -2138,6 +2152,7 @@ app.post('/api/leads/:id/ai-outreach/draft-email', requireRole('agent'), async (
     }
 
     const persona = await emailService.getPersonaProfileForEmail(account.id, lead).catch(() => null);
+    if (!persona) return res.status(409).json({ error: 'Set a sender name in Email settings and a business name in Workspace settings before drafting.' });
     const draft = composer.composeInitialEmail(lead, persona);
     const subject = (draft?.subject || '').trim();
     const htmlBody = (draft?.htmlBody || '').trim();
@@ -2423,7 +2438,7 @@ app.post('/api/campaigns/:id/pause', requireRole('manager'), async (req, res) =>
     await campaignEngine.pauseCampaign(parseInt(req.params.id));
     res.json({ status: 'paused' });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    res.status(error.statusCode || 500).json({ error: error.message });
   }
 });
 
@@ -2937,6 +2952,8 @@ app.post('/api/config/env', requireRole('admin'), async (req, res) => {
 
 // ======================== WORKSPACE & ONBOARDING ========================
 
+registerWorkspaceChannels(app, requireRole);
+
 app.get('/api/workspace/profile', requireRole('manager'), (_req, res) => {
   res.json(getWorkspaceProfile());
 });
@@ -2954,36 +2971,26 @@ app.put('/api/workspace/profile', requireRole('admin'), async (req, res) => {
 app.get('/api/onboarding/status', requireRole('manager'), async (_req, res) => {
   try {
     const profile = getWorkspaceProfile();
-    const [whatsappAccounts, emailAccounts, telegramAccounts, imessageAccounts, leadSources, leads, users, dismissed, sheetsRow, subscriptions] = await Promise.all([
-      prisma.whatsAppAccount.findMany({
-        where: { enabled: true },
-        select: { provider: true, cloudApiPhoneId: true, cloudApiToken: true, ycloudApiKey: true, ycloudPhoneNumber: true, ycloudWabaId: true },
-      }),
-      prisma.emailAccount.count({ where: { enabled: true } }),
-      prisma.telegramAccount.count({ where: { enabled: true, status: 'connected' } }),
-      prisma.iMessageAccount.count({ where: { enabled: true } }),
+    const [channelState, leadSources, leads, users, dismissed, sheetsRow, subscriptions, imported] = await Promise.all([
+      getWorkspaceChannels(),
       prisma.webhookSource.count({ where: { enabled: true } }),
       prisma.lead.count(),
       prisma.user.count({ where: { enabled: true } }),
       isOnboardingDismissed(),
       prisma.systemConfig.findUnique({ where: { key: 'sheets.enabled' } }),
       prisma.webhookSubscription.count(),
+      prisma.importBatch.findFirst({ where: { status: 'completed', imported: { gt: 0 } }, select: { id: true } }),
     ]);
-    const channels = {
-      whatsapp: whatsappAccounts.some((account) => credentialState(account).ready),
-      email: emailAccounts > 0,
-      telegram: telegramAccounts > 0,
-      imessage: imessageAccounts > 0,
-    };
+    const channels = Object.fromEntries(['whatsapp','email','telegram','imessage'].map(id => [id,channelState.connected.includes(id)]));
     const steps = {
       profile: Boolean(profile.BUSINESS_NAME.trim() && profile.AI_PERSONA_NAME.trim()),
       channel: Object.values(channels).some(Boolean),
-      leadSource: leadSources > 0 || leads > 0,
+      leadSource: leadSources > 0 || Boolean(imported) || sheetsRow?.value === 'true',
       team: users > 1,
     };
     res.json({
       dismissed,
-      complete: steps.profile && steps.leadSource && (Boolean(workspaceId) || steps.channel),
+      complete: steps.profile && steps.leadSource && steps.channel,
       steps,
       channels,
       counts: { leadSources, leads, users, outgoingWebhooks: subscriptions },
@@ -5679,6 +5686,9 @@ app.patch('/api/webhooks/sources/:id', requireRole('admin'), async (req, res) =>
       data.websiteLeadLabel = websiteLeadLabel?.trim() || null;
     }
     if (whatsappHandoffAccountId !== undefined) {
+      if (whatsappHandoffAccountId !== null && !await isChannelEnabled('whatsapp')) {
+        return res.status(409).json({ error: 'Enable this channel in Settings before choosing a destination.' });
+      }
       if (whatsappHandoffAccountId !== null &&
         (!Number.isSafeInteger(whatsappHandoffAccountId) || !handoffDestination(await prisma.whatsAppAccount.findUnique({ where: { id: whatsappHandoffAccountId } })))) {
         return res.status(400).json({ error: 'Choose an enabled WhatsApp account with an international number.' });
