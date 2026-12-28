@@ -15,6 +15,7 @@ const EVENT_OPTIONS = [
   { value: 'lead.converted', label: 'Lead converted' },
   { value: 'message.sent', label: 'Message sent' },
   { value: 'campaign.started', label: 'Campaign started' },
+  { value: 'email_verification.completed', label: 'Email verification completed' },
   { value: 'campaign.completed', label: 'Campaign completed' },
 ]
 

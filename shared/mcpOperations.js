@@ -46,6 +46,8 @@ export const MCP_WRITE_OPERATIONS = Object.freeze({
   send_whatsapp: ['POST', /^\/api\/leads\/[1-9]\d*\/send$/],
   send_whatsapp_file: ['POST', /^\/api\/leads\/[1-9]\d*\/send-media$/],
   send_email: ['POST', /^\/api\/leads\/[1-9]\d*\/email\/send$/],
+  verify_email: ['POST', /^\/api\/email\/verification\/jobs$/],
+  verify_emails: ['POST', /^\/api\/email\/verification\/jobs$/],
   verify_email_addresses: ['POST', /^\/api\/email\/verification\/jobs$/],
   system_pause_resume: ['POST', /^\/api\/system\/(?:pause|resume)$/],
 });

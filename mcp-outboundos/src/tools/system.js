@@ -2,20 +2,34 @@ import { z } from 'zod';
 import { get, post, mcpRequestContext } from '../client.js';
 import { ok, err } from '../schemas/common.js';
 
+const verificationAddress = z.string().trim().min(1).max(320);
+const force = z.boolean().optional().describe('Recheck even if a recent result is cached.');
+const verificationBatch = {
+  lead_ids: z.array(z.number().int().positive()).min(1).max(20000).optional(),
+  emails: z.array(verificationAddress).min(1).max(20000).optional(),
+  all_leads: z.boolean().optional(),
+  force,
+};
+const verificationDescription = 'Queue a verification job for existing workspace leads. Choose exactly one of lead_ids, emails, or all_leads=true. Checks format, domain routing, suppression and recent delivery records without sending mail. Use email_verification_status with the returned id to read results.';
+
+async function queueVerification({ lead_ids, emails, all_leads, force }) {
+  if ([lead_ids !== undefined, emails !== undefined, all_leads === true].filter(Boolean).length !== 1) {
+    return err('Choose exactly one of lead_ids, emails, or all_leads=true.');
+  }
+  try {
+    const { data } = await post('/api/email/verification/jobs', { leadIds: lead_ids, emails, allLeads: all_leads, force });
+    return ok(data);
+  } catch (error) { return err(error.message); }
+}
+
 /** @param {import("@modelcontextprotocol/sdk/server/mcp.js").McpServer} server */
 export function registerSystemTools(server) {
-  server.tool('verify_email_addresses', 'Start a free background email check for selected lead IDs, pasted addresses, or all lead emails. Checks syntax, disposable domains and MX; does not send mail or prove mailbox existence. Use before populating an email campaign.', {
-    lead_ids: z.array(z.number().int().positive()).max(20000).optional(),
-    emails: z.array(z.string().max(320)).max(20000).optional(),
-    all_leads: z.boolean().optional(),
-  }, async ({ lead_ids, emails, all_leads }) => {
-    try { const { data } = await post('/api/email/verification/jobs', {
-      ...(lead_ids !== undefined ? { leadIds: lead_ids } : {}),
-      ...(emails !== undefined ? { emails } : {}),
-      ...(all_leads !== undefined ? { allLeads: all_leads } : {}),
-    }); return ok(data); } catch (error) { return err(error.message); }
-  });
-  server.tool('email_verification_status', 'Read email verification batches or paginated results. Mail domain ready is not confirmation of an individual mailbox. Unknown/invalid/unchecked addresses are excluded from protected email campaign audiences.', {
+  server.tool('verify_email', 'Queue a check for one existing workspace lead email without sending mail. Read the result with email_verification_status using the returned id.', {
+    email: verificationAddress, force,
+  }, ({ email, force }) => queueVerification({ emails: [email], force }));
+  server.tool('verify_emails', verificationDescription, verificationBatch, queueVerification);
+  server.tool('verify_email_addresses', verificationDescription, verificationBatch, queueVerification);
+  server.tool('email_verification_status', 'Read recent verification jobs or one page of results using job_id. A mail route alone leaves the mailbox unconfirmed. Check the reason and workspace policy before sending.', {
     job_id: z.string().uuid().optional(), page: z.number().int().min(1).max(400).optional(),
   }, async ({ job_id, page = 1 }) => {
     try { const { data } = await get(job_id ? `/api/email/verification/jobs/${encodeURIComponent(job_id)}?page=${page}` : '/api/email/verification/jobs'); return ok(data); }

@@ -141,8 +141,13 @@ test('verification includes display-name and group recipients in To, CC and BCC'
 
 test('MCP read scope cannot start a verification job or use the status tool for writes', async () => {
   const { mcpOperationAllowed, mcpToolAllowed } = await import('../shared/mcpOperations.js');
-  assert.equal(mcpToolAllowed('verify_email_addresses', 'mcp:read'), false);
-  assert.equal(mcpOperationAllowed('verify_email_addresses', 'POST', '/api/email/verification/jobs', 'mcp:read mcp:write'), true);
+  for (const name of ['verify_email', 'verify_emails', 'verify_email_addresses']) {
+    assert.equal(mcpToolAllowed(name, 'mcp:read'), false);
+    assert.equal(mcpOperationAllowed(name, 'POST', '/api/email/verification/jobs', 'mcp:read'), false);
+    assert.equal(mcpOperationAllowed(name, 'POST', '/api/email/verification/jobs', 'mcp:read mcp:write'), true);
+    assert.equal(mcpOperationAllowed(name, 'POST', '/api/leads/1/email/send', 'mcp:read mcp:write'), false);
+    assert.equal(mcpOperationAllowed(name, 'GET', '/api/email/verification/jobs', 'mcp:read mcp:write'), false);
+  }
   assert.equal(mcpOperationAllowed('email_verification_status', 'POST', '/api/email/verification/jobs', 'mcp:read'), false);
   assert.equal(mcpOperationAllowed('email_verification_status', 'GET', '/api/email/verification/jobs', 'mcp:read'), true);
 });
