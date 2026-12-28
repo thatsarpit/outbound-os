@@ -1,13 +1,36 @@
 import { campaignFilter } from '../utils/campaignFilter.js';
+import { channelPreference, getWorkspaceChannels } from './workspaceChannels.js';
 import { credentialState } from './whatsappProviders.js';
 
 const channels = new Set(['whatsapp', 'email', 'both', 'imessage']);
 const invalid = message => { throw Object.assign(new Error(message), { statusCode: 400 }); };
 
+// Preview and draft creation must agree. Never silently reroute a caller's
+// explicit selection, or reinterpret an unqualified sender ID on another channel.
+export async function campaignChannel(db, input) {
+  const { channel } = input;
+  if (channel != null && !channels.has(channel)) invalid('Choose a supported campaign channel.');
+  if (channel != null) {
+    const enabled = await channelPreference(db);
+    const required = channel === 'both' ? ['whatsapp', 'email'] : [channel];
+    if (enabled && required.some(id => !enabled.includes(id))) {
+      throw Object.assign(new Error('Enable this channel in Settings before using it for a campaign.'), { statusCode: 409 });
+    }
+    return channel;
+  }
+  if (input.senderAccountId != null || input.emailSenderAccountId != null || input.whatsappSenderAccountId != null) {
+    invalid('Choose a campaign channel when specifying a sender.');
+  }
+  const { connected } = await getWorkspaceChannels(db);
+  const selected = connected.find(id => channels.has(id));
+  if (!selected) invalid('Connect a sender for an enabled campaign channel first.');
+  return selected;
+}
+
 /** Preserve legacy campaign identities while keeping email and WhatsApp ID spaces separate. */
 export async function campaignInput(body, { db, existing = null } = {}) {
   const input = { ...existing, ...body };
-  const channel = input.channel || 'whatsapp';
+  const channel = input.channel;
   if (!channels.has(channel)) invalid('Choose a supported campaign channel.');
   if (typeof input.name !== 'string' || !input.name.trim() || input.name.trim().length > 200) invalid('A campaign name of 1–200 characters is required.');
   if (typeof input.messageTemplate !== 'string' || !input.messageTemplate.trim()) invalid('A message template is required.');

@@ -37,3 +37,17 @@ test('invalid and unreadable choices never silently re-enable a channel', async 
   }
   await assert.rejects(isChannelEnabled('whatsapp', fixture('broken')), /could not be read/);
 });
+
+test('preview and creation choose the same available channel and never repurpose a sender ID', async () => {
+  const { campaignChannel } = await import('../src/services/campaignInput.js');
+  const db = fixture();
+  assert.equal(await campaignChannel(db, {}), 'whatsapp');
+  await saveWorkspaceChannels(['sms', 'email', 'whatsapp'], db);
+  assert.equal(await campaignChannel(db, {}), 'email');
+  await saveWorkspaceChannels(['email','sms'], db);
+  await assert.rejects(campaignChannel(db, { channel: 'both' }), { statusCode: 409 });
+  await assert.rejects(campaignChannel(db, { channel: 'whatsapp' }), { statusCode: 409 });
+  await assert.rejects(campaignChannel(db, { senderAccountId: 1 }), /specifying a sender/);
+  db.emailAccount.count = async () => 0;
+  await assert.rejects(campaignChannel(db, {}), /Connect a sender/);
+});

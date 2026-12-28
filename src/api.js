@@ -90,7 +90,7 @@ import leadScorer from './services/leadScorer.js';
 import csvImporter from './services/csvImporter.js';
 import { leadsToCsv } from './utils/leadCsv.js';
 import campaignEngine from './services/campaignEngine.js';
-import { campaignInput } from './services/campaignInput.js';
+import { campaignChannel, campaignInput } from './services/campaignInput.js';
 import { leadListCountries, leadListOrder, leadListScope, leadListWhere, leadSourceOptions } from './services/leadListFilters.js';
 import { verificationEnabled } from './utils/emailVerification.js';
 import { inboxEmailHealth, loadEmailReceiptEvidence, usesCloudflareReceiving } from './utils/emailReceiving.js';
@@ -192,7 +192,6 @@ function validatePhone(mobile) {
   const clean = String(mobile).replace(/[^0-9+]/g, '');
   return clean.length >= 10 && clean.length <= 15;
 }
-const VALID_CHANNELS = ['whatsapp', 'email', 'both', 'imessage'];
 const VALID_LEAD_STATUSES = ['new', 'contacted', 'replied', 'engaged', 'closed', 'paused', 'wa_unavailable'];
 // Inbox is a record of conversations, not a campaign outbox or dead-letter
 // queue. Drafts that never left the system remain available to campaign/admin
@@ -2383,7 +2382,8 @@ app.get('/api/campaigns', requireRole('manager'), async (req, res) => {
 
 app.post('/api/campaigns', requireRole('manager'), async (req, res) => {
   try {
-    const input = await campaignInput(req.body, { db: prisma });
+    const channel = await campaignChannel(prisma, req.body);
+    const input = await campaignInput({ ...req.body, channel }, { db: prisma });
     const { poolId } = req.body;
     // This installation is one workspace; only an explicit legacy pool narrows its audience.
     const resolvedPoolId = poolId == null ? null : Number(poolId);
@@ -2454,6 +2454,10 @@ app.patch('/api/campaigns/:id', requireRole('manager'), async (req, res) => {
       return res.status(409).json({ error: 'This draft changed. Reopen it before editing.' });
     }
 
+    if (Object.hasOwn(req.body, 'channel')) {
+      if (req.body.channel == null) return res.status(400).json({ error: 'Select a campaign channel.' });
+      await campaignChannel(prisma, req.body);
+    }
     const updates = await campaignInput(req.body, { db: prisma, existing: campaign });
 
     const resetAudience = ['channel', 'targetFilter', 'senderAccountId', 'emailSenderAccountId', 'whatsappSenderAccountId']
@@ -2558,8 +2562,7 @@ app.post('/api/campaigns/preview-leads', requireRole('manager'), async (req, res
       const accessible = await getAccessiblePoolIds(req);
       previewPoolId = accessible?.length === 1 ? accessible[0] : null;
     }
-    const channel = req.body.channel || 'whatsapp';
-    if (!VALID_CHANNELS.includes(channel)) return res.status(400).json({ error: 'Invalid campaign channel.' });
+    const channel = await campaignChannel(prisma, req.body);
     const sender = req.body.whatsappSenderAccountId;
     if (sender != null && (!Number.isSafeInteger(sender) || sender < 1)) return res.status(400).json({ error: 'Invalid WhatsApp sender.' });
     const { leads, ...diagnostics } = await campaignEngine.getAudience(req.body.filter || {}, previewPoolId, channel, sender || null);
