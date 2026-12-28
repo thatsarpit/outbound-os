@@ -1,3 +1,4 @@
+import { channelPreference, isChannelEnabled } from './workspaceChannels.js';
 import { rotationMap, senderFingerprint, emailPool } from './campaignRotation.js';
 import { emailPolicy } from './emailPolicy.js';
 import { senderPaused } from './senderCenter.js';
@@ -32,6 +33,15 @@ import {
 // Delivery and reply states remain live checks throughout a run.
 const contactFingerprint = lead => campaignDigest([lead.id, lead.mobile, lead.waUserId,
   lead.email, lead.name, lead.company, lead.quantity, lead.country, lead.product]);
+
+async function requireCampaignChannels(db, channel) {
+  const enabled = await channelPreference(db);
+  const disabled = enabled && campaignChannels(channel).find(id => !enabled.includes(id));
+  if (disabled) {
+    const label = { whatsapp: 'WhatsApp', email: 'Email', imessage: 'iMessage' }[disabled];
+    throw Object.assign(new Error(`${label} is disabled in Workspace settings.`), { statusCode: 409, reason: 'channel_disabled' });
+  }
+}
 
 function firstNameOf(name) {
   const value = String(name || '').trim();
@@ -179,7 +189,8 @@ export class CampaignEngine {
   }
 
   async startCampaign(campaignId, options) {
-    const candidate = await this.db.campaign.findUnique({ where: { id: campaignId }, select: { waTemplateConfig: true, whatsappSenderAccountId: true } });
+    const candidate = await this.db.campaign.findUnique({ where: { id: campaignId }, select: { channel: true, waTemplateConfig: true, whatsappSenderAccountId: true } });
+    if (candidate) await requireCampaignChannels(this.db, candidate.channel);
     if (candidate?.waTemplateConfig) {
       const { template } = JSON.parse(candidate.waTemplateConfig);
       const live = await approvedCampaignTemplate(this.templateProvider, candidate.whatsappSenderAccountId, template);
@@ -195,6 +206,7 @@ export class CampaignEngine {
   async _claimCampaign(db, campaignId, { expectedSchedule, requireReview = false, reviewToken, hoursOverrideBy } = {}) {
     const campaign = await db.campaign.findUnique({ where: { id: campaignId } });
     if (!campaign) throw new Error('Campaign not found');
+    await requireCampaignChannels(db, campaign.channel);
     if (!['draft', 'paused', 'scheduled'].includes(campaign.status)) throw new Error('Campaign is not startable');
     if (campaign.status === 'scheduled' && (!expectedSchedule || !campaign.scheduledAt || campaign.scheduledAt > new Date())) {
       throw Object.assign(new Error('Cancel the schedule before starting manually.'), { statusCode: 409 });
@@ -258,6 +270,7 @@ export class CampaignEngine {
 
   /** Re-read after any previous recipient/channel's delay, and again after staging a message. */
   async _dispatchContext(campaign, leadId, channel, run = {}) {
+    if (!(await isChannelEnabled(channel, this.db))) return { halt: true, reason: 'channel_disabled' };
     if (await isOutreachPaused(this.db)) return { halt: true, reason: OUTREACH_PAUSED };
     const current = await this.db.campaign.findUnique({ where: { id: campaign.id } });
     if (!current || current.status !== 'running') return { halt: true, reason: 'campaign_not_running' };
@@ -517,8 +530,12 @@ export class CampaignEngine {
         result = await this.imessage.sendMessage(live.lead.mobile, liveBody, live.lead.assignedIMessageAccountId || undefined, { automated: true });
       }
     } catch (error) {
-      logger.error(`Campaign ${campaign.id} ${channel} request confirmation unknown: ${error.message}`);
-      result = { success: false, reason: 'confirmation_unknown' };
+      if (error.reason === 'channel_disabled') {
+        result = { success: false, reason: error.reason };
+      } else {
+        logger.error(`Campaign ${campaign.id} ${channel} request confirmation unknown: ${error.message}`);
+        result = { success: false, reason: 'confirmation_unknown' };
+      }
     }
     const reason = result.reason || result.error || 'send_failed';
     if (run.rotation && channel === 'email' && !result.success &&
@@ -526,7 +543,7 @@ export class CampaignEngine {
       await this.db.message.updateMany({where:{id:message.id,status:'sending'},data:{status:'cancelled',providerStatusReason:'rotation_held'}});
       return {halt:true,reason:'rotation_held'};
     }
-    if (reason === OUTREACH_PAUSED || ['email_warmup_hold','sender_paused'].includes(reason) || whatsappQuotaMessage(reason)) {
+    if (reason === OUTREACH_PAUSED || ['email_warmup_hold','sender_paused','channel_disabled'].includes(reason) || whatsappQuotaMessage(reason)) {
       // A local denial made no provider request. Resume can try this channel
       // again without replaying any other channel already accepted.
       await this.db.message.updateMany({ where: { id: message.id, status: 'sending' },
@@ -562,7 +579,11 @@ export class CampaignEngine {
   }
 
   async pauseCampaign(campaignId) {
-    await this.db.campaign.update({ where: { id: campaignId }, data: { status: 'paused' } });
+    // A status banner can outlive the running campaign it describes.
+    const changed = await this.db.campaign.updateMany({
+      where: { id: campaignId, status: 'running' }, data: { status: 'paused' },
+    });
+    if (!changed.count) throw Object.assign(new Error('This campaign is no longer running.'), { statusCode: 409 });
   }
   async getCampaign(campaignId) {
     const campaign = await this.db.campaign.findUnique({ where: { id: campaignId } });

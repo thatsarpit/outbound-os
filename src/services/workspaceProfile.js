@@ -62,7 +62,7 @@ function digits(max) {
 function currency(value) {
   const cleaned = String(value ?? '').trim().toUpperCase() || 'USD';
   try {
-    new Intl.NumberFormat('en', { style: 'currency', currency: cleaned });
+    if (!Intl.supportedValuesOf('currency').includes(cleaned)) throw new RangeError();
   } catch {
     throw new Error('is not a known currency code (e.g. USD, EUR, INR)');
   }
@@ -115,7 +115,12 @@ const FIELDS = {
     read: () => process.env.BUSINESS_CURRENCY || 'USD',
   },
   DEFAULT_COUNTRY_CODE: {
-    clean: digits(4),
+    clean: value => {
+      const raw = String(value ?? '').trim();
+      if (!raw) return '';
+      if (!/^\+?[1-9]\d{0,3}$/.test(raw)) throw new Error('must be a calling code such as +1 or +91');
+      return raw.replace(/^\+/, '');
+    },
     apply: (v) => { process.env.DEFAULT_COUNTRY_CODE = v; },
     read: () => String(process.env.DEFAULT_COUNTRY_CODE || '').replace(/\D/g, ''),
   },

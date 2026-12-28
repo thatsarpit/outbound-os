@@ -1,3 +1,5 @@
+import { channelPreference } from './workspaceChannels.js';
+import businessProfile from '../businessProfile.js';
 import { isOutreachPaused } from './outreachPause.js';
 import prisma from '../utils/prismaClient.js';
 import config from '../config.js';
@@ -164,6 +166,9 @@ class FreshLeadOutreach {
    * a database unique key rather than an in-memory check.
    */
   async queue(lead, { channels = ['whatsapp', 'email', 'imessage', 'telegram'], whatsappAccountId, emailAccountId, templateName: chosenTemplate } = {}) {
+    const enabled = await channelPreference();
+    if (enabled) channels = channels.filter(channel => enabled.includes(channel));
+    if (!channels.length) return { skipped: true, reason: 'channel_disabled' };
     const liveLead = await prisma.lead.findUnique({ where: { id: lead.id } });
     if (!liveLead) throw new Error('Lead not found');
     if (BLOCKED_LEAD_STATUSES.includes(liveLead.status)) {
@@ -233,8 +238,11 @@ class FreshLeadOutreach {
           ? await prisma.emailAccount.findUnique({ where: { id: preferredId } })
           : await fallbackEmailAccount(liveLead.poolId);
         if (account) {
+          const profile = enabled && !enabled.includes('whatsapp')
+            ? { ...businessProfile, businessWhatsAppUrl: '', senderSignature: account.senderName?.trim() || businessProfile.senderSignature }
+            : businessProfile;
           const email = liveLead.source === 'indiamart_live'
-            ? buildIndiaMartFirstTouchEmail(liveLead) : buildWhatsAppCtaEmail(liveLead);
+            ? buildIndiaMartFirstTouchEmail(liveLead, profile) : buildWhatsAppCtaEmail(liveLead, profile);
           try {
             await emailService.queueEmail({
               leadId: liveLead.id,

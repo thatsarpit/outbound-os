@@ -1,3 +1,4 @@
+import { ACTIVATION_REQUIRED, isEmailActivationError } from '../utils/emailActivation.js';
 import { senderPaused, senderOrder } from './senderCenter.js';
 import { revenueEnabled } from '../utils/revenueTools.js';
 import { oneClickHeaders } from '../utils/oneClick.js';
@@ -18,7 +19,9 @@ import activityLog, { EVENT_TYPES } from '../utils/activityLog.js';
 import { chooseSystemSenderAccount, resolveSystemEmailPreference } from '../utils/systemEmailPreference.js';
 import { normalizeEmailSubject } from '../utils/email-subject.js';
 import { redactBrowserChatLinks } from '../utils/browserChatLinks.js';
-import whatsappManager from './whatsapp.js';
+import { resolveEmailSenderIdentity } from './emailSenderIdentity.js';
+import { getWorkspaceProfile } from './workspaceProfile.js';
+import { channelPreference, isChannelEnabled } from './workspaceChannels.js';
 import leadStateService, { LEAD_STATUS } from '../domain/leadStateService.js';
 import leadScorer from './leadScorer.js';
 import { isSameZonedDay } from '../utils/workspaceTime.js';
@@ -101,6 +104,12 @@ function nextIstCapacityReset(now = new Date()) {
   const ist = new Date(now.getTime() + istOffsetMs);
   const next = Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate() + 1, 0, 5, 0);
   return new Date(next - istOffsetMs);
+}
+
+async function requireEmailOutreach() {
+  if (!(await isChannelEnabled('email'))) {
+    throw Object.assign(new Error('Email outreach is disabled in Workspace settings.'), { statusCode: 409, reason: 'channel_disabled' });
+  }
 }
 
 async function emitDashboardEvent(type, data = {}) {
@@ -434,6 +443,7 @@ class EmailService {
    * adapter rather than the transactional SMTP endpoint.
    */
   async brevoRequestForAccount(accountId, path, options = {}) {
+    if (options.method === 'POST') await requireEmailOutreach();
     const account = await prisma.emailAccount.findUnique({ where: { id: Number(accountId) } });
     if (!account) throw new Error('Brevo email account not found');
     if (account.provider !== 'brevo') throw new Error('Selected email account is not a Brevo sender');
@@ -597,6 +607,7 @@ class EmailService {
    * @returns {{ success: boolean, messageId?: string, error?: string }}
    */
   async sendEmail({ leadId, accountId, subject, body, htmlBody, inReplyTo, existingMessageId, attachments, cc, bcc, scheduledQueue = false, automated = false, beforeSubmit }) {
+    await requireEmailOutreach();
     const lead = await prisma.lead.findUnique({ where: { id: leadId } });
     if (!lead) throw new Error('Lead not found');
     if (!lead.email) throw new Error('Lead has no email address');
@@ -702,6 +713,15 @@ class EmailService {
       throw Object.assign(new Error('A recipient opted out or is blocked for email.'), { statusCode: 409, reason: 'recipient_suppressed' });
     }
 
+    // Recipient checks may outlive a workspace channel change. Recheck while
+    // the scheduled message is still in preparation, before submission begins.
+    try {
+      await requireEmailOutreach();
+    } catch (error) {
+      await this._releaseSendCapacity(account.id).catch(() => {});
+      throw error;
+    }
+
     if (scheduledQueue) {
       const preparing = { id: existingMessageId, status: 'sending', providerStatusReason: SCHEDULED_EMAIL_PREPARING };
       const ready = await prisma.message.updateMany({
@@ -776,6 +796,13 @@ class EmailService {
       await this._releaseSendCapacity(account.id).catch(() => {});
       logger.error(`📧 Email send failed to ${lead.email}: ${error.message}`);
 
+      const activation = isEmailActivationError(error.message);
+      if (activation && existingMessageId) {
+        await prisma.message.updateMany({
+          where: { id: existingMessageId, leadId: lead.id, channel: 'email', status: { in: ['sending', 'queued'] } },
+          data: { providerErrorCode: ACTIVATION_REQUIRED, emailAccountId: account.id },
+        }).catch(() => {});
+      }
       if (!existingMessageId) {
         await prisma.message.create({
           data: {
@@ -786,6 +813,7 @@ class EmailService {
             waAccount: 0,
             emailAccountId: account.id,
             status: 'failed',
+            ...(activation ? { providerErrorCode: ACTIVATION_REQUIRED } : {}),
             emailSubject: normalizedSubject,
           },
         });
@@ -798,6 +826,7 @@ class EmailService {
       return {
         success: false,
         error: error.message,
+        ...(activation ? { errorCode: ACTIVATION_REQUIRED } : {}),
         providerStatus: error.status || null,
         retryAfter: error.retryAfter || null,
       };
@@ -1247,6 +1276,7 @@ class EmailService {
    * @returns {object} Created message record
    */
   async queueEmail({ leadId, accountId, subject, body, htmlBody, scheduledAt, inReplyTo, campaignId, templateVariant, automationKey }) {
+    await requireEmailOutreach();
     // Fetch lead minimally for the subject fallback path (product / country).
     const leadForSubject = await prisma.lead.findUnique({
       where: { id: leadId },
@@ -1303,6 +1333,7 @@ class EmailService {
    * Similar to WhatsApp queue processing but for email channel.
    */
   async processEmailQueue({ messageIds = null } = {}) {
+    if (!(await isChannelEnabled('email'))) return;
     const pending = await prisma.message.findMany({
       where: {
         ...(Array.isArray(messageIds) ? { id: { in: messageIds } } : {}),
@@ -1321,7 +1352,7 @@ class EmailService {
     logger.info(`📧 Processing ${pending.length} queued email(s)...`);
 
     for (const msg of pending) {
-      if (await isOutreachPaused()) break;
+      if (await isOutreachPaused() || !(await isChannelEnabled('email'))) break;
       const isScheduledEmail = msg.manualSendKey?.startsWith(SCHEDULED_EMAIL_KEY_PREFIX);
       try {
         // Atomic claim
@@ -1531,6 +1562,13 @@ class EmailService {
           });
         }
       } catch (error) {
+        if (error.reason === 'channel_disabled') {
+          await prisma.message.updateMany({
+            where: { id: msg.id, status: 'sending' },
+            data: { status: 'queued', providerStatusReason: error.reason },
+          });
+          break;
+        }
         logger.error(`Email queue processing error for msg ${msg.id}: ${error.message}`);
         const where = { id: msg.id, status: 'sending' };
         if (isScheduledEmail) {
@@ -1548,50 +1586,12 @@ class EmailService {
     }
   }
 
-  /**
-   * Resolve the brand persona profile that should drive the LLM body for this email.
-   *
-   * Priority order:
-   *   1. If the lead is already assigned to a WhatsApp brand (lead.assignedAccount),
-   *      use THAT brand's persona — this keeps email and WA on the same brand for
-   *      a given lead, regardless of which email account ends up sending.
-   *   2. Otherwise, fall back to the brand the email account is mapped to via
-   *      EmailAccount.whatsappAccountId.
-   *   3. If neither resolves, return null. The caller MUST refuse to send rather
-   *      than fall through to the global "Outbound OS / Anaya" persona, which is
-   *      what caused the original wrong-brand bug.
-   *
-   * @param {number} emailAccountId
-   * @param {object|null} lead - the Lead row, may be null
-   * @returns {Promise<object|null>} a profile shaped for messageComposer.resolveProfile, or null
-   */
-  async getPersonaProfileForEmail(emailAccountId, lead) {
-    // Priority 1 — lead already on a WA brand: use that persona
-    if (lead?.assignedAccount && lead.assignedAccount > 0) {
-      try {
-        const p = await whatsappManager.getAccountProfile(lead.assignedAccount);
-        if (p?.personaName && p?.companyName) return p;
-      } catch (err) {
-        logger.warn(`getPersonaProfileForEmail: lead.assignedAccount=${lead.assignedAccount} lookup failed: ${err.message}`);
-      }
-    }
-
-    // Priority 2 — fall back to the brand that owns this email account
-    if (emailAccountId) {
-      try {
-        const ea = await prisma.emailAccount.findUnique({ where: { id: emailAccountId } });
-        if (ea?.whatsappAccountId) {
-          const p = await whatsappManager.getAccountProfile(ea.whatsappAccountId);
-          if (p?.personaName && p?.companyName) return p;
-        }
-      } catch (err) {
-        logger.warn(`getPersonaProfileForEmail: emailAccountId=${emailAccountId} lookup failed: ${err.message}`);
-      }
-    }
-
-    // Priority 3 — refuse to send wrong branding
-    logger.error(`❌ No brand persona resolvable for emailAccountId=${emailAccountId}, leadId=${lead?.id ?? '?'}. Refusing to send.`);
-    return null;
+  async getPersonaProfileForEmail(emailAccountId, lead, { automated = false } = {}) {
+    return resolveEmailSenderIdentity({
+      db: prisma, emailAccountId, lead, automated,
+      channels: await channelPreference(),
+      workspace: getWorkspaceProfile(),
+    });
   }
 
   /**

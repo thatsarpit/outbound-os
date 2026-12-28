@@ -1,3 +1,4 @@
+import { channelPreference } from './workspaceChannels.js';
 import { senderPaused } from './senderCenter.js';
 import { createHmac, randomBytes } from 'node:crypto';
 import prisma from '../utils/prismaClient.js';
@@ -49,6 +50,13 @@ function identity(lead) {
     lead.emailMarketingConsentSource,
     lead.tags,
   ]);
+}
+
+// Reviews cover all steps. A disabled step must not be silently skipped or
+// rerouted through another channel, even if it comes later in the sequence.
+async function channelsAvailable(db, draft) {
+  const enabled = await channelPreference(db);
+  return !enabled || draft.steps.every(step => enabled.includes(step.channel));
 }
 
 async function senderDetails(db, draft, input) {
@@ -220,6 +228,7 @@ export class SequenceDelivery {
     if (!Number.isSafeInteger(start) || start > now || now - start > 900000)
       reject('Review the current delivery plan again.');
     const draft = await loadDraft(this.db, id, version);
+    if (!(await channelsAvailable(this.db, draft))) reject('A sequence channel is disabled in Workspace settings.');
     const initial = await senderDetails(this.db, draft, input);
     for (const channel of ['email','whatsapp']) {
       if (initial[channel+'Id'] && await senderPaused(this.db, channel, initial[channel+'Id'])) reject('Sender automation is paused.');
@@ -229,6 +238,7 @@ export class SequenceDelivery {
       gate();
       await loadDraft(tx, id, version);
       if (await isOutreachPaused(tx)) reject('Workspace outreach is paused.');
+      if (!(await channelsAvailable(tx, draft))) reject('A sequence channel is disabled in Workspace settings.');
       const config = await senderDetails(tx, draft, input);
       if (fingerprint(initial) !== fingerprint(config)) reject('Sender changed. Preview again.');
       const leads = await loadAudience(tx, leadIds);
@@ -426,6 +436,7 @@ export class SequenceDelivery {
       finish({ status: 'scheduled', reason, dueAt }, messageId, 'cancelled');
     const stop = (reason, messageId) => finish({ status: 'stopped', reason }, messageId, 'cancelled');
     const draft = await loadDraft(db, row.draftId, row.draftVersion);
+    if (!(await channelsAvailable(db, draft))) return defer('A sequence channel is disabled in Workspace settings.');
     const input = JSON.parse(row.deliveryConfig);
     const lead = (await loadAudience(db, [row.leadId])).get(row.leadId);
     if (!lead || identity(lead) !== row.fingerprint) return stop('Lead details changed.');
@@ -470,6 +481,10 @@ export class SequenceDelivery {
     let submitting = false, paused = false;
     const beforeSubmit = async (sender, destination) => {
       if (!revenueEnabled() || !this.businessHours() || (await isOutreachPaused(db))) return false;
+      if (!(await channelsAvailable(db, draft))) {
+        paused = true;
+        return false;
+      }
       paused = await senderPaused(db, step.channel, senderId);
       if (paused) return false;
       const at = this.now();
@@ -523,12 +538,12 @@ export class SequenceDelivery {
             config.whatsappId,
             { source: 'sequence', language: step.language, beforeSubmit },
           );
-    } catch {
-      result = { success: false, reason: 'exception' };
+    } catch (error) {
+      result = { success: false, reason: error.reason === 'channel_disabled' ? error.reason : 'exception' };
     }
     if (
       !submitting &&
-      (result.reason === OUTREACH_PAUSED ||
+      (result.reason === OUTREACH_PAUSED || result.reason === 'channel_disabled' ||
         paused || result.reason === 'sender_paused' || result.reason === 'email_warmup_hold' ||
         whatsappQuotaMessage(result.reason) ||
         /(?:daily|hourly) (?:email )?limit reached/i.test(result.error || ''))

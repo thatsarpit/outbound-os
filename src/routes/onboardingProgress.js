@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { createHash } from 'node:crypto';
 import prisma from '../utils/prismaClient.js';
+import { channelPreference } from '../services/workspaceChannels.js';
 import { credentialState } from '../services/whatsappProviders.js';
 import { campaignLaunchReview, requireCampaignLaunchReview } from '../services/campaignLaunchReview.js';
 
@@ -10,7 +11,11 @@ const key = 'onboarding.campaign-review';
 // store a usable launch token or a copy of the audience in workspace settings.
 const snapshot = token => createHash('sha256').update('setup-review:' + token).digest('hex');
 const parseId = value => /^[1-9]\d*$/.test(value) && Number(value) <= 2147483647 ? Number(value) : null;
-const drafts = { status: 'draft', channel: { in: ['email', 'whatsapp', 'both'] } };
+function drafts(channels) {
+  const eligible = ['email', 'whatsapp'].filter(id => !channels || channels.includes(id));
+  if (eligible.length === 2) eligible.push('both');
+  return { status: 'draft', channel: { in: eligible } };
+}
 
 router.use((req, res, next) => {
   res.set('Cache-Control', 'private, no-store');
@@ -23,15 +28,16 @@ router.use((req, res, next) => {
 router.get('/', async (req, res) => {
   try {
     const progress = await prisma.$transaction(async tx => {
+      const enabled = await channelPreference(tx);
       const [email, accounts, leads, imported, draft, saved, launched] = await Promise.all([
-        tx.emailAccount.findMany({ where: { enabled: true, status: 'verified' }, select: { id: true } }),
-        tx.whatsAppAccount.findMany({ where: { enabled: true, role: 'outreach' },
+        enabled && !enabled.includes('email') ? [] : tx.emailAccount.findMany({ where: { enabled: true, status: 'verified' }, select: { id: true } }),
+        enabled && !enabled.includes('whatsapp') ? [] : tx.whatsAppAccount.findMany({ where: { enabled: true, role: 'outreach' },
           select: { id: true, provider: true, cloudApiPhoneId: true, cloudApiToken: true,
             ycloudApiKey: true, ycloudPhoneNumber: true, ycloudWabaId: true } }),
         tx.lead.count(),
         tx.importBatch.findFirst({ where: { status: 'completed' }, orderBy: { id: 'desc' },
           select: { imported: true, duplicates: true, failed: true } }),
-        tx.campaign.findFirst({ where: drafts, orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }] }),
+        tx.campaign.findFirst({ where: drafts(enabled), orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }] }),
         tx.systemConfig.findUnique({ where: { key } }),
         tx.campaign.findFirst({ where: { status: { not: 'draft' } }, select: { id: true } }),
       ]);
@@ -70,7 +76,8 @@ router.post('/:id/review', async (req, res) => {
   }
   try {
     const result = await prisma.$transaction(async tx => {
-      const campaign = await tx.campaign.findFirst({ where: drafts, orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }] });
+      const enabled = await channelPreference(tx);
+      const campaign = await tx.campaign.findFirst({ where: drafts(enabled), orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }] });
       if (campaign?.id !== id) throw Object.assign(new Error('Return to setup to review the latest draft.'), { statusCode: 409 });
       const review = await requireCampaignLaunchReview(tx, campaign, req.body.reviewToken);
       const current = await tx.systemConfig.findUnique({ where: { key } });

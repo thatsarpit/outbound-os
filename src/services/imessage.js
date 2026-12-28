@@ -1,3 +1,4 @@
+import { isChannelEnabled } from './workspaceChannels.js';
 import { isOutreachPaused, OUTREACH_PAUSED } from './outreachPause.js';
 import { recordQueueScan } from './queueHealth.js';
 /**
@@ -310,6 +311,7 @@ class IMessageService {
    * @returns {{ success: boolean, messageId?: string, accountId?: number, reason?: string }}
    */
   async sendMessage(phone, text, accountId = null, { deferCounters = false, automated = false } = {}) {
+    if (!(await isChannelEnabled('imessage'))) return { success: false, reason: 'channel_disabled' };
     let account = null;
     let sendStartedAt = new Date();
     try {
@@ -350,6 +352,7 @@ class IMessageService {
 
       const url = buildBlueBubblesApiUrl(account.serverUrl, '/api/v1/message/text', password);
       if (automated && await isOutreachPaused()) return { success: false, reason: OUTREACH_PAUSED };
+      if (!(await isChannelEnabled('imessage'))) return { success: false, reason: 'channel_disabled' };
       sendStartedAt = new Date();
       const res = await fetch(url, {
         method: 'POST',
@@ -421,6 +424,7 @@ class IMessageService {
 
   /** Process staged iMessage rows created by fresh-lead automation. */
   async processQueue({ messageIds = null } = {}) {
+    if (!(await isChannelEnabled('imessage'))) return;
     const pending = await prisma.message.findMany({
       where: {
         ...(Array.isArray(messageIds) ? { id: { in: messageIds } } : {}),
@@ -434,7 +438,7 @@ class IMessageService {
 
     if (!Array.isArray(messageIds)) await recordQueueScan('imessage');
     for (const message of pending) {
-      if (await isOutreachPaused()) break;
+      if (await isOutreachPaused() || !(await isChannelEnabled('imessage'))) break;
       const claimed = await prisma.message.updateMany({
         where: { id: message.id, status: 'queued' }, data: { status: 'sending' },
       });
@@ -457,10 +461,10 @@ class IMessageService {
           }
         }
         const result = await this.sendMessage(lead.mobile, message.content, sendAccountId, { deferCounters: true, automated: true });
-        if (result.reason === OUTREACH_PAUSED) {
+        if (result.reason === OUTREACH_PAUSED || result.reason === 'channel_disabled') {
           await prisma.message.updateMany({
             where: { id: message.id, status: 'sending' },
-            data: { status: 'queued', providerStatusReason: OUTREACH_PAUSED },
+            data: { status: 'queued', providerStatusReason: result.reason },
           });
           break;
         }

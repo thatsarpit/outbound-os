@@ -1,3 +1,4 @@
+import { isChannelEnabled } from './workspaceChannels.js';
 import prisma from '../utils/prismaClient.js';
 import logger from '../utils/logger.js';
 import { createHash } from 'node:crypto';
@@ -155,6 +156,7 @@ class DailyEmailScheduler {
     const skip = (reason, extra = {}) => ({ skipped: true, reason, ...(dryRun ? { dryRun: true, count: 0, items: [] } : {}), ...extra });
     if (!dryRun && trigger !== 'manual') return skip('explicit_launch_required');
     if (!dryRun && !expectedPreviewHash) return skip('reviewed_preview_required');
+    if (!(await isChannelEnabled('email'))) return skip('channel_disabled');
     if (this.running) return skip('already_running');
     this.running = true;
     try {

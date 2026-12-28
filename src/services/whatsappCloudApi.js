@@ -4,6 +4,7 @@
  * free-form text is deliverable inside the 24-hour customer service window.
  * Credentials live on the account, with an environment pair for single-account installs.
  */
+import { isChannelEnabled } from './workspaceChannels.js';
 import fetch from 'node-fetch';
 import prisma from '../utils/prismaClient.js';
 import logger from '../utils/logger.js';
@@ -206,7 +207,10 @@ class WhatsAppCloudApiService {
    *
    * @returns {{success: boolean, messageId?: string, waId?: string, accountId?: number|null, reason?: string, rawError?: string}}
    */
-  async _postMessage(payload, accountId, label, { customerMessage = true, prepare, beforeSubmit } = {}) {
+  async _postMessage(payload, accountId, label, { customerMessage = true, authentication = false, prepare, beforeSubmit } = {}) {
+    if (!authentication && !(await isChannelEnabled('whatsapp'))) {
+      return { success: false, reason: 'channel_disabled', rawError: 'WhatsApp is disabled in Workspace settings.' };
+    }
     let transport;
     try {
       transport = await this.getTransport(accountId);
@@ -232,6 +236,9 @@ class WhatsAppCloudApiService {
       } catch {
         return { success: false, reason: 'media_upload_failed', rawError: 'The media upload failed before WhatsApp could send your message.' };
       }
+    }
+    if (!authentication && !(await isChannelEnabled('whatsapp'))) {
+      return { success: false, reason: 'channel_disabled', accountId: resolvedId };
     }
     if (beforeSubmit && !await beforeSubmit(resolvedId)) {
       return { success: false, reason: 'dispatch_cancelled', accountId: resolvedId };
@@ -357,7 +364,7 @@ class WhatsAppCloudApiService {
   }
 
   async sendAuthenticationTemplate(phone, templateName, languageCode, components) {
-    return this._sendTemplate(phone, templateName, languageCode, components, null, { customerMessage: false });
+    return this._sendTemplate(phone, templateName, languageCode, components, null, { customerMessage: false, authentication: true });
   }
 
   async _sendTemplate(phone, templateName, languageCode, components, accountId, options) {

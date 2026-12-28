@@ -1,3 +1,5 @@
+import { whatsappAddress } from '../utils/whatsappAddress.js';
+import { isChannelEnabled } from './workspaceChannels.js';
 import { senderPaused } from './senderCenter.js';
 import { isOutreachPaused, OUTREACH_PAUSED } from './outreachPause.js';
 import { recordQueueScan } from './queueHealth.js';
@@ -89,7 +91,7 @@ class FollowupEngine {
   async queueInitialOutreach(lead, options = {}) {
     const latest = await prisma.lead.findUnique({
       where: { id: lead.id },
-      select: { status: true, isOnWhatsApp: true, email: true },
+      select: { status: true, isOnWhatsApp: true, email: true, mobile: true, waUserId: true },
     });
     if (latest && leadStateService.shouldBlockAutomation(latest.status)) {
       logger.info(`⏭️ Skipping initial outreach for Lead ${lead.id}: status is ${latest.status}`);
@@ -97,11 +99,11 @@ class FollowupEngine {
     }
 
     // Decide channel: WhatsApp first, email fallback
-    const waUnavailable = latest?.isOnWhatsApp === false;
-    const hasEmail = !!(lead.email || latest?.email);
-
-    if (waUnavailable && hasEmail) {
-      return this._queueInitialEmailOutreach(lead);
+    const waUnavailable = latest?.isOnWhatsApp === false || !whatsappAddress(latest) || !(await isChannelEnabled('whatsapp'));
+    const hasEmail = !!latest?.email && await isChannelEnabled('email');
+    if (waUnavailable) {
+      if (hasEmail) return this._queueInitialEmailOutreach(lead);
+      return { skipped: true, reason: 'no_available_channel' };
     }
 
     // Try WhatsApp — use preferred account if provided (ensures persona consistency
@@ -188,6 +190,7 @@ class FollowupEngine {
    * Queue initial email outreach for a lead (when WhatsApp is unavailable).
    */
   async _queueInitialEmailOutreach(lead) {
+    if (!(await isChannelEnabled('email'))) return { skipped: true, reason: 'channel_disabled' };
     const currentLead = await prisma.lead.findUnique({ where: { id: lead.id } });
     if (!currentLead?.email) return { skipped: true, reason: 'no_email' };
     lead = currentLead;
@@ -222,12 +225,9 @@ class FollowupEngine {
       return;
     }
 
-    // Resolve the brand persona to drive the LLM body. Returns null when neither
-    // the lead nor the email account is mapped to a WhatsApp brand — in that case
-    // we MUST refuse to send rather than fall through to the global "Outbound OS / Anaya" persona.
-    const personaProfile = await emailService.getPersonaProfileForEmail(emailAccountId, lead);
+    const personaProfile = await emailService.getPersonaProfileForEmail(emailAccountId, lead, { automated: true });
     if (!personaProfile) {
-      logger.warn(`📧 Skip initial email for Lead ${lead.id}: no brand persona mapped to email account ${emailAccountId}`);
+      logger.warn(`📧 Skip initial email for Lead ${lead.id}: no sender identity available for email account ${emailAccountId}`);
       return;
     }
 
@@ -354,6 +354,7 @@ class FollowupEngine {
     let processedAny = false;
 
     try {
+      if (!(await isChannelEnabled('whatsapp'))) return;
       // Old retry/recovery paths may have queued campaign rows without the
       // approved send envelope. They cannot enter the free-form queue.
       await prisma.message.updateMany({ where: { status: 'queued', direction: 'outbound', campaignId: { not: null },
@@ -404,7 +405,7 @@ class FollowupEngine {
       logger.info(`📤 Processing ${sorted.length} queued messages (priority sorted)...`);
 
       for (const msg of sorted) {
-        if (await isOutreachPaused()) break;
+        if (await isOutreachPaused() || !(await isChannelEnabled('whatsapp'))) break;
         let claimedMsg;
         let submission;
         let sendResult;
@@ -563,6 +564,12 @@ class FollowupEngine {
 
           if (sendResult.reason === 'dispatch_cancelled') continue;
           const owned = submission ? ownsSubmission() : ownsPreparation();
+          if (sendResult.reason === 'channel_disabled') {
+            await prisma.message.updateMany({
+              where: owned, data: { status: 'queued', providerStatusReason: 'channel_disabled' },
+            });
+            break;
+          }
           const resolvedAccountId = submission?.waAccount || sendResult.accountId || sendAccountId;
 
           if (sendResult.success) {
@@ -797,6 +804,7 @@ class FollowupEngine {
    *   COLD → [0, 4320]                    (2 follow-ups: now / 72hr — don't spam old leads)
    */
   async _scheduleNextFollowup(lead, currentCount) {
+    if (!(await isChannelEnabled('whatsapp'))) return;
     const tier = lead.leadTier || 'WARM';
 
     // ── Per-account follow-up config (DB) with tier-based fallback ──
@@ -912,16 +920,16 @@ class FollowupEngine {
 
     // ── Cross-channel: queue an email follow-up once WA follow-up 1 has gone out
     // (lowered from >= 2 to >= 1 to better utilise the daily Brevo email quota) ──
-    if (lead.email && currentCount >= 1 && lead.emailFollowupCount < 3) {
+    if (lead.email && currentCount >= 1 && lead.emailFollowupCount < 3 && await isChannelEnabled('email')) {
       try {
         const emailAccountId = lead.assignedEmailAccountId || await emailService._getNextEmailAccount();
         if (!emailAccountId) {
           logger.warn(`📧 [${tier}] No email account available for cross-channel follow-up on Lead ${lead.id}`);
         } else {
           // Resolve persona — refuse to send rather than leak the global "Anaya / Outbound OS" persona.
-          const personaProfile = await emailService.getPersonaProfileForEmail(emailAccountId, lead);
+          const personaProfile = await emailService.getPersonaProfileForEmail(emailAccountId, lead, { automated: true });
           if (!personaProfile) {
-            logger.warn(`📧 [${tier}] Skip email follow-up for Lead ${lead.id}: no brand persona mapped to email account ${emailAccountId}`);
+            logger.warn(`📧 [${tier}] Skip email follow-up for Lead ${lead.id}: no sender identity available for email account ${emailAccountId}`);
           } else {
             // Pull the prior outbound email so we can thread (In-Reply-To) and reuse the subject.
             const prevEmail = await prisma.message.findFirst({

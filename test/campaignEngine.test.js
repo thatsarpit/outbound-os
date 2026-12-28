@@ -805,3 +805,10 @@ test('completion preserves the original acceptance time rather than the end of t
   await engine._executeCampaign(campaign);
   assert.equal((await db.campaignLead.findFirst()).sentAt.getTime(), acceptedAt.getTime());
 }));
+
+test('a stale health action cannot pause a completed campaign', async () => fixture(async ({ db, engine, createCampaign }) => {
+  const { id } = await createCampaign({});
+  await db.campaign.update({ where: { id }, data: { status: 'completed' } });
+  await assert.rejects(engine.pauseCampaign(id), { statusCode: 409 });
+  assert.equal((await db.campaign.findUnique({ where: { id } })).status, 'completed');
+}));
