@@ -53,3 +53,12 @@ test('research preview handles legacy SQLite and skips existing records without 
     assert.equal(previewResearch(path).candidates.length, 0);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('data quality only requires contact details for channels in use', async () => {
+  const { reviewLeadPage } = await import('../web/src/lib/lead-quality.ts');
+  const agency = [{ company: 'Studio', mobile: 'no-phone:connector:example', email: 'client@example.test' }];
+  assert.equal(reviewLeadPage(agency, { phone: false, email: true }).rows.length, 0);
+  assert.deepEqual(reviewLeadPage(agency).rows[0].issues, ['phone']);
+  const phoneOnly = [{ company: 'Studio', mobile: '+12025550123', email: '' }];
+  assert.equal(reviewLeadPage(phoneOnly, { phone: true, email: false }).rows.length, 0);
+});
