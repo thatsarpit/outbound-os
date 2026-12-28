@@ -1,4 +1,6 @@
 import express from 'express';
+import rateLimit from 'express-rate-limit';
+import { senderDomainRecords } from '../services/brevoDomainChecks.js';
 import { workspaceEmail } from './workspaceEmail.js';
 import db from '../utils/prismaClient.js';
 import { isOutreachPaused } from '../services/outreachPause.js';
@@ -22,6 +24,18 @@ router.use('/email/setup', workspaceEmail({
   env: process.env, guard: requireRole, service: emailService, db,
   userById: id => clerkClient.users.getUser(id), paused: isOutreachPaused,
 }));
+
+router.get('/email/accounts/:id/domain-records', requireRole('admin'),
+  rateLimit({ windowMs: 60_000, limit: 12 }), async (req, res) => {
+    res.set('Cache-Control', 'private, no-store');
+    try {
+      const records = await senderDomainRecords(db, Number(req.params.id));
+      if (!records) return res.status(404).json({ error: 'Select a verified sender before checking domain records.' });
+      res.json(records);
+    } catch {
+      res.status(503).json({ error: 'Unable to check sender domain records. Try again later.' });
+    }
+  });
 
 router.post('/email/accounts/:id/gmail-inbox', requireRole('admin'), async (req, res) => {
   const id = Number(req.params.id);

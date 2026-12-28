@@ -1993,6 +1993,10 @@ const FIXTURE_RESPONSES: Array<[RegExp, FixtureValue]> = [
     ],
   ],
   [
+    /\/email\/accounts\/\d+\/domain-records/,
+    { domain: 'acme.example', mx: 'found', spf: 'found', dkim: 'found', dmarc: 'missing', checkedAt: ago(0) },
+  ],
+  [
     /\/email\/accounts/,
     [
       {

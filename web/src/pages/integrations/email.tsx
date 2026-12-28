@@ -1,6 +1,8 @@
 import { SuppressionCenter } from '@/components/integrations/suppression-center'
 import { EmailWarmup } from '@/components/integrations/email-warmup'
-import { workspaceBase } from '@/lib/workspace-path'
+import { workspaceBase, workspaceId } from '@/lib/workspace-path'
+import { systemApi } from '@/api/endpoints/system'
+import { SenderReadiness } from '@/components/integrations/sender-readiness'
 import { WorkspaceBrevo, TestToSelf } from './workspace-brevo'
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -27,17 +29,6 @@ import { SenderOutcomes } from '@/components/integrations/sender-outcomes'
 import { EmailReceipts } from '@/components/integrations/email-receipts'
 import { EmailVerificationPanel } from '@/components/integrations/email-verification'
 
-const RECEIVING_LABELS = {
-  not_configured: 'Not connected',
-  paused: 'Paused',
-  error: 'Check connection',
-  never_synced: 'Waiting for first sync',
-  invalid_timestamp: 'Sync time unavailable',
-  direct: 'Direct delivery configured',
-  stale: 'Sync stale',
-  current: 'Sync current',
-}
-
 export default function EmailSection() {
   const queryClient = useQueryClient()
   const [showAdd, setShowAdd] = useState(false)
@@ -61,6 +52,11 @@ export default function EmailSection() {
     refetchInterval: 30_000,
   })
 
+  const { data: system } = useQuery({
+    queryKey: ['system-health', workspaceId, dashboardScope],
+    queryFn: systemApi.getHealth,
+    refetchInterval: 30_000,
+  })
   const setup = useQuery({
     queryKey: ['workspace-email-setup', dashboardScope],
     enabled: !!workspaceBase && canConfigure,
@@ -81,7 +77,7 @@ export default function EmailSection() {
         throw new Error(result?.error || 'The sending provider could not be verified.')
       return result
     },
-    onSuccess: () => toast.success('Sending provider verified. No email was sent.'),
+    onSuccess: () => toast.success('Connection checked. No email was sent.'),
     onError: (error: Error) => toast.error(error.message),
     onSettled: () => queryClient.invalidateQueries({ queryKey: ['email-accounts'] }),
   })
@@ -217,7 +213,7 @@ export default function EmailSection() {
 
                 <div className="flex flex-wrap gap-2 text-[11px]">
                   <span className="rounded-full bg-surface-raised px-2.5 py-1 text-text-muted">
-                    {acc.provider}
+                    {acc.provider === 'brevo' ? 'Email service' : acc.provider}
                   </span>
                   <span className="rounded-full bg-surface-raised px-2.5 py-1 text-text-muted">
                     {acc.sentToday} sent today
@@ -229,52 +225,12 @@ export default function EmailSection() {
               </div>
               <div className="p-5">
                 {workspaceBase && setupEnabled && canConfigure && acc.enabled && health.sending === 'verified' && <TestToSelf id={acc.id} />}
-                <dl className="mb-4 space-y-2 text-xs">
-                  <div className="flex flex-wrap justify-between gap-2">
-                    <dt className="text-text-muted">Sending provider</dt>
-                    <dd
-                      className={
-                        health.sending === 'verified'
-                          ? 'text-success'
-                          : health.sending === 'error'
-                            ? 'text-danger'
-                            : 'text-text-secondary'
-                      }
-                    >
-                      {health.sending === 'verified'
-                        ? 'Connection checked'
-                        : health.sending === 'error'
-                          ? 'Verification failed'
-                          : health.sending === 'paused'
-                            ? 'Paused'
-                            : 'Not verified'}
-                    </dd>
-                  </div>
-                  <div className="flex flex-wrap justify-between gap-2">
-                    <dt className="text-text-muted">Receiving replies</dt>
-                    <dd
-                      className={
-                        health.receiving === 'current'
-                          ? 'text-success'
-                          : ['stale', 'error', 'invalid_timestamp'].includes(health.receiving)
-                            ? 'text-warning'
-                            : 'text-text-secondary'
-                      }
-                    >
-                      {RECEIVING_LABELS[health.receiving]}
-                    </dd>
-                  </div>
-                  {[
-                    ['Last incoming mail', acc.receivingProvider === 'cloudflare' ? acc.lastCloudflareReceiptAt : acc.lastImapReceiptAt],
-                    ['Last matched email reply', acc.lastMatchedReplyAt],
-                    ['Last confirmed outbound delivery', acc.lastConfirmedDeliveryAt],
-                  ].map(([label, time]) => (
-                    <div key={label} className="flex flex-wrap justify-between gap-2">
-                      <dt className="text-text-muted">{label}</dt>
-                      <dd title={time || undefined}>{time ? formatRelativeTime(time) : 'No record'}</dd>
-                    </div>
-                  ))}
-                </dl>
+                <SenderReadiness
+                  key={dashboardScope + ':' + acc.id + ':' + acc.email}
+                  account={acc}
+                  canConfigure={canConfigure}
+                  issues={system?.health?.issues}
+                />
                 <p className="mb-3 text-xs text-text-secondary">
                   {acc.receivingProvider === 'cloudflare'
                     ? 'Cloudflare delivers directly. Review incoming mail under Email receipts.'
