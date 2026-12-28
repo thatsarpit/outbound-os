@@ -6041,7 +6041,7 @@ test('research is manager-only, versioned and isolated from lead data and other 
     assert.equal((await request('GET', url, { headers: limited })).status, 403);
     assert.equal((await request('PATCH', url, { headers: limited, body: { version: 0, angle: 'Hidden' } })).status, 403);
     assert.deepEqual((await request('GET', url, { headers })).body, { version: 0 });
-    for (const change of [{ googleRating: 6 }, { googleReviewCount: -1 }, { website: 'javascript:alert(1)' },
+    for (const change of [{ constructor: 'invalid' }, { googleRating: 6 }, { googleReviewCount: -1 }, { website: 'javascript:alert(1)' },
       { website: 'https://user:secret@example.test' }, { score: 100 }, { leadId: second.id }, { angle: 'a'.repeat(601) }]) {
       assert.equal((await patch({ version: 0, ...change })).status, 400);
     }
