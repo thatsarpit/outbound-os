@@ -39,7 +39,8 @@ body:
       label: How do you run it?
       options:
         - Docker Compose
-        - Manual (npm start)
+        - Source install (Node.js)
+        - Hosted workspace
         - Other
     validations:
       required: true
@@ -49,21 +50,20 @@ body:
       label: Area
       multiple: true
       options:
-        - WhatsApp (Meta Cloud API)
-        - WhatsApp (AiSensy)
-        - Email
-        - Telegram
-        - iMessage
-        - Lead webhooks / forms
+        - WhatsApp
+        - Email or built-in mail
+        - Telegram or iMessage
+        - Imports, contacts or webhooks
         - Campaigns and follow-ups
-        - Dashboard
-        - Sign-in
-        - Install / upgrade
+        - Inbox or mobile workspace
+        - Dashboard or analytics
+        - Sign-in or workspace access
+        - Install, upgrade or restore
         - MCP server
         - Other
   - type: textarea
     id: logs
     attributes:
       label: Relevant logs
-      description: From `docker compose logs app`. Remove anything personal first.
+      description: Include a request ID or sanitized logs if available. Remove contact data, secrets and private URLs.
       render: shell
