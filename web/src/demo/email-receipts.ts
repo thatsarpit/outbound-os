@@ -40,6 +40,39 @@ const json = (body: unknown, status = 200) =>
 
 export function handleEmailReceiptRequest(url: string, init?: RequestInit): Response | null {
   const path = new URL(url, location.origin)
+  if (path.pathname === '/api/email/outcomes' && (init?.method || 'GET') === 'GET') {
+    const days = path.searchParams.get('days') === '30' ? 30 : 7
+    const month = days === 30
+    const now = Date.now()
+    return json({
+      days,
+      from: new Date(now - days * 86400000).toISOString(),
+      to: new Date(now).toISOString(),
+      unmatched: month ? 5 : 2,
+      senders: [
+        {
+          id: 1,
+          email: 'sales@acme.example',
+          domain: 'acme.example',
+          accepted: month ? 520 : 140,
+          delivered: month ? 497 : 135,
+          bounced: month ? 6 : 1,
+          complaints: 0,
+          unsubscribed: month ? 4 : 1,
+        },
+        {
+          id: 2,
+          email: 'exports@acme.example',
+          domain: 'acme.example',
+          accepted: month ? 240 : 60,
+          delivered: month ? 208 : 52,
+          bounced: month ? 8 : 2,
+          complaints: 1,
+          unsubscribed: month ? 3 : 0,
+        },
+      ],
+    })
+  }
   if (!/^\/api\/email\/receipts(?:\/|$)/.test(path.pathname)) return null
   if ((init?.method || 'GET').toUpperCase() !== 'GET')
     return json(
