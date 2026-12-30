@@ -45,6 +45,17 @@ export function SiteFooter() {
           </div>
         </div>
 
+        <ul className="footer__directories" aria-label="Directory listings">
+          <li>
+            <a href="https://twelve.tools/">
+              <img src="https://twelve.tools/badge0-white.svg" alt="Featured on Twelve Tools" width={200} height={54} loading="lazy" />
+            </a>
+          </li>
+          <li><a href="https://launchtory.com/projects/outboundos-space" target="_blank" rel="noopener">Launchtory</a></li>
+          <li><a href="https://yo.directory">Featured on Yo.directory</a></li>
+          <li><a href="https://www.showmysites.com/">ShowMySites</a></li>
+        </ul>
+
         <div className="footer__bottom">
           <span>
             &copy; {new Date().getFullYear()} {site.name}

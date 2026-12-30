@@ -23,6 +23,25 @@
 .footer__col a { font-size: 14px; color: var(--text-secondary); transition: color 0.15s ease; }
 .footer__col a:hover { color: var(--text); }
 
+.footer__directories {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 18px;
+  margin-top: 30px;
+  padding: 0;
+  list-style: none;
+}
+.footer__directories a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.footer__directories a:hover { color: var(--text); text-decoration: underline; }
+.footer__directories img { display: block; width: 115px; height: auto; }
+
 .footer__bottom {
   margin-top: 44px;
   padding-top: 22px;
