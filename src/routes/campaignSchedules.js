@@ -1,8 +1,10 @@
+import sequences from './sequences.js';
 import { Router } from 'express';
 import { requireRole } from '../auth/index.js';
 import scheduler from '../services/campaignScheduler.js';
 
 const router = Router();
+router.use('/sequences', requireRole('manager'), sequences);
 for (const [method, action] of [['post', 'schedule'], ['delete', 'cancel']]) {
   router[method]('/campaigns/:id/schedule', requireRole('manager'), async (req, res) => {
     const id = Number(req.params.id);

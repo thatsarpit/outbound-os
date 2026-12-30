@@ -1524,3 +1524,13 @@ model MessageReaction {
   eventAt DateTime
   @@unique([channel, accountId, targetId, actorKey])
 }
+
+// Design only. No audience, enrollment, scheduler or delivery state.
+model SequenceDraft {
+  id        Int      @id @default(autoincrement())
+  name      String
+  steps     String   // JSON array of validated steps
+  version   Int      @default(1)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
