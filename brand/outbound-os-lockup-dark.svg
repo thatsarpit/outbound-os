@@ -1,8 +1,8 @@
 <svg width="520" height="128" viewBox="0 0 520 128" xmlns="http://www.w3.org/2000/svg">
   <title>Outbound OS</title>
-  <rect width="128" height="128" rx="32" fill="#0B0D10"/>
-  <g transform="translate(24 24) scale(2.5)">
-    <path fill-rule="evenodd" clip-rule="evenodd" fill="#22C55E" d="M11 3H21A8 8 0 0 1 29 11V21A8 8 0 0 1 21 29H11A8 8 0 0 1 3 21V11A8 8 0 0 1 11 3ZM13 9.5H22.5V19H19.5V14.6L12.1 22L10 19.9L17.4 12.5H13V9.5Z"/>
+  <rect width="128" height="128" rx="28" fill="#17171C"/>
+  <g transform="scale(4)">
+    <path fill-rule="evenodd" clip-rule="evenodd" fill="#FAFAFB" d="M11 3H21A8 8 0 0 1 29 11V21A8 8 0 0 1 21 29H11A8 8 0 0 1 3 21V11A8 8 0 0 1 11 3ZM13 9.5H22.5V19H19.5V14.6L12.1 22L10 19.9L17.4 12.5H13V9.5Z"/>
   </g>
-  <text x="156" y="84" font-family="Inter, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="56" font-weight="600" letter-spacing="-1.5" fill="#17171C">Outbound <tspan fill="#047857">OS</tspan></text>
+  <text x="156" y="84" font-family="Inter, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="56" font-weight="600" letter-spacing="-1.5" fill="#17171C">Outbound OS</text>
 </svg>
